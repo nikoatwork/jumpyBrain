@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-11-27 — v0.3.31 beta published
+
+- Ships hosted path prefixes, faster repeat smart searches, detached-backend cleanup and clearer remote status. The release suite passed and all three published assets were verified. [Published notes](done/releases/v0.3.31.md) · [Release verification](done/releases/v0.3.31.qa.md)
+
 ## 2026-11-27 — v0.3.28 real-use follow-ups closed
 
 - Smart search keeps its model loaded in a per-brain backend worker for 30 idle minutes. On the Mac, repeat searches dropped from about 2 s to under 1 s, with rows identical to before. Old backends now always exit after an update handoff or a lost lease, smoke scripts stop the backends they start, and remote `status` no longer suggests local-only commands. VPS timing is not re-measured. [Outcome, measurements and limits](done/2026-11-27_tasks-v0.3.28-real-use-follow-ups.md)
