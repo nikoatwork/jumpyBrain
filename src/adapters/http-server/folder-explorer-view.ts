@@ -49,7 +49,7 @@ export const folderExplorerStyles = String.raw`
   }
   @media ${media.narrow} {
     #folder-explorer { position: fixed; inset: 0; z-index: var(--z-panel); width: 100%; border: 0; }
-    :root[data-native-mac="true"] .folder-explorer-head { padding-left: calc(var(--space-16) + var(--space-3)); }
+    :root[data-native-mac="true"] .folder-explorer-head { padding-left: var(--native-controls-inset); }
     #folder-explorer-search { font-size: var(--text-section); }
   }
 `;

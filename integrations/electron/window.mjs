@@ -7,6 +7,10 @@ import { isAppNavigation, isDrawingFrameNavigation, isExternalWebLink, isFeedbac
 import { installBackNavigation } from './back-navigation.mjs';
 
 const editorOrigins = new WeakMap();
+const windowChrome = new WeakMap();
+// Native traffic lights keep their size when the app zooms. Keep them centred on the zoomed
+// 48px header (y=18 at 100%) and tell the shell the zoom so it can keep their 76pt inset.
+const nativeButtonPosition = zoomFactor => ({ x: 16, y: Math.round(18 + 24 * (zoomFactor - 1)) });
 
 export function createEditorWindow({ origin, key }, { confirmClose, openFeedbackEmail = (url) => shell.openExternal(url), openExternalLink = (url) => shell.openExternal(url), diagnostics, updater, starterPage } = {}) {
   const window = new BrowserWindow({
@@ -24,11 +28,16 @@ export function createEditorWindow({ origin, key }, { confirmClose, openFeedback
   editorOrigins.set(contents, origin);
   // Host-owned presentation only: no preload, renderer native capability or browser inset.
   async function publishWindowChrome() {
-    if (process.platform !== 'darwin' || contents.isDestroyed() || !isAppNavigation(contents.getURL(), origin)) return;
-    try { await contents.executeJavaScript('document.documentElement.dataset.nativeMac = "true";'); }
+    if (process.platform !== 'darwin' || window.isDestroyed() || contents.isDestroyed() || !isAppNavigation(contents.getURL(), origin)) return;
+    // Chromium keeps zoom per origin, so a reopened or reloaded window can start zoomed.
+    const zoom = contents.getZoomFactor();
+    if (!window.isFullScreen()) window.setWindowButtonPosition(nativeButtonPosition(zoom));
+    try { await contents.executeJavaScript(`document.documentElement.dataset.nativeMac = "true"; document.documentElement.style.setProperty("--native-zoom", "${Number(zoom)}");`); }
     catch { /* A reload or destroyed renderer will receive its own DOM-ready event. */ }
   }
+  windowChrome.set(contents, publishWindowChrome);
   contents.on('dom-ready', () => { void publishWindowChrome(); });
+  window.on('leave-full-screen', () => { void publishWindowChrome(); });
   const notify = createSystemMessages({ getWindow: () => window, getOrigin: () => origin,
     fallback: options => dialog.showMessageBox(window, options) });
   installBackNavigation(window, origin);
@@ -147,6 +156,14 @@ export function createEditorWindow({ origin, key }, { confirmClose, openFeedback
 }
 
 export function setApplicationMenu({ app, getWindow, reconnect, settings, updates }) {
+  // Electron's zoom roles cannot report changes, so zoom here (same half-level steps) and
+  // realign every editor window: windows on the same origin share Chromium's zoom level.
+  const zoom = direction => (_item, focusedWindow) => {
+    const contents = (focusedWindow ?? BrowserWindow.getFocusedWindow() ?? getWindow())?.webContents;
+    if (!contents || contents.isDestroyed()) return;
+    contents.setZoomLevel(direction === 'reset' ? 0 : contents.getZoomLevel() + (direction === 'in' ? 0.5 : -0.5));
+    for (const window of BrowserWindow.getAllWindows()) void windowChrome.get(window.webContents)?.();
+  };
   let menu = Menu.buildFromTemplate([
     { label: 'jumpyBrain', submenu: [
       { label: 'About jumpyBrain', click: () => app.showAboutPanel() },
@@ -168,7 +185,9 @@ export function setApplicationMenu({ app, getWindow, reconnect, settings, update
     { role: 'editMenu' },
     { label: 'View', submenu: [
       { role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' },
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
+      { label: 'Actual Size', accelerator: 'CommandOrControl+0', click: zoom('reset') },
+      { label: 'Zoom In', accelerator: 'CommandOrControl+Plus', click: zoom('in') },
+      { label: 'Zoom Out', accelerator: 'CommandOrControl+-', click: zoom('out') },
       { type: 'separator' }, { role: 'togglefullscreen' },
     ] },
     { role: 'windowMenu' },

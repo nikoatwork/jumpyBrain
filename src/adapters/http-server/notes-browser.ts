@@ -36,8 +36,10 @@ ${noteOutlineStyles}
     .app-nav .home-link { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--weight-regular) var(--text-body)/var(--leading-ui) var(--font-writing); letter-spacing: var(--tracking-brand); padding: var(--space-2) var(--space-1); color: var(--ink); }
     .home-link .brand-jumpy { font-style: italic; }
     .home-link strong { font-weight: var(--weight-semibold); }
-    :root[data-native-mac="true"] .nav-brand { grid-template-columns: minmax(calc(var(--space-16) + var(--space-3)), 1fr) auto minmax(0, max-content); column-gap: 0; }
-    :root[data-native-mac="true"][data-sidebar-collapsed="true"] .workspace-toolbar { padding-left: calc(var(--space-16) + var(--space-3)); }
+    /* Native traffic lights keep their size at every app zoom; the host publishes --native-zoom so their inset stays 76pt. */
+    :root[data-native-mac="true"] { --native-controls-inset: calc((var(--space-16) + var(--space-3)) / var(--native-zoom, 1)); }
+    :root[data-native-mac="true"] .nav-brand { grid-template-columns: minmax(var(--native-controls-inset), 1fr) auto minmax(0, max-content); column-gap: 0; }
+    :root[data-native-mac="true"][data-sidebar-collapsed="true"] .workspace-toolbar { padding-left: var(--native-controls-inset); }
     :root[data-native-mac="true"] :is(.nav-brand, .workspace-toolbar) { -webkit-app-region: drag; user-select: none; }
     :root[data-native-mac="true"] :is(a, button, input, select, textarea, [role="button"], [role="tooltip"], [popover], #companion-active) { -webkit-app-region: no-drag; }
     .nav-brand, .nav-tools { flex-shrink: 0; }

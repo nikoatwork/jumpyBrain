@@ -63,13 +63,17 @@ document.getElementById("toggle-sidebar").addEventListener("click", () => sideba
   if (!handle?.addEventListener) return;
   const root = document.documentElement;
   const key = "jumpybrain.sidebarWidth";
+  // width is the chosen width. Viewport limits (window resizing, app zoom) only clamp what is shown,
+  // so widening the window or resetting zoom restores the chosen width.
   let width = 320;
   try { const saved = Number(localStorage.getItem(key)); if (saved >= 224) width = saved; } catch {}
   const maximum = () => Math.max(224, Math.min(480, window.innerWidth * .4));
-  function apply(persist = false) {
-    width = Math.max(224, Math.min(maximum(), width));
-    root.style.setProperty("--sidebar-width", width + "px");
-    handle.setAttribute("aria-valuenow", String(Math.round(width)));
+  const fit = value => Math.max(224, Math.min(maximum(), value));
+  function apply(chosen, persist = false) {
+    if (chosen !== undefined) width = fit(chosen);
+    const shown = fit(width);
+    root.style.setProperty("--sidebar-width", shown + "px");
+    handle.setAttribute("aria-valuenow", String(Math.round(shown)));
     handle.setAttribute("aria-valuemax", String(Math.round(maximum())));
     if (persist) try { localStorage.setItem(key, String(width)); } catch {}
   }
@@ -80,15 +84,15 @@ document.getElementById("toggle-sidebar").addEventListener("click", () => sideba
   });
   handle.addEventListener("pointermove", event => {
     if (!dragging) return;
-    width = event.clientX - document.getElementById("app-sidebar").getBoundingClientRect().left; apply();
+    apply(event.clientX - document.getElementById("app-sidebar").getBoundingClientRect().left);
   });
-  handle.addEventListener("pointerup", () => { dragging = false; apply(true); });
+  handle.addEventListener("pointerup", () => { dragging = false; apply(undefined, true); });
   handle.addEventListener("lostpointercapture", () => { dragging = false; });
   handle.addEventListener("keydown", event => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    event.preventDefault(); width = event.key === "Home" ? 224 : event.key === "End" ? maximum() : width + (event.key === "ArrowRight" ? 16 : -16); apply(true);
+    event.preventDefault(); apply(event.key === "Home" ? 224 : event.key === "End" ? maximum() : fit(width) + (event.key === "ArrowRight" ? 16 : -16), true);
   });
-  handle.addEventListener("dblclick", () => { width = 320; apply(true); });
+  handle.addEventListener("dblclick", () => { apply(320, true); });
   window.addEventListener("resize", () => apply());
   apply();
 })();
