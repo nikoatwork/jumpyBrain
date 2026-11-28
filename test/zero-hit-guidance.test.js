@@ -303,8 +303,8 @@ test("strict read-only misses hint through the lexical fallback and leave instal
   await mkdir(path.join(pkg, "dist"), { recursive: true });
   await mkdir(path.join(pkg, "bin"));
   await mkdir(path.join(pkg, "node_modules/better-sqlite3"), { recursive: true });
-  await writeFile(path.join(pkg, "package.json"), JSON.stringify({ name: "@tobilu/qmd", version: "2.8.3", type: "module" }));
-  await writeFile(path.join(pkg, "bin/qmd"), `#!${process.execPath}\nif(process.argv[2] !== '--version') throw Error('unexpected query CLI'); console.log('qmd 2.8.3');\n`);
+  await writeFile(path.join(pkg, "package.json"), JSON.stringify({ name: "@tobilu/qmd", version: "2.9.0", type: "module" }));
+  await writeFile(path.join(pkg, "bin/qmd"), `#!${process.execPath}\nif(process.argv[2] !== '--version') throw Error('unexpected query CLI'); console.log('qmd 2.9.0');\n`);
   await chmod(path.join(pkg, "bin/qmd"), 0o700);
   await writeFile(path.join(pkg, "dist/index.js"), "throw Error('do not load SDK entry/createStore')");
   await writeFile(path.join(pkg, "dist/llm.js"), "throw Error('do not load models')");

@@ -13,6 +13,12 @@ The test installs these files into a disposable `@tobilu/qmd@2.8.3` package:
 becomes `database.cjs`. Template suffixes avoid Node test discovery executing
 fixture modules. No package install is needed.
 
+As `2.9.0` the worker embeds inside its own transaction with the exported
+building blocks (`chunkDocumentByTokens`, `insertEmbedding`,
+`withLLMSessionForLlm`, ...); as `2.8.3` it calls `generateEmbeddings`. Both
+write the legacy `vectors_vec` layout here; the partitioned 2.9.0 layout is
+covered only by the real-engine smokes.
+
 `database.cjs.fixture` recognizes only the worker's SQL statements and fails on unknown
 SQL. The database is JSON, committed by atomic rename; changes remain in memory
 until COMMIT, and rollback restores the transaction snapshot. Content is keyed

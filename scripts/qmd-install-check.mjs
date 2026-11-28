@@ -5,31 +5,43 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const QMD_PACKAGE = "@tobilu/qmd@2.8.3";
-export const QMD_VERSION = "2.8.3";
+export const QMD_PACKAGE = "@tobilu/qmd@2.9.0";
+export const QMD_VERSION = "2.9.0";
+/**
+ * Engines a jumpyBrain runtime still accepts for a transition but the installer
+ * no longer selects: a recorded engine at one of these versions is replaced by
+ * a private QMD_VERSION engine instead of failing the update.
+ */
+export const OUTDATED_QMD_VERSIONS = ["2.8.3"];
 
 export function checkQmdInstallation(binary = "qmd", env = process.env) {
+  return inspectQmdInstallation(binary, env).ok;
+}
+
+/** `{ ok, version }`: version is the QMD package version found, even when it is not QMD_VERSION. */
+export function inspectQmdInstallation(binary = "qmd", env = process.env) {
   try {
     const candidate = path.isAbsolute(binary) || binary.includes(path.sep) ? binary
       : (env.PATH ?? "").split(path.delimiter).map(dir => path.join(dir, binary)).find(file => existsSync(file));
-    if (!candidate) return false;
+    if (!candidate) return { ok: false };
     let dir = path.dirname(realpathSync(candidate));
     while (true) {
       const manifest = path.join(dir, "package.json");
       if (existsSync(manifest)) {
         const pkg = JSON.parse(readFileSync(manifest, "utf8"));
         if (pkg.name === "@tobilu/qmd") {
-          if (pkg.version !== QMD_VERSION || !["index.js", "store.js", "llm.js"].every(file => statSync(path.join(dir, "dist", file)).isFile())) return false;
+          const found = typeof pkg.version === "string" ? pkg.version : undefined;
+          if (pkg.version !== QMD_VERSION || !["index.js", "store.js", "llm.js"].every(file => statSync(path.join(dir, "dist", file)).isFile())) return { ok: false, version: found };
           const result = spawnSync(candidate, ["--version"], { encoding: "utf8", env, timeout: 10_000 });
           const version = result.stdout?.trim().match(/^(?:qmd\s+)?v?(\d+\.\d+\.\d+)(?:\s+\([a-f0-9]+\))?$/i)?.[1];
-          return result.status === 0 && version === QMD_VERSION;
+          return { ok: result.status === 0 && version === QMD_VERSION, version: found };
         }
       }
       const parent = path.dirname(dir);
-      if (parent === dir) return false;
+      if (parent === dir) return { ok: false };
       dir = parent;
     }
-  } catch { return false; }
+  } catch { return { ok: false }; }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

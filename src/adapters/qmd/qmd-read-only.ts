@@ -14,7 +14,8 @@ const messages = {
   read_only_generation: "Read-only memory retrieval refused: database and published generations do not match. Run authorized index recovery or rebuild outside read-only mode, then retry.",
   read_only_changed: "Read-only memory retrieval discarded: index or publication state changed during retrieval. Wait for indexing to finish and retry.",
   read_only_invalid: "Read-only memory retrieval cannot read the index safely. Stop operations and have authorized maintenance inspect or rebuild the derived index outside read-only mode.",
-  read_only_sdk: "Read-only memory retrieval requires the CLI and SDK from @tobilu/qmd@2.8.3. Install that package or check JUMPYBRAIN_QMD_BIN.",
+  read_only_upgrade: "Read-only memory retrieval refused: this search index has not been upgraded for QMD 2.9.0 yet. Run one ordinary search or index (not read-only) to upgrade it in place, then retry.",
+  read_only_sdk: "Read-only memory retrieval requires the CLI and SDK from @tobilu/qmd@2.9.0. Install that package (rerun the jumpyBrain installer) or check JUMPYBRAIN_QMD_BIN.",
   read_only_arguments: "Read-only QMD supports only collection-scoped lexical search with --json, -n and -c; semantic/model queries are not supported.",
 } as const;
 export type ReadOnlyQmdCode = keyof typeof messages;

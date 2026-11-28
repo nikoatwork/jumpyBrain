@@ -173,7 +173,7 @@ test('fresh local provisioning completes outside read-only command mode while th
     const f = await home(t);
     const { bin } = await installFakeQmd(f.base);
     await mkdir(path.dirname(bin), { recursive: true });
-    await writeFile(bin, `#!${process.execPath}\nconsole.log(process.argv.includes('--version') ? 'qmd 2.8.3' : '[]');\n`, { mode: 0o755 });
+    await writeFile(bin, `#!${process.execPath}\nconsole.log(process.argv.includes('--version') ? 'qmd 2.9.0' : '[]');\n`, { mode: 0o755 });
     const extra = { JUMPYBRAIN_QMD_BIN: bin, ...(mode === 'environment' ? { JUMPYBRAIN_READ_ONLY_COMMANDS: '1' } : {}) };
     const args = ['--source', repo, '--skip-build', '--skip-qmd-install', '--integrations', 'none', ...(mode === 'flag' ? ['--read-only-commands'] : [])];
     const brain = path.join(f.root, 'memory');

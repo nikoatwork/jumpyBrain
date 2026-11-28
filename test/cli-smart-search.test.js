@@ -32,7 +32,7 @@ async function fixture(t) {
   const { bin } = await installFakeQmd(root);
   const query = await readFile(new URL("./fixtures/fake-qmd-lifecycle/bin/qmd", import.meta.url), "utf8");
   const executable = path.join(path.dirname(bin), "qmd");
-  await writeFile(executable, query.replace('const args = process.argv.slice(2);', 'if (process.argv[2] === "--version") { console.log("qmd 2.8.3"); process.exit(0); }\nconst args = process.argv.slice(2);'));
+  await writeFile(executable, query.replace('const args = process.argv.slice(2);', 'if (process.argv[2] === "--version") { console.log("qmd 2.9.0"); process.exit(0); }\nconst args = process.argv.slice(2);'));
   await chmod(executable, 0o700);
   env.JUMPYBRAIN_QMD_BIN = executable;
   const model = path.join(home, ".jumpybrain/models", `${SEMANTIC_MODEL.sha256}.gguf`);

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { createHash } from 'node:crypto';
-import { checkQmdInstallation, QMD_VERSION } from './qmd-install-check.mjs';
+import { checkQmdInstallation, inspectQmdInstallation, OUTDATED_QMD_VERSIONS, QMD_VERSION } from './qmd-install-check.mjs';
 import { desktopPrerequisites } from './desktop-prerequisites.mjs';
 import { discoverRelease, boundedFetch, verifyArtifact } from '../integrations/electron/update-release.mjs';
 
@@ -134,7 +134,10 @@ export async function atomicJSON(file, value) {
 export async function selectEngine(options) { return (await selectEngineWithSource(options)).bin; }
 // Precedence: explicit override, compatible recorded engine, this installation's
 // owned matching private engine, then PATH; otherwise provision the private engine.
-// An incompatible explicit or recorded choice fails visibly instead of being skipped.
+// An incompatible explicit or recorded choice fails visibly instead of being skipped,
+// except a recorded engine that is merely an outdated supported QMD (2.8.3): that is
+// replaced by the private QMD_VERSION engine, which is how existing installations
+// move to the new engine. The old engine stays on disk for the retained runtime.
 export async function selectEngineWithSource({ installRoot, appDir, skipInstall, dryRun, remoteOnly, previous }) {
   if (remoteOnly) return { bin: null, source: 'remote-only' };
   const explicit = process.env.JUMPYBRAIN_QMD_BIN?.trim();
@@ -152,30 +155,36 @@ export async function selectEngineWithSource({ installRoot, appDir, skipInstall,
     try { return (await lstat(base)).isDirectory() && JSON.parse(await readFile(path.join(base, 'owner.json'), 'utf8'))?.installer === 'jumpybrain-installer'; }
     catch { return false; }
   };
+  let replaced = null;
   const candidates = explicit ? [[explicit, 'explicit']]
     : [[insideApp(previous) ? null : previous, 'recorded'], [existsSync(target) && await ownedEngines() ? bin : null, 'private'], ['qmd', 'path']].filter(([value]) => value);
   for (const [candidate, source] of candidates) {
     if (checkQmdInstallation(candidate)) {
-      if (source === 'private') return { bin, source };
+      if (source === 'private') return { bin, source, ...(replaced ? { replacedEngine: replaced } : {}) };
       const absolute = path.isAbsolute(candidate) ? candidate : (process.env.PATH || '').split(path.delimiter).map(p => path.join(p, candidate)).find(existsSync);
       const resolved = await realpath(absolute);
       if (insideApp(resolved)) {
         if (explicit) throw new Error('JUMPYBRAIN_QMD_BIN resolves inside the replaceable application directory.');
         continue;
       }
-      return { bin: resolved, source };
+      return { bin: resolved, source, ...(replaced ? { replacedEngine: replaced } : {}) };
+    }
+    if (source === 'recorded' && OUTDATED_QMD_VERSIONS.includes(inspectQmdInstallation(candidate).version)) {
+      replaced = { path: candidate, version: inspectQmdInstallation(candidate).version };
+      continue;
     }
     if (source === 'explicit' || source === 'recorded') {
       if (skipInstall) return { bin: null, source: 'skipped' };
       throw new Error(`Selected QMD is incompatible (${source === 'explicit' ? 'JUMPYBRAIN_QMD_BIN' : 'recorded engine'}: ${candidate}); correct JUMPYBRAIN_QMD_BIN or repair the recorded engine. CLI and SDK @tobilu/qmd@${QMD_VERSION} are required together.`);
     }
   }
+  const outdated = replaced ? { replacedEngine: replaced } : {};
   if (skipInstall) return { bin: null, source: 'skipped' };
   if (existsSync(target)) {
-    if (checkQmdInstallation(bin)) return { bin, source: 'private' };
+    if (checkQmdInstallation(bin)) return { bin, source: 'private', ...outdated };
     throw new Error(`Recorded engine directory is incomplete: ${target}. Preserve it outside the install root before retrying.`);
   }
-  if (dryRun) return { bin, source: 'private-new' };
+  if (dryRun) return { bin, source: 'private-new', ...outdated };
   if (existsSync(base)) {
     if (!(await lstat(base)).isDirectory()) throw new Error('Private engine root must be an ordinary directory.');
     const marker = JSON.parse(await readFile(path.join(base, 'owner.json'), 'utf8').catch(() => 'null'));
@@ -190,7 +199,7 @@ export async function selectEngineWithSource({ installRoot, appDir, skipInstall,
     run('npm', ['ci', '--no-audit', '--no-fund'], { cwd: stage, env: { ...process.env, NODE_LLAMA_CPP_SKIP_DOWNLOAD: 'true' } });
     if (!checkQmdInstallation(path.join(stage, 'node_modules/.bin/qmd'))) throw new Error('The private QMD installation failed CLI/SDK validation.');
     await rename(stage, target);
-    return { bin, source: 'private-new' };
+    return { bin, source: 'private-new', ...outdated };
   } finally { await rm(stage, { recursive: true, force: true }); }
 }
 

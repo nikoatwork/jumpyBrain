@@ -17,7 +17,7 @@ async function fixture(t) {
   await mkdir(home); await mkdir(path.join(source, 'dist'), { recursive: true });
   await writeFile(path.join(source, 'package.json'), JSON.stringify({ name: 'jumpybrain', version: '0.0.1' }));
   await writeFile(path.join(source, 'dist/cli.js'), `const fs=require('node:fs');const path=require('node:path');const args=process.argv.slice(2);const root=args[args.indexOf('--root')+1];if(args[0]==='init'){fs.mkdirSync(root,{recursive:true});fs.writeFileSync(path.join(root,'jumpybrain.json'),JSON.stringify({canonical:'markdown',memoryDirs:['notes']}));}if(args[0]===process.env.FIXTURE_FAIL)process.exit(1);console.log(JSON.stringify(args[0]==='doctor'?{ok:true}:{retrieval:{status:'complete'},results:[]}));`);
-  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.8.3"\n', { mode: 0o755 });
+  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.9.0"\n', { mode: 0o755 });
   const args = [path.join(repo, 'scripts/public-install.mjs'), '--source', source, '--home', home, '--install-root', root, '--skip-build', '--integrations', 'none', '--json'];
   const env = { ...process.env, HOME: home, JUMPYBRAIN_QMD_BIN: bin };
   const run = (extra = [], moreEnv = {}, node = process.execPath) => spawnSync(node, [...args, ...extra], { env: { ...env, ...moreEnv }, encoding: 'utf8' });

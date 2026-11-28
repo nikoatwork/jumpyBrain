@@ -42,6 +42,24 @@ export async function generateEmbeddings(store, { model, chunkStrategy }) {
   return { chunksEmbedded, errors: 0 };
 }
 
+// QMD 2.9.0 building blocks that the worker runs inside its own transaction.
+// The fixture keeps one fake chunk per nonblank hash and the legacy vector
+// layout; the session in llm.js applies the same gate and failure controls.
+export function extractTitle(content, file) { return file || "untitled"; }
+export async function chunkDocumentByTokens(content, maxTokens, overlapTokens, windowTokens, file, chunkStrategy) {
+  if (chunkStrategy !== "regex" || !getDefaultLlamaCpp()) throw new Error("wrong model/chunker");
+  return [{ text: content, pos: 0 }];
+}
+export function insertEmbedding(db, hash, seq, pos, embedding, model, embeddedAt, totalChunks, fingerprint) {
+  if (!(embedding instanceof Float32Array) || fingerprint !== getEmbeddingFingerprint(model)) throw new Error("bad embedding");
+  db.state.metadata.push({ hash, seq, pos, model, embed_fingerprint: fingerprint, total_chunks: totalChunks });
+  if (!db.state.tables.includes("vectors_vec")) db.state.tables.push("vectors_vec");
+  db.state.vectors.push(hash + "_" + seq);
+  db.state.counters.embedded++;
+  event("embed", { hash });
+}
+export function copyVectorsToNewCollections() { return { copied: 0, queued: 0 }; }
+
 // Warm smart-search worker surface. Rows match bin/qmd's fake `query` output.
 export function enableProductionMode() {}
 export function getDefaultDbPath() { return process.env.INDEX_PATH; }

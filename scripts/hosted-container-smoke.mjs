@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,7 +130,7 @@ try {
   console.log(await check('persistent'));
   await stop();
   console.log(JSON.stringify({ ok: true, source: (await execute('git', ['rev-parse', 'HEAD'], { cwd: repository })).stdout.trim(),
-    workingTree: true, inputDigest, image: metadata.Id, platform, nodeBase: 'node:22-slim', qmd: '2.8.3', ...(separateIndex ? { separateIndex: true } : {}), semantic: 'untested; lexical only' }));
+    workingTree: true, inputDigest, image: metadata.Id, platform, nodeBase: 'node:22-slim', qmd: JSON.parse(readFileSync(new URL('./engine/package.json', import.meta.url), 'utf8')).dependencies['@tobilu/qmd'], ...(separateIndex ? { separateIndex: true } : {}), semantic: 'untested; lexical only' }));
 } catch (error) {
   console.error(clean(error.message)); process.exitCode = 1;
 } finally {

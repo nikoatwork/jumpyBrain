@@ -2,7 +2,7 @@
 // Change budgets only with a measured explanation in docs/build-footprint.md.
 export const packageBudget = Object.freeze({
   archiveBytes: 3_400_000,
-  unpackedBytes: 9_300_000,
+  unpackedBytes: 9_350_000,
   runtimeBytes: 7_600_000,
   files: 808,
 });

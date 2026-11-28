@@ -19,7 +19,7 @@ git clone https://github.com/nikoatwork/jumpyBrain.git
 cd jumpyBrain
 npm ci
 npm run build
-npm install -g @tobilu/qmd@2.8.3
+npm install -g @tobilu/qmd@2.9.0
 node scripts/qmd-install-check.mjs qmd
 ```
 

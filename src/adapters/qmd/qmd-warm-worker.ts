@@ -1,12 +1,14 @@
 /**
  * Long-lived smart-search worker for ONE memory root, owned by the process that
- * runs searches. It keeps the pinned QMD 2.8.3 embedding model loaded between
+ * runs searches. It keeps the supported QMD engine's embedding model loaded between
  * queries and otherwise reproduces `qmd query <structured lines> --json -n N
  * --no-rerank -c <collection> --index index` (dist/cli/qmd.js querySearch +
  * outputResults) with the same exported SDK functions: per query it reopens the
  * store, syncs the published YAML config, runs `structuredSearch` and formats
  * rows exactly like the CLI's JSON output. Only the LlamaCpp instance (model,
- * contexts) survives between queries.
+ * contexts) survives between queries. QMD 2.9.0 and the transitional 2.8.3
+ * share this query path; where 2.9.0's CLI differs (locked config updates,
+ * optional `metadata` on rows) the worker follows the selected package.
  *
  * Protocol: one JSON request per stdin line; one JSON response per line on fd 3
  * (stdout/stderr stay free for native library noise). EOF on stdin, or a
@@ -17,6 +19,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { acceptedQmdVersion } from "./qmd-cli.js";
 
 export interface WarmWorkerRequest {
   id: number;
@@ -59,6 +62,10 @@ interface Sdk {
     setConfigSource(source?: unknown): void;
     loadConfig(): { collections: Record<string, unknown>; models?: Record<string, string | undefined> } & Record<string, unknown>;
     saveConfig(config: unknown): void;
+    /** QMD 2.9.0: serialized, atomically published config mutation. */
+    updateConfig?(mutator: (latest: Record<string, unknown> & { models?: Record<string, string | undefined> }) => void): void;
+    /** QMD 2.9.0: run against the current locked config snapshot. */
+    withConfigLocked?<T>(fn: (config: unknown) => T): T;
     getCollection(name: string): unknown;
   };
   llm: {
@@ -72,7 +79,7 @@ interface Sdk {
 interface Search { type: string; query: string; line: number }
 interface Result {
   file: string; displayPath: string; title: string; body: string; bestChunk: string; bestChunkPos: number;
-  score: number; context?: string | null; docid?: string;
+  score: number; context?: string | null; docid?: string; metadata?: Record<string, unknown>;
 }
 
 let stage = "input";
@@ -88,7 +95,7 @@ async function loadSdk(requested: string): Promise<Sdk> {
   invariant(typeof requested === "string" && path.isAbsolute(requested));
   invariant(path.basename(requested) === "index.js" && path.basename(path.dirname(requested)) === "dist");
   const pkg = JSON.parse(await readFile(path.resolve(requested, "../../package.json"), "utf8"));
-  invariant(pkg.name === "@tobilu/qmd" && pkg.version === "2.8.3");
+  invariant(pkg.name === "@tobilu/qmd" && acceptedQmdVersion(pkg.version));
   stage = "sdk-load";
   const load = (file: string) => import(pathToFileURL(path.join(path.dirname(requested), file)).href);
   const loaded = { store: await load("store.js"), collections: await load("collections.js"), llm: await load("llm.js") } as Sdk;
@@ -107,7 +114,8 @@ function ensureModelsConfigured(api: Sdk): { embed: string; generate: string; re
     const models = api.llm.resolveModels(config.models);
     const current = config.models ?? {};
     if (current.embed !== models.embed || current.generate !== models.generate || current.rerank !== models.rerank) {
-      api.collections.saveConfig({ ...config, models: { ...current, embed: models.embed, generate: models.generate, rerank: models.rerank } });
+      if (api.collections.updateConfig) api.collections.updateConfig(latest => { latest.models = { ...latest.models, ...models }; });
+      else api.collections.saveConfig({ ...config, models: { ...current, embed: models.embed, generate: models.generate, rerank: models.rerank } });
     }
     return models;
   } catch { return api.llm.resolveModels(); }
@@ -142,7 +150,7 @@ async function warmLlm(api: Sdk, model: string, models: { embed: string; generat
   return created;
 }
 
-/** Verbatim port of QMD 2.8.3 cli/qmd.js parseStructuredQuery, which the package does not export. */
+/** Verbatim port of QMD cli/qmd.js parseStructuredQuery (identical in 2.8.3 and 2.9.0), which the package does not export. */
 function parseStructuredQuery(query: string): { searches: Search[]; intent?: string } | null {
   const rawLines = query.split("\n").map((line, idx) => ({ raw: line, trimmed: line.trim(), number: idx + 1 }))
     .filter(line => line.trimmed.length > 0);
@@ -210,7 +218,8 @@ async function query(request: WarmWorkerRequest): Promise<unknown[]> {
   try {
     stage = "config";
     const models = ensureModelsConfigured(api);
-    api.store.syncConfigToDb(store.db, api.collections.loadConfig());
+    if (api.collections.withConfigLocked) api.collections.withConfigLocked(fresh => api.store.syncConfigToDb(store.db, fresh));
+    else api.store.syncConfigToDb(store.db, api.collections.loadConfig());
     const model = await warmLlm(api, request.model, models);
     api.llm.setDefaultLlamaCpp(model);
     store.llm = model;
@@ -246,6 +255,7 @@ async function query(request: WarmWorkerRequest): Promise<unknown[]> {
         line: snippetInfo.line,
         title: row.title,
         ...(row.context && { context: row.context }),
+        ...(row.metadata && Object.keys(row.metadata).length > 0 && { metadata: row.metadata }),
         ...(snippetInfo.snippet && { snippet: snippetInfo.snippet }),
       };
     });

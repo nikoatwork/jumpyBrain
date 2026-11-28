@@ -20,19 +20,20 @@ import { pathToFileURL } from "node:url";
 const bin = process.env.JUMPYBRAIN_QMD_BIN;
 const model = process.env.JUMPYBRAIN_SMOKE_MODEL;
 assert.ok(bin && path.isAbsolute(bin) && model && path.isAbsolute(model),
-  "Opt-in requires absolute JUMPYBRAIN_QMD_BIN and JUMPYBRAIN_SMOKE_MODEL; provision QMD 2.8.3 and GGUF first.");
+  "Opt-in requires absolute JUMPYBRAIN_QMD_BIN and JUMPYBRAIN_SMOKE_MODEL; provision QMD 2.9.0 (or the transitional 2.8.3) and GGUF first.");
 assert.ok((await stat(model)).isFile(), "Model must already exist locally.");
 const corpusFlag = process.argv.indexOf("--corpus");
 const corpus = corpusFlag > 0 ? process.argv[corpusFlag + 1] : undefined;
 assert.ok(!corpus || path.isAbsolute(corpus), "--corpus needs an absolute directory");
-const { resolveQmdSdk } = await import("../dist/adapters/qmd/qmd-cli.js");
-const pkgRoot = path.resolve(resolveQmdSdk(), "../..");
+const { resolveQmdEngine } = await import("../dist/adapters/qmd/qmd-cli.js");
+const { sdk: qmdSdk, version: qmdVersion } = resolveQmdEngine();
+const pkgRoot = path.resolve(qmdSdk, "../..");
 const digest = createHash("sha256");
 for await (const chunk of createReadStream(model)) digest.update(chunk);
 const modelHash = digest.digest("hex");
 const temporary = await realpath(await mkdtemp(path.join(os.tmpdir(), "jb-warm-semantic-")));
 const root = path.join(temporary, "memory");
-const report = { qmd: "2.8.3", node: process.version, platform: `${process.platform}/${process.arch}`, model: path.basename(model),
+const report = { qmd: qmdVersion, node: process.version, platform: `${process.platform}/${process.arch}`, model: path.basename(model),
   corpus: corpus ? path.basename(corpus) : null, parity: { rowSets: 0, rows: 0, endToEnd: 0 }, timings: {} };
 const savedNodeOptions = process.env.NODE_OPTIONS;
 let release;

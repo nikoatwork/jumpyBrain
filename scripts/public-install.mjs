@@ -174,6 +174,10 @@ async function installManaged({ options, home, cwd, installRoot }) {
   selectedQmd = engine.bin;
   resultReport.engine = selectedQmd;
   resultReport.engineSource = engine.source;
+  if (engine.replacedEngine) {
+    resultReport.replacedEngine = engine.replacedEngine;
+    log(`The recorded QMD ${engine.replacedEngine.version} engine is outdated; ${options.dryRun ? "would move" : "moving"} this installation to ${QMD_PACKAGE}. The old engine stays on disk for the retained previous runtime.`);
+  }
   if (selectedQmd) log(`${options.dryRun && !existsSync(selectedQmd) ? "Would install private" : "Selected"} QMD CLI + SDK: ${selectedQmd}`);
   else if (!remoteOnly) log("Search dependency unavailable; skipping install and initial index as requested.");
   options.reuseApp = reuseCandidate;
@@ -927,11 +931,26 @@ async function verifyInstallation({ options, cliPath, memoryRoot, runtime = { ro
     readOnly = false;
     resultReport.indexBuilt = true;
   }
-  verificationCommand(cliPath, ["recall", "--root", memoryRoot, "--topic", "installation check", "--limit", "1", "--json", ...(readOnly ? ["--read-only"] : [])], runtime);
+  const recall = ["recall", "--root", memoryRoot, "--topic", "installation check", "--limit", "1", "--json"];
+  // An index only an older QMD has opened needs a one-time in-place upgrade,
+  // which read-only recall never performs. Like a missing index, verify it
+  // after publication with an ordinary recall, which upgrades it.
+  if (verificationCommand(cliPath, [...recall, ...(readOnly ? ["--read-only"] : [])], runtime, { upgradeable: readOnly })?.upgradePending) {
+    if (runtime.beforeChanges) {
+      resultReport.indexPending = true;
+      log("The search index is upgraded for the new search engine on its first ordinary search; recall is verified after the update.");
+      return;
+    }
+    verificationCommand(cliPath, recall, runtime);
+    resultReport.indexUpgraded = true;
+  }
   resultReport.checks.recall = true;
 }
-function verificationCommand(cliPath, args, runtime) {
+function verificationCommand(cliPath, args, runtime, { upgradeable = false } = {}) {
   const checked = spawnSync(cliPath, args, { env: { ...process.env, HOME: installationHome, ...(selectedQmd ? { JUMPYBRAIN_QMD_BIN: selectedQmd } : {}) }, encoding: "utf8", timeout: 90000, maxBuffer: 2 * 1024 * 1024 });
+  if (upgradeable) {
+    try { if (JSON.parse(checked.stdout)?.error?.code === "read_only_upgrade") return { upgradePending: true }; } catch { /* Classified below. */ }
+  }
   const result = classifyVerification(args[0], checked, { readOnly: args.includes("--read-only") });
   if (result.outcome !== "ready") {
     resultReport.checks[args[0]] = false;

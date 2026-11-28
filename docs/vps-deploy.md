@@ -72,8 +72,11 @@ node scripts/qmd-install-check.mjs "$RELEASE_DIR/scripts/engine/node_modules/.bi
 ln -sfn "$RELEASE_DIR" /opt/jumpybrain/current
 ```
 
-The locked engine package includes QMD 2.8.3's CLI, SDK, native SQLite/vector
-modules and their dependencies. A bare executable shim is insufficient. No
+The locked engine package includes QMD 2.9.0's CLI, SDK, native SQLite/vector
+modules and their dependencies. A bare executable shim is insufficient. An
+existing deployment indexed with QMD 2.8.3 needs no reindex: the first search
+or index under 2.9.0 converts the vector table in place, once, and keeps the
+existing vectors. No
 semantic model download is implied. Initialize the memory root once (lexical
 default), selecting the absolute engine path for local maintenance as well:
 

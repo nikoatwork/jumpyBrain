@@ -45,7 +45,7 @@ export async function provisionLocalModel(options: { download?: boolean; file?: 
   const file = path.join(directory, artifact.sha256 + '.gguf');
   const plan = { name: artifact.name, modelId: 'sha256:' + artifact.sha256, sha256: artifact.sha256,
     downloadBytes: artifact.bytes, temporaryDiskBudgetBytes: artifact.bytes * 2, source: artifact.url, terms: artifact.terms,
-    compatibility: 'Requires supported QMD 2.8.3 and its prebuilt local inference runtime. Setup does not change lexical defaults for other brains.' };
+    compatibility: 'Requires supported QMD 2.9.0 (or the transitional 2.8.3) and its prebuilt local inference runtime. Setup does not change lexical defaults for other brains.' };
   const policy: IndexingPolicy = { mode: 'semantic', modelId: plan.modelId, modelHash: artifact.sha256 };
   options.signal?.throwIfAborted();
   if (await validArtifact(file, artifact)) { options.signal?.throwIfAborted(); return { ...plan, status: 'available' as const, reused: true, policy }; }

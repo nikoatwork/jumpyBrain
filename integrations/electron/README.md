@@ -8,7 +8,7 @@ The CLI is independently installable and usable on macOS or Linux. It needs neit
 
 ## Install or update from source
 
-Requires macOS 13+, Node 22.12+ and npm, Git, Python 3.9+, Xcode command-line tools, and QMD 2.8.3 (provisioned by fresh setup). The repository is public; an HTTPS clone needs no GitHub login or SSH key.
+Requires macOS 13+, Node 22.12+ and npm, Git, Python 3.9+, Xcode command-line tools, and QMD 2.9.0 (provisioned by fresh setup; an in-app update keeps a previously recorded 2.8.3 engine until the installer runs again). The repository is public; an HTTPS clone needs no GitHub login or SSH key.
 
 **Already installed the CLI at its default location?** Quit any running jumpyBrain app and reuse its source:
 

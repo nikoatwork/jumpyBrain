@@ -272,7 +272,7 @@ If indexing fails right after `on` switched a keyword-search brain, it is put ba
 
 ### Indexing policy and recovery
 
-Install **@tobilu/qmd@2.8.3** (CLI and SDK together). New/unconfigured roots default to lexical indexing. To enable semantic retrieval, provision a local embedding GGUF first:
+Install **@tobilu/qmd@2.9.0** (CLI and SDK together; doctor reports a transitional 2.8.3 as outdated). New/unconfigured roots default to lexical indexing. To enable semantic retrieval, provision a local embedding GGUF first:
 
 ```bash
 jumpybrain index --root <memory-root> --semantic-model /absolute/models/embedding.gguf

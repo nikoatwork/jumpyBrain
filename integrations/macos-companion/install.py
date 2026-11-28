@@ -349,7 +349,7 @@ def main():
         if args.port is not None:
             config["port"] = args.port
         if not config["node"] or not config["qmd"]:
-            raise SafetyError("node and @tobilu/qmd@2.8.3 (CLI + SDK) must be installed and on PATH before installing")
+            raise SafetyError("node and @tobilu/qmd@2.9.0 (CLI + SDK) must be installed and on PATH before installing")
         if type(config["port"]) is not int or not 1024 <= config["port"] <= 65535:
             raise SafetyError("Choose an unprivileged port (1024–65535)")
         memory = absolute(config["memoryRoot"], "memoryRoot")

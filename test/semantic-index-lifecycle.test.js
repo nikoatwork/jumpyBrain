@@ -673,3 +673,54 @@ test("index worker bounds Mac ARM64 contexts while preserving explicit backend o
   await f.run("index", {}, { QMD_EMBED_PARALLELISM: "1" });
   assert.equal((await f.events()).filter(event => event.type === "llm").at(-1).parallelism, "1");
 });
+
+test("transitional QMD 2.8.3 indexes upgrade to 2.9.0; an older engine never writes or queries a newer engine's index", async t => {
+  const f = await setup(t);
+  const packageFile = path.join(f.pkg, "package.json");
+  const metadata = await json(packageFile);
+  const engine = version => writeFile(packageFile, JSON.stringify({ ...metadata, version }));
+  await f.put("notes/alpha.md", "---\ntitle: Quartz guide\n---\nquartz transitional evidence\n");
+  await engine("2.8.3");
+  work(await f.run("index", { indexing: f.policy }), { added: 1, embedded: 1 });
+  assert.equal((await f.manifest()).qmdVersion, "2.8.3");
+  assert.equal((await f.run("search")).results.length, 1, "the transitional engine still searches");
+  await engine("2.9.0");
+  await f.put("notes/beta.md", "quartz upgraded evidence\n");
+  work(await f.run("index"), { added: 1, unchanged: 1, embedded: 1 });
+  const upgraded = await f.manifest();
+  assert.equal(upgraded.qmdVersion, "2.9.0");
+  await engine("2.8.3");
+  await f.put("notes/gamma.md", "quartz written while downgraded\n");
+  await assert.rejects(f.run("index"), /last written by QMD 2\.9\.0.*selects QMD 2\.8\.3.*Rerun the jumpyBrain installer/s);
+  await assert.rejects(f.run("search", { refresh: false }), /last written by QMD 2\.9\.0.*selects QMD 2\.8\.3/s);
+  assert.deepEqual(await f.manifest(), upgraded, "the newer generation is retained");
+  // Without the published record and marker, the worker still sees the DB's own committed record.
+  await writeFile(f.manifestFile, JSON.stringify({ ...upgraded, qmdVersion: undefined }));
+  await rm(path.join(f.derived, "qmd-engine.json"), { force: true });
+  await assert.rejects(f.run("index"), /newer QMD engine already upgraded this search index.*Rerun the jumpyBrain installer/s);
+  await engine("2.9.0");
+  work(await f.run("index"), { added: 1, unchanged: 2, embedded: 1 });
+  assert.equal((await f.manifest()).qmdVersion, "2.9.0");
+});
+
+test("a newer engine's first search records it, so an older engine cannot later query the index it may have converted", async t => {
+  const f = await setup(t);
+  const packageFile = path.join(f.pkg, "package.json");
+  const metadata = await json(packageFile);
+  const engine = version => writeFile(packageFile, JSON.stringify({ ...metadata, version }));
+  await f.put("notes/alpha.md", "quartz evidence\n");
+  await engine("2.8.3");
+  await f.run("index", { indexing: f.policy });
+  const committed = await f.manifest();
+  assert.equal(committed.qmdVersion, "2.8.3");
+  await engine("2.9.0");
+  assert.equal((await f.run("search", { refresh: false })).results.length, 1);
+  assert.deepEqual(await json(path.join(f.derived, "qmd-engine.json")), { version: "2.9.0" });
+  assert.deepEqual(await f.manifest(), committed, "a search never publishes a generation");
+  await engine("2.8.3");
+  await assert.rejects(f.run("search", { refresh: false }), /last written by QMD 2\.9\.0.*selects QMD 2\.8\.3/s);
+  await assert.rejects(f.run("index"), /last written by QMD 2\.9\.0.*selects QMD 2\.8\.3/s);
+  await engine("2.9.0");
+  await f.run("index");
+  assert.equal((await f.manifest()).qmdVersion, "2.9.0");
+});

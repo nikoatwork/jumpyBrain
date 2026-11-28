@@ -24,7 +24,7 @@ test("onboarding preview is truthful and installed shell/agent examples preserve
   await mkdir(project);
   const installRoot = path.join(home, ".jumpybrain");
   const { bin } = await installFakeQmd(temporary);
-  await writeFile(bin, '#!/usr/bin/env node\nconsole.log(process.argv.includes("--version") ? "qmd 2.8.3" : "[]");\n', { mode: 0o755 });
+  await writeFile(bin, '#!/usr/bin/env node\nconsole.log(process.argv.includes("--version") ? "qmd 2.9.0" : "[]");\n', { mode: 0o755 });
   const env = { ...process.env, HOME: home, JUMPYBRAIN_QMD_BIN: bin };
   const run = (command, args, input) => {
     const result = spawnSync(command, args, { cwd: project, env, input, encoding: "utf8" });

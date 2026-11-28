@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { databasePath } from "./qmd-cli.js";
+import { acceptedQmdVersion, databasePath } from "./qmd-cli.js";
 import { assertSameReadOnlyQmdGeneration, observeReadOnlyQmdGeneration } from "./qmd-read-only.js";
 import { meanDocumentVector, SEMANTIC_LINK_POLICY, strongSemanticLinks, type DocumentVector } from "../../core/retrieval-policy/semantic-links.js";
 
@@ -15,7 +15,7 @@ async function main() {
   if (!path.isAbsolute(root) || !path.isAbsolute(sdkPath) || !Array.isArray(files)
     || files.length > SEMANTIC_LINK_POLICY.maxDocuments || files.some(file => typeof file !== "string")) throw new Error();
   const pkg = JSON.parse(await readFile(path.resolve(sdkPath, "../../package.json"), "utf8"));
-  if (pkg.name !== "@tobilu/qmd" || pkg.version !== "2.8.3") throw new Error();
+  if (pkg.name !== "@tobilu/qmd" || !acceptedQmdVersion(pkg.version)) throw new Error();
   const before = await observeReadOnlyQmdGeneration(root);
   if (before.generation !== generation) throw new Error();
   process.env.SQLITE_USE_URI = "1";
@@ -30,7 +30,22 @@ async function main() {
     require("sqlite-vec").load(db);
     const document = db.prepare("SELECT hash FROM documents WHERE collection = 'jumpybrain' AND path = ? AND active = 1");
     const metadata = db.prepare("SELECT seq, total_chunks, model, embed_fingerprint FROM content_vectors WHERE hash = ? ORDER BY seq LIMIT ?");
-    const embedding = db.prepare("SELECT embedding FROM vectors_vec WHERE hash_seq = ?");
+    // QMD 2.9.0 stores one vector per (chunk, collection) in a partitioned vec0
+    // table; 2.8.3 indexes keep one per chunk in vectors_vec until converted.
+    const table = (name: string) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+    const embeddingOf = table("vectors_vec") ? (() => {
+      const legacy = db.prepare("SELECT embedding FROM vectors_vec WHERE hash_seq = ?");
+      return (hash: string, seq: number) => legacy.get(`${hash}_${seq}`)?.embedding as Buffer | undefined;
+    })() : table("vectors_by_collection") ? (() => {
+      const rowOf = db.prepare(`SELECT vr.id FROM vector_rows vr JOIN vector_collection_ids ci ON ci.id = vr.collection_id
+        WHERE vr.hash = ? AND vr.seq = ? AND ci.name = 'jumpybrain'`);
+      const vectorOf = db.prepare("SELECT embedding FROM vectors_by_collection WHERE rowid = ?");
+      return (hash: string, seq: number) => {
+        const id = rowOf.get(hash, seq)?.id;
+        // vec0 checks the bound type of its rowid: bind an integer, not a double.
+        return id === undefined ? undefined : vectorOf.get(BigInt(id))?.embedding as Buffer | undefined;
+      };
+    })() : () => undefined;
     const vectors: DocumentVector[] = [];
     let readChunks = 0;
     for (const file of files) {
@@ -43,7 +58,7 @@ async function main() {
       if (readChunks + rows.length > SEMANTIC_LINK_POLICY.maxChunks) break;
       const parts: Float32Array[] = [];
       for (const part of rows) {
-        const bytes = embedding.get(`${row.hash}_${part.seq}`)?.embedding as Buffer | undefined;
+        const bytes = embeddingOf(row.hash, part.seq);
         if (!bytes || bytes.byteLength % 4 || bytes.byteLength > SEMANTIC_LINK_POLICY.maxDimensions * 4) throw new Error();
         // Native buffers need not have a 4-byte-aligned backing offset.
         const copy = Uint8Array.from(bytes);

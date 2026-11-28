@@ -1,6 +1,6 @@
 import { installFakeQmd } from "./fake-qmd-helper.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -126,14 +126,14 @@ test("overlapping rebuild is queued rather than silently joining an incremental 
   assert.deepEqual(calls.map(({ signal, timeoutMs, rebuild }) => rebuild === undefined ? {} : { rebuild }), [{}, { rebuild: true }]);
 });
 
-test("doctor requires QMD 2.8.3 and status readiness without model work or raw diagnostics", async (t) => {
+test("doctor requires QMD 2.9.0 and status readiness without model work or raw diagnostics", async (t) => {
   const root = await temporary(t);
   const { bin: binary } = await installFakeQmd(root);
   const old = process.env.JUMPYBRAIN_QMD_BIN;
   process.env.JUMPYBRAIN_QMD_BIN = binary;
   t.after(() => { if (old === undefined) delete process.env.JUMPYBRAIN_QMD_BIN; else process.env.JUMPYBRAIN_QMD_BIN = old; });
   const local = { memoryRootStatus: async () => ({ root, initialized: true, compatible: true, readiness }) };
-  for (const [version, expected] of [["qmd 2.8.3 (facd35e)", true], ["qmd 2.8.3", true], ["qmd 2.8.2", false], ["private /secret/model diagnostic", false]]) {
+  for (const [version, expected] of [["qmd 2.9.0 (aa247d0)", true], ["qmd 2.9.0", true], ["qmd 2.8.2", false], ["private /secret/model diagnostic", false]]) {
     await writeFile(binary, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, { mode: 0o700 });
     const report = await doctorReport({ _: [], root }, local);
     assert.equal(report.qmd.ok, expected);
@@ -142,6 +142,18 @@ test("doctor requires QMD 2.8.3 and status readiness without model work or raw d
     assert.ok(!report.qmd.message.includes("/secret"));
     assert.match(formatDoctorReport(report), /Readiness: stale/);
   }
+  // The package and its CLI must agree; 2.8.3 still works but is reported as outdated.
+  await writeFile(binary, `#!/bin/sh\nprintf '%s\\n' 'qmd 2.8.3 (facd35e)'\n`, { mode: 0o700 });
+  assert.equal((await doctorReport({ _: [], root }, local)).qmd.ok, false, "CLI version must match the package");
+  const metadataPath = path.resolve(binary, "../../package.json");
+  const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
+  await writeFile(metadataPath, JSON.stringify({ ...metadata, version: "2.8.3" }));
+  const outdated = await doctorReport({ _: [], root }, local);
+  assert.equal(outdated.qmd.ok, true);
+  assert.equal(outdated.qmd.outdated, true);
+  assert.equal(outdated.qmd.version, "2.8.3");
+  assert.match(outdated.qmd.message, /outdated.*rerun the jumpyBrain installer.*2\.9\.0/, "a selected engine points at the installer");
+  await writeFile(metadataPath, JSON.stringify(metadata));
   const report = await doctorReport({ _: [], root }, { memoryRootStatus: async () => { throw new Error("private /secret/model"); } });
   assert.ok(!report.memoryRoot.message.includes("/secret"));
 });

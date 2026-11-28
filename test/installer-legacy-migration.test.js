@@ -90,7 +90,7 @@ async function legacyFixture(t, shape = 'legacy-unconfigured', { config = false,
   const release = [{ id: 1, tag_name: `v${RELEASE}`, published_at: '2026-11-14T00:00:00Z', prerelease: true, assets: [{ id: 2, name: `jumpybrain-${RELEASE}.tgz`, state: 'uploaded', digest: `sha256:${sha(bytes)}`, size: bytes.length, browser_download_url: url }] }];
   const preload = path.join(base, 'release-fixture.mjs');
   await writeFile(preload, `import {readFile} from 'node:fs/promises';const original=globalThis.fetch;globalThis.fetch=async(u,o)=>{if(String(u).startsWith('https://api.github.com/repos/nikoatwork/jumpyBrain/releases?'))return new Response(${JSON.stringify(JSON.stringify(release))});if(String(u)===${JSON.stringify(url)})return new Response(await readFile(${JSON.stringify(archive)}));throw new Error('unexpected network '+u);};`);
-  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.8.3"\n', { mode: 0o755 });
+  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.9.0"\n', { mode: 0o755 });
   const env = { ...process.env, HOME: home, JUMPYBRAIN_QMD_BIN: bin, NODE_OPTIONS: `--import=${preload}` };
   delete env.JUMPYBRAIN_INSTALL_SOURCE; delete env.JUMPYBRAIN_INSTALL_REF;
   const run = (extra = [], moreEnv = {}) => {
@@ -293,7 +293,7 @@ test('ordinary legacy reruns preserve source policy; remote-only migration creat
 test('engine precedence: explicit, recorded, owned private engine, then PATH; Desktop setup shares it', async t => {
   const base = await mkdtemp(path.join(os.tmpdir(), 'jb-engine-precedence-'));
   t.after(() => rm(base, { recursive: true, force: true }));
-  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.8.3"\n', { mode: 0o755 });
+  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.9.0"\n', { mode: 0o755 });
   const installRoot = path.join(base, 'install'), appDir = path.join(installRoot, 'app');
   const id = sha(await readFile(path.join(repo, 'scripts/engine/package-lock.json'))).slice(0, 12);
   const privateBin = path.join(installRoot, 'engines', `qmd-${QMD_VERSION}-${process.platform}-${process.arch}-node${process.versions.modules}-${id}`, 'node_modules/.bin/qmd');

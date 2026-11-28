@@ -94,7 +94,7 @@ if(args[0]==='init'&&!fs.existsSync(path.join(root,'jumpybrain.json'))){fs.mkdir
 if(args[0]==='index'&&process.env.FIXTURE_FAIL==='index')process.exit(1);
 if(args[0]==='index'&&(args.includes('--setup-semantic')||args.includes('--lexical'))){if(process.env.FIXTURE_FAIL==='download'&&args.includes('--setup-semantic'))process.exit(1);if(process.env.FIXTURE_FAIL==='kill'&&args.includes('--setup-semantic')){process.kill(process.ppid,'SIGKILL');process.exit(1);}const file=path.join(root,'jumpybrain.json');const config=JSON.parse(fs.readFileSync(file,'utf8'));config.indexing=args.includes('--setup-semantic')?{mode:'semantic',modelId:'sha256:${SMART_SEARCH_MODEL.sha256}'}:{mode:'lexical'};fs.writeFileSync(file,JSON.stringify(config));if(process.env.FIXTURE_FAIL==='semantic'&&args.includes('--setup-semantic'))process.exit(1);process.exit(0);}
 console.log(JSON.stringify(args[0]==='doctor'?{ok:true}:{retrieval:{status:'complete'},results:[]}));`);
-  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.8.3"\n', { mode: 0o755 });
+  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.9.0"\n', { mode: 0o755 });
   const env = { ...process.env, HOME: home, JUMPYBRAIN_QMD_BIN: bin };
   for (const key of ['JUMPYBRAIN_INSTALL_SOURCE', 'JUMPYBRAIN_INSTALL_REF', 'JUMPYBRAIN_MODEL_DIRECTORY', 'JUMPYBRAIN_BOOTSTRAP_DIR']) delete env[key];
   // spawnSync gives the installer a pipe, never a terminal: like an agent or `curl | bash`.

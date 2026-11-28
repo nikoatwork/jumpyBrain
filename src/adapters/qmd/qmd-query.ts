@@ -125,7 +125,7 @@ export async function searchWithQmdCli(root: string, query: string, limit: numbe
 }
 
 function parseQmdJsonRows(stdout: string): Array<{ file?: string; score?: number; snippet?: string; line?: number }> {
-  if (stdout.trim() === "No results found.") return []; // QMD 2.8.3's empty --json response.
+  if (stdout.trim() === "No results found.") return []; // QMD 2.8.3's empty --json response; 2.9.0 prints [].
   const start = stdout.indexOf("[");
   const end = stdout.lastIndexOf("]");
   const jsonText = start >= 0 && end >= start ? stdout.slice(start, end + 1) : stdout;
