@@ -757,6 +757,19 @@ test("installer QMD check requires exact package, SDK files, and matching execut
       await writeFile(metadataPath, JSON.stringify({ ...metadata, version }));
       assert.equal(checkQmdInstallation(bin), false, version);
     }
+    // The native app build accepts the transitional engine an in-app update keeps.
+    await writeFile(metadataPath, JSON.stringify({ ...metadata, version: "2.8.3" }));
+    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.8.3 (facd35e)\\n"\n');
+    assert.equal(checkQmdInstallation(bin), false, "installer still refuses 2.8.3");
+    assert.equal(checkQmdInstallation(bin, process.env, { allowOutdated: true }), true, "native build accepts 2.8.3");
+    const check = path.join(repoRoot, "scripts/qmd-install-check.mjs");
+    assert.equal(spawnSync(process.execPath, [check, bin]).status, 1);
+    assert.equal(spawnSync(process.execPath, [check, "--allow-outdated", bin]).status, 0);
+    for (const version of ["2.8.2", "2.9.1", "3.0.0"]) {
+      await writeFile(metadataPath, JSON.stringify({ ...metadata, version }));
+      assert.equal(checkQmdInstallation(bin, process.env, { allowOutdated: true }), false, `outdated allowance stays exact: ${version}`);
+    }
+    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.9.0 (aa247d0)\\n"\n');
     await writeFile(metadataPath, JSON.stringify(metadata));
     await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.9.1\\n"\n');
     assert.equal(checkQmdInstallation(bin), false, "CLI must match package version");
@@ -889,6 +902,6 @@ test("supported distribution entrypoints ship the QMD check and pin Docker insta
   assert.equal(engine.dependencies["@tobilu/qmd"], "2.9.0");
   assert.equal(engineLock.packages["node_modules/@tobilu/qmd"].version, "2.9.0");
   assert.match(docker, /node scripts\/qmd-install-check\.mjs qmd/);
-  assert.match(companion, /runtime \/ "scripts\/qmd-install-check\.mjs", config\["qmd"\]/);
+  assert.match(companion, /runtime \/ "scripts\/qmd-install-check\.mjs", "--allow-outdated", config\["qmd"\]/);
   assert.ok(pkg.files.includes("scripts/qmd-install-check.mjs"));
 });

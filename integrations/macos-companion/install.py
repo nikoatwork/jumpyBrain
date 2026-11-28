@@ -161,7 +161,8 @@ def build_app(runtime, build, config, previous_app=None, *, reuse_artifact=False
     # Keep stable Homebrew symlink paths, not version-specific Cellar targets.
     with build_timing("native-prerequisites"):
         run(config["node"], "--version", stdout=subprocess.DEVNULL)
-        run(config["node"], runtime / "scripts/qmd-install-check.mjs", config["qmd"])
+        # In-app updates keep the CLI's recorded engine; accept the transitional one.
+        run(config["node"], runtime / "scripts/qmd-install-check.mjs", "--allow-outdated", config["qmd"])
     if not shutil.which("codesign"):
         raise SafetyError("codesign must be installed before building the companion")
     config = dict(config, revision=package["version"])
