@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-11-28 — v0.3.32 beta published
+
+- Ships Mac app zoom spacing and the move to QMD 2.9.0. Release preparation found that in-app updates from a recorded QMD 2.8.3 engine failed to build the incoming app; fixed before publishing. The release suite passed and all three published assets were verified. [Published notes](done/releases/v0.3.32.md) · [Release verification](done/releases/v0.3.32.qa.md)
+
 ## 2026-11-28 — Local search engine moved to QMD 2.9.0
 
 - The installer, hosted image and Desktop setup provision QMD 2.9.0; its engine lock has no runtime-path advisories (6 remained on 2.8.3). The runtime still accepts 2.8.3 for a transition, the installer replaces a recorded 2.8.3 engine, existing indexes and vectors are upgraded in place, and an older engine is refused on an index a newer one opened. [Decision, verification and limits](done/2026-11-28_tasks-qmd-2.9-upgrade.md)
