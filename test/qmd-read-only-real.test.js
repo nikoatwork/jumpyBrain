@@ -28,8 +28,8 @@ async function unchanged(root, operation) {
   const before = await snapshot(root);
   try { return await operation(); } finally { assert.deepEqual(await snapshot(root), before); }
 }
-test("real QMD 2.8.3: CLI parity, WAL-absent physical readonly success, committed-WAL fail-closed", {
-  skip: !process.env.JUMPYBRAIN_TEST_QMD_BIN && "Set JUMPYBRAIN_TEST_QMD_BIN to a provisioned @tobilu/qmd@2.8.3 binary",
+test("real QMD 2.9.0: CLI parity, WAL-absent physical readonly success, committed-WAL fail-closed", {
+  skip: !process.env.JUMPYBRAIN_TEST_QMD_BIN && "Set JUMPYBRAIN_TEST_QMD_BIN to a provisioned @tobilu/qmd@2.9.0 binary",
 }, async t => {
   const temp = await mkdtemp(path.join(os.tmpdir(), "jb-readonly-real-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
@@ -100,7 +100,7 @@ test("real QMD 2.8.3: CLI parity, WAL-absent physical readonly success, committe
 });
 
 test("real lexical diagnosis: paraphrase candidate absence, strong distractor, shallow human note and imported evidence", {
-  skip: !process.env.JUMPYBRAIN_TEST_QMD_BIN && "Set JUMPYBRAIN_TEST_QMD_BIN to a provisioned @tobilu/qmd@2.8.3 binary",
+  skip: !process.env.JUMPYBRAIN_TEST_QMD_BIN && "Set JUMPYBRAIN_TEST_QMD_BIN to a provisioned @tobilu/qmd@2.9.0 binary",
 }, async t => {
   const temp = await mkdtemp(path.join(os.tmpdir(), "jb-diagnosis-real-"));
   t.after(() => rm(temp, { recursive: true, force: true }));

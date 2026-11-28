@@ -46,7 +46,7 @@ async function fixture(customRoot = false) {
   await writeFile(path.join(tools, "xcrun"), `#!/bin/sh\nif [ "$1" = "--find" ]; then printf '%s\\n' '${tools}/swiftc'; else printf '/fixture/sdk\\n'; fi\n`, { mode: 0o755 });
   await writeFile(path.join(tools, "codesign"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   const { bin: qmd } = await installFakeQmd(temp);
-  await writeFile(qmd, '#!/bin/sh\nprintf "qmd 2.8.3\\n"\n', { mode: 0o755 });
+  await writeFile(qmd, '#!/bin/sh\nprintf "qmd 2.9.0\\n"\n', { mode: 0o755 });
   const env = { JUMPYBRAIN_QMD_BIN: qmd, HOME: home, PATH: `${tools}:${process.env.PATH}`, PYTHONDONTWRITEBYTECODE: "1" };
   const installer = path.join(repo, "scripts/public-install.mjs");
   const args = ["--home", home, "--install-root", root, "--source", source, "--skip-build", "--skip-qmd-install", "--skip-initial-index", "--integrations", "none"];

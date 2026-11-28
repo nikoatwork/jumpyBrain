@@ -18,18 +18,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const bin = process.env.JUMPYBRAIN_QMD_BIN;
 const model = process.env.JUMPYBRAIN_SMOKE_MODEL;
 assert.ok(bin && path.isAbsolute(bin) && model && path.isAbsolute(model),
-  "Opt-in requires absolute JUMPYBRAIN_QMD_BIN and JUMPYBRAIN_SMOKE_MODEL; provision QMD 2.8.3 and GGUF first.");
+  "Opt-in requires absolute JUMPYBRAIN_QMD_BIN and JUMPYBRAIN_SMOKE_MODEL; provision QMD 2.9.0 (or the transitional 2.8.3) and GGUF first.");
 assert.ok((await stat(model)).isFile(), "Model must already exist locally.");
-const { resolveQmdSdk, databasePath } = await import("../dist/adapters/qmd/qmd-cli.js");
-const sdkPath = resolveQmdSdk(); // Exact production package/version check.
+const { resolveQmdEngine, databasePath } = await import("../dist/adapters/qmd/qmd-cli.js");
+const { sdk: sdkPath, version: qmdVersion } = resolveQmdEngine(); // Exact production package/version check.
 const pkgRoot = path.resolve(sdkPath, "../..");
-assert.equal(JSON.parse(await readFile(path.join(pkgRoot, "package.json"))).version, "2.8.3");
+assert.equal(JSON.parse(await readFile(path.join(pkgRoot, "package.json"))).version, qmdVersion);
 const digest = createHash("sha256");
 for await (const chunk of createReadStream(model)) digest.update(chunk);
 const modelHash = digest.digest("hex");
 const temporary = await realpath(await mkdtemp(path.join(os.tmpdir(), "jb-real-semantic-")));
 const root = path.join(temporary, "memory");
-const report = { qmd: "2.8.3", node: process.version, platform: `${process.platform}/${process.arch}`,
+const report = { qmd: qmdVersion, node: process.version, platform: `${process.platform}/${process.arch}`,
   model: path.basename(model), modelBytes: (await stat(model)).size, modelHash, steps: [] };
 const started = performance.now();
 const previousNodeOptions = process.env.NODE_OPTIONS;
@@ -93,14 +93,22 @@ try {
   await put("empty.md", "");
   await index("initial", { added: 3, embedded: 2 }, { indexing: policy });
   assert.equal((await manifest()).embedding.modelHash, modelHash);
+  assert.equal((await manifest()).qmdVersion, qmdVersion);
   db = new Database(databasePath(root), { timeout: 0 });
   require("sqlite-vec").load(db);
+  const table = name => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
+  // QMD 2.9.0 partitions vectors by collection; 2.8.3 keys one table by hash_seq.
+  const vectorRows = () => table("vectors_vec")
+    ? db.prepare("SELECT hash_seq, embedding FROM vectors_vec ORDER BY hash_seq").all()
+    : table("vector_rows") ? db.prepare("SELECT id, hash, seq, collection_id FROM vector_rows ORDER BY hash, seq, collection_id").all()
+      .map(row => ({ ...row, embedding: table("vectors_by_collection") ? db.prepare("SELECT embedding FROM vectors_by_collection WHERE rowid = ?").get(BigInt(row.id))?.embedding : undefined }))
+    : [];
   const state = () => ({
     documents: db.prepare("SELECT * FROM documents ORDER BY id").all(),
     content: db.prepare("SELECT * FROM content ORDER BY hash").all(),
     fts: db.prepare("SELECT rowid, * FROM documents_fts ORDER BY rowid").all(),
     metadata: db.prepare("SELECT * FROM content_vectors ORDER BY hash, seq").all(),
-    vectors: db.prepare("SELECT hash_seq, embedding FROM vectors_vec ORDER BY hash_seq").all(),
+    vectors: vectorRows(),
     generation: db.prepare("SELECT * FROM jb_generation").all(),
   });
   await index("noop", { unchanged: 3 });

@@ -24,7 +24,7 @@ async function consumer(t, name = "consumer project") {
   return { temp, project, pkg, root, cli: path.join(pkg, "dist", "cli.js") };
 }
 
-async function fakeQmd(modules, { version = "2.8.3", sdk = true } = {}) {
+async function fakeQmd(modules, { version = "2.9.0", sdk = true } = {}) {
   const dir = path.join(modules, "@tobilu", "qmd");
   await mkdir(path.join(dir, "bin"), { recursive: true });
   await writeFile(path.join(dir, "package.json"), JSON.stringify({ name: "@tobilu/qmd", version, bin: { qmd: "bin/qmd" } }));
@@ -55,6 +55,16 @@ test("doctor finds QMD installed beside jumpyBrain in a consuming project with s
   assert.equal(qmd.ok, true, qmd.message);
   assert.equal(qmd.source, "package");
   assert.equal(qmd.binary, bin);
+});
+
+test("a project's QMD 2.8.3 beside jumpyBrain still works but doctor says to update that package", async t => {
+  const f = await consumer(t);
+  await fakeQmd(path.join(f.project, "node_modules"), { version: "2.8.3" });
+  const qmd = doctor(f);
+  assert.equal(qmd.ok, true, qmd.message);
+  assert.equal(qmd.source, "package");
+  assert.equal(qmd.outdated, true);
+  assert.match(qmd.message, /outdated.*update the @tobilu\/qmd package installed beside jumpyBrain \(`npm install @tobilu\/qmd@2\.9\.0`\)/);
 });
 
 test("the nearest QMD package wins even when its version is unsupported", async t => {
@@ -120,7 +130,7 @@ test("remote commands never execute the local engine", async t => {
   const f = await consumer(t);
   const marker = path.join(f.temp, "engine-ran");
   const bin = path.join(f.temp, "qmd-marker");
-  await writeFile(bin, `#!/bin/sh\ntouch '${marker}'\necho 'qmd 2.8.3'\n`);
+  await writeFile(bin, `#!/bin/sh\ntouch '${marker}'\necho 'qmd 2.9.0'\n`);
   await chmod(bin, 0o755);
   const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("JUMPYBRAIN_")));
   const result = spawnSync(process.execPath, [f.cli, "recall", "--target-url", "http://127.0.0.1:9", "--topic", "x"], {

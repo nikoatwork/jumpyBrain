@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IndexMemoryOptions, IndexingPolicy, MarkdownDocument, RetrievalReadiness } from "../../types.js";
 import type { QmdManifest } from "./qmd-driver.js";
-import { databasePath, indexStateRoot, manifestPath, resolveQmdSdk } from "./qmd-cli.js";
+import { assertQmdIndexEngine, compareQmdVersions, databasePath, indexStateRoot, manifestPath, resolveQmdEngine, resolveQmdSdk, SUPPORTED_QMD_VERSION } from "./qmd-cli.js";
 import type { WorkerWork } from "./qmd-worker.js";
 
 const failurePath = (root: string) => path.join(indexStateRoot(root), "index-failure.json");
@@ -88,6 +88,7 @@ async function worker(request: Record<string, unknown>): Promise<{ manifest: Qmd
   if (result.exitCode !== 0 || payload?.error || !payload || !("manifest" in payload)) {
     const stage = payload?.error?.stage;
     const safeStage = typeof stage === "string" && /^[a-z-]{1,24}$/.test(stage) ? stage : "execution";
+    if (safeStage === "engine-version") throw new Error(`QMD indexing stopped: a newer QMD engine already upgraded this search index; previous committed index retained. Rerun the jumpyBrain installer (or point JUMPYBRAIN_QMD_BIN at @tobilu/qmd@${SUPPORTED_QMD_VERSION}) so the app and CLI use the same engine, then retry.`);
     throw new Error(`QMD indexing failed during ${safeStage}; previous committed index retained. Check policy/model and retry index (use --rebuild for model changes).`);
   }
   return payload;
@@ -118,7 +119,8 @@ async function publishConfiguration(root: string, manifest: QmdManifest): Promis
 export async function updateQmdGeneration(root: string, documents: Array<MarkdownDocument & { content: string }>, manifest: QmdManifest, policy: IndexingPolicy, options: IndexMemoryOptions): Promise<{ manifest: QmdManifest; work: WorkerWork }> {
   await recoverQmdPublication(root);
   checkExecution();
-  const sdkPath = resolveQmdSdk();
+  const { sdk: sdkPath, version } = resolveQmdEngine();
+  await admitQmdEngine(root, version);
   await mkdir(path.dirname(databasePath(root)), { recursive: true });
   await mkdir(path.join(indexStateRoot(root), "qmd-home"), { recursive: true });
   checkExecution();
@@ -135,6 +137,30 @@ export async function updateQmdGeneration(root: string, documents: Array<Markdow
   // Remove obsolete copy-only machinery after successful migration.
   await rm(path.join(indexStateRoot(root), "qmd-dreams"), { recursive: true, force: true });
   return { manifest: result.manifest, work: result.work };
+}
+
+const engineMarkerPath = (root: string) => path.join(indexStateRoot(root), "qmd-engine.json");
+const VERSION = /^\d+\.\d+\.\d+$/;
+/**
+ * The newest QMD that has opened this index: the committed generation's
+ * `qmdVersion`, or the marker written before a newer engine first opened it
+ * (a search can open, and so convert, the index before any index run commits).
+ */
+export async function indexQmdVersion(root: string): Promise<string | undefined> {
+  const versions: unknown[] = [];
+  try { versions.push((JSON.parse(await readFile(manifestPath(root), "utf8")) as QmdManifest).qmdVersion); } catch { /* No published generation. */ }
+  try { versions.push(JSON.parse(await readFile(engineMarkerPath(root), "utf8"))?.version); } catch { /* No newer engine has opened it. */ }
+  return versions.filter((value): value is string => typeof value === "string" && VERSION.test(value)).sort(compareQmdVersions).at(-1);
+}
+/**
+ * Must run under the root lock, before QMD opens the index. Refuses an engine
+ * older than the newest one recorded; before a newer engine opens an existing
+ * index for the first time, records it so an older engine is refused later.
+ */
+export async function admitQmdEngine(root: string, version: string): Promise<void> {
+  const recorded = await indexQmdVersion(root);
+  assertQmdIndexEngine(recorded, version);
+  if (existsSync(databasePath(root)) && compareQmdVersions(version, recorded ?? "2.8.3") > 0) await atomicJson(engineMarkerPath(root), { version });
 }
 
 /** App maintenance may replay publication, but observational reads cannot mix generations. */

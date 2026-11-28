@@ -45,7 +45,7 @@ Defaults:
 - runtime: `~/.jumpybrain/app`
 - CLI launcher: `~/.jumpybrain/bin/jumpybrain`
 - local Markdown: `~/.jumpybrain/memory`
-- missing search engine: pinned CLI + SDK `@tobilu/qmd@2.8.3` under an owned `~/.jumpybrain/engines/` prefix, installed with its shipped dependency lock; no global npm install or sudo
+- missing search engine: pinned CLI + SDK `@tobilu/qmd@2.9.0` under an owned `~/.jumpybrain/engines/` prefix, installed with its shipped dependency lock; no global npm install or sudo
 - integrations: detected Codex, Claude Code and Pi hosts; existing unowned/customized integration files are preserved and reported
 - initial keyword-search (lexical) index, installed `doctor --check`, and bounded recall; an empty new brain is valid
 - profile `personal` and smart search off, recorded in `install-manifest.json` as `profile` and `addOns.smartSearch`
@@ -161,7 +161,7 @@ Each [GitHub release](https://github.com/nikoatwork/jumpyBrain/releases) include
 
 ```bash
 npm install --save-dev https://github.com/nikoatwork/jumpyBrain/releases/download/v<version>/jumpybrain-<version>.tgz
-npm install --save-dev @tobilu/qmd@2.8.3     # only for local recall; remote-only use needs no engine
+npm install --save-dev @tobilu/qmd@2.9.0     # only for local recall; remote-only use needs no engine
 npx jumpybrain doctor --root memory           # shows the selected engine and where it came from
 ```
 
@@ -388,7 +388,9 @@ Uninstall leaves a downloaded smart search model in `~/.jumpybrain/models`. Remo
 
 ## Prerequisites and QMD behavior
 
-Local search requires **@tobilu/qmd@2.8.3**, including CLI and SDK from the same package. The installer validates both and provisions a pinned private engine when needed. It leaves unrelated global npm packages alone. Set `JUMPYBRAIN_QMD_BIN=/absolute/path/to/qmd` only to explicitly select your own supported installation; incompatible explicit selections fail visibly.
+Local search requires **@tobilu/qmd@2.9.0**, including CLI and SDK from the same package. The installer validates both and provisions a pinned private engine when needed. It leaves unrelated global npm packages alone. Set `JUMPYBRAIN_QMD_BIN=/absolute/path/to/qmd` only to explicitly select your own supported installation; incompatible explicit selections fail visibly.
+
+Installations made before QMD 2.9.0 recorded a QMD 2.8.3 engine. Rerunning the installer replaces that recorded engine with the private 2.9.0 engine and keeps the old one on disk for the retained previous runtime; the existing search index is upgraded in place on first use, without re-embedding. Until then, and after an in-app update (which keeps the recorded engine), 2.8.3 keeps working and `jumpybrain doctor` reports it as outdated. Once 2.9.0 has written an index, a 2.8.3 engine refuses it with a message to rerun the installer. See the [QMD adapter docs](../src/adapters/qmd/qmd.docs.md#engine-versions-and-upgrade).
 
 The managed launcher exports its recorded QMD path unless overridden. Runtime and doctor use the same discovery and CLI/SDK checks; fresh Desktop configuration uses the same manifest selection. Unmanaged runtime use retains explicit override, package-local QMD, then PATH precedence. Doctor does not perform inference or prove actual retrieval; the installer separately runs recall.
 
@@ -427,7 +429,7 @@ For development from a checkout:
 npm install
 npm run build
 npm link
-npm install -g @tobilu/qmd@2.8.3
+npm install -g @tobilu/qmd@2.9.0
 node scripts/qmd-install-check.mjs qmd
 jumpybrain --help
 ```

@@ -724,7 +724,7 @@ test("CLI doctor reports machine-readable installer diagnostics", async () => {
     const payload = JSON.parse(result.stdout);
     assert.equal(payload.cli.ok, true);
     assert.equal(payload.node.ok, true);
-    assert.equal(payload.qmd.ok, false, "Node --version is not the required QMD 2.8.3");
+    assert.equal(payload.qmd.ok, false, "Node --version is not the required QMD 2.9.0");
     assert.equal(payload.memoryRoot.ok, true);
     assert.equal(payload.memoryRoot.root, await realpath(memoryRoot));
     assert.equal(payload.integrations.codex.ok, false);
@@ -745,7 +745,7 @@ test("installer QMD check requires exact package, SDK files, and matching execut
     const pkg = path.resolve(bin, "../..");
     const metadataPath = path.join(pkg, "package.json");
     const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
-    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.8.3 (facd35e)\\n"\n', { mode: 0o755 });
+    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.9.0 (aa247d0)\\n"\n', { mode: 0o755 });
     assert.equal(checkQmdInstallation(bin), true);
     const linked = path.join(temp, "qmd");
     await symlink(bin, linked);
@@ -753,14 +753,14 @@ test("installer QMD check requires exact package, SDK files, and matching execut
     const standalone = path.join(temp, "standalone-qmd");
     await writeFile(standalone, await readFile(bin), { mode: 0o755 });
     assert.equal(checkQmdInstallation(standalone), false, "version output alone is insufficient");
-    for (const version of ["2.8.2", "2.8.4", "3.0.0"]) {
+    for (const version of ["2.8.3", "2.8.2", "2.9.1", "3.0.0"]) {
       await writeFile(metadataPath, JSON.stringify({ ...metadata, version }));
       assert.equal(checkQmdInstallation(bin), false, version);
     }
     await writeFile(metadataPath, JSON.stringify(metadata));
-    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.8.4\\n"\n');
+    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.9.1\\n"\n');
     assert.equal(checkQmdInstallation(bin), false, "CLI must match package version");
-    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.8.3\\n"\n');
+    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.9.0\\n"\n');
     await rm(path.join(pkg, "dist/store.js"));
     assert.equal(checkQmdInstallation(bin), false, "incomplete SDK rejected");
   } finally { await rm(temp, { recursive: true, force: true }); }
@@ -773,7 +773,7 @@ test("installer rejects shadowing incompatible override or skips it explicitly, 
     const env = { ...process.env, JUMPYBRAIN_QMD_BIN: process.execPath };
     const result = spawnSync(process.execPath, [installScript, ...args], { env, encoding: "utf8" });
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /Selected QMD is incompatible.*@tobilu\/qmd@2\.8\.3/);
+    assert.match(result.stderr, /Selected QMD is incompatible.*@tobilu\/qmd@2\.9\.0/);
     const skipped = runNode(installScript, [...args, "--skip-qmd-install"], { env });
     assert.match(skipped.stdout, /skipping install and initial index/);
     assert.doesNotMatch(skipped.stdout, /QMD available/);
@@ -784,7 +784,7 @@ test("public installer leaves incompatible global QMD alone and installs a locke
   const temp = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-qmd-pinned-install-"));
   try {
     const { bin } = await installFakeQmd(temp);
-    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.8.3\\n"\n', { mode: 0o755 });
+    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.9.0\\n"\n', { mode: 0o755 });
     const metadataPath = path.resolve(bin, "../../package.json");
     const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
     await writeFile(metadataPath, JSON.stringify({ ...metadata, version: "2.8.2" }));
@@ -818,6 +818,61 @@ fs.symlinkSync("../@tobilu/qmd/bin/query.cjs", path.join(process.cwd(), "node_mo
   } finally { await rm(temp, { recursive: true, force: true }); }
 });
 
+test("installer rerun replaces a recorded outdated QMD 2.8.3 engine with the private 2.9.0 engine, but keeps failing on other incompatible ones", async () => {
+  const temp = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-qmd-outdated-"));
+  try {
+    // An earlier installation recorded this engine; it is outside the install root.
+    const { bin } = await installFakeQmd(path.join(temp, "old"));
+    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.9.0\\n"\n', { mode: 0o755 });
+    const metadataPath = path.resolve(bin, "../../package.json");
+    const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
+    const tools = path.join(temp, "tools");
+    await mkdir(tools);
+    const receipt = path.join(temp, "npm-call.json");
+    await writeFile(path.join(tools, "npm"), `#!${process.execPath}
+const fs = require("node:fs");
+if(process.argv[2] === "--version") { console.log("11.0.0"); process.exit(0); }
+fs.writeFileSync(${JSON.stringify(receipt)}, JSON.stringify(process.argv.slice(2)));
+const path = require("node:path");
+const target = path.join(process.cwd(), "node_modules/@tobilu/qmd");
+fs.cpSync(${JSON.stringify(path.dirname(metadataPath))}, target, { recursive: true });
+fs.writeFileSync(path.join(target, "package.json"), ${JSON.stringify(JSON.stringify(metadata))});
+fs.writeFileSync(path.join(target, "bin/query.cjs"), '#!/bin/sh\\nprintf "qmd 2.9.0\\\\n"\\n', { mode: 0o755 });
+fs.mkdirSync(path.join(process.cwd(), "node_modules/.bin"), { recursive: true });
+fs.symlinkSync("../@tobilu/qmd/bin/query.cjs", path.join(process.cwd(), "node_modules/.bin/qmd"));
+`, { mode: 0o755 });
+    const installRoot = path.join(temp, "install");
+    const args = ["--install-root", installRoot, "--home", path.join(temp, "home"), "--source", repoRoot, "--skip-build", "--skip-initial-index", "--integrations", "none"];
+    const env = { PATH: `${tools}${path.delimiter}${process.env.PATH}` };
+    runNode(installScript, args, { env: { ...env, JUMPYBRAIN_QMD_BIN: bin } });
+    const manifestPath = path.join(installRoot, "install-manifest.json");
+    assert.equal(JSON.parse(await readFile(manifestPath, "utf8")).qmd, await realpath(bin));
+    assert.equal(existsSync(receipt), false);
+    // The recorded engine is now the transitional 2.8.3 (e.g. installed by an older release).
+    await writeFile(metadataPath, JSON.stringify({ ...metadata, version: "2.8.3" }));
+    await writeFile(bin, '#!/bin/sh\nprintf "qmd 2.8.3\\n"\n', { mode: 0o755 });
+    const preview = runNode(installScript, [...args, "--dry-run", "--json"], { env: { ...env, JUMPYBRAIN_QMD_BIN: "" } });
+    assert.deepEqual(JSON.parse(preview.stdout).replacedEngine, { path: await realpath(bin), version: "2.8.3" });
+    assert.equal(existsSync(receipt), false, "preview never installs");
+    const update = runNode(installScript, args, { env: { ...env, JUMPYBRAIN_QMD_BIN: "" } });
+    assert.match(update.stdout, /recorded QMD 2\.8\.3 engine is outdated; moving this installation to @tobilu\/qmd@2\.9\.0/);
+    assert.deepEqual(JSON.parse(await readFile(receipt, "utf8")), ["ci", "--no-audit", "--no-fund"]);
+    const updated = JSON.parse(await readFile(manifestPath, "utf8"));
+    assert.ok(updated.qmd.startsWith(path.join(installRoot, "engines", "qmd-2.9.0-")), updated.qmd);
+    assert.equal(checkQmdInstallation(updated.qmd), true);
+    assert.ok(existsSync(bin), "the old engine stays for the retained previous runtime");
+    // Any other incompatible recorded engine still fails visibly.
+    await writeFile(manifestPath, JSON.stringify({ ...updated, qmd: await realpath(bin) }));
+    await writeFile(metadataPath, JSON.stringify({ ...metadata, version: "2.8.2" }));
+    const broken = spawnSync(process.execPath, [installScript, ...args], { env: { ...process.env, ...env, JUMPYBRAIN_QMD_BIN: "" }, encoding: "utf8" });
+    assert.notEqual(broken.status, 0);
+    assert.match(broken.stderr, /Selected QMD is incompatible \(recorded engine/);
+  } finally {
+    await stopRootBackend(path.join(temp, "install", "memory")).catch(() => {});
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
 test("supported distribution entrypoints ship the QMD check and pin Docker installs", async () => {
   const shell = await readFile(path.join(repoRoot, "install.sh"), "utf8");
   const docker = await readFile(path.join(repoRoot, "deploy/Dockerfile"), "utf8");
@@ -831,8 +886,8 @@ test("supported distribution entrypoints ship the QMD check and pin Docker insta
   assert.match(shell, /for FILE in \$HELPERS; do/);
   assert.match(docker, /COPY scripts\/engine\/package\.json scripts\/engine\/package-lock\.json/);
   assert.match(docker, /npm ci --omit=dev/);
-  assert.equal(engine.dependencies["@tobilu/qmd"], "2.8.3");
-  assert.equal(engineLock.packages["node_modules/@tobilu/qmd"].version, "2.8.3");
+  assert.equal(engine.dependencies["@tobilu/qmd"], "2.9.0");
+  assert.equal(engineLock.packages["node_modules/@tobilu/qmd"].version, "2.9.0");
   assert.match(docker, /node scripts\/qmd-install-check\.mjs qmd/);
   assert.match(companion, /runtime \/ "scripts\/qmd-install-check\.mjs", config\["qmd"\]/);
   assert.ok(pkg.files.includes("scripts/qmd-install-check.mjs"));

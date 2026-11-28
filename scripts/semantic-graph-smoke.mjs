@@ -34,10 +34,16 @@ try {
   const Database = require('better-sqlite3');
   const db = new Database(databasePath(root), { readonly: true, fileMustExist: true });
   require('sqlite-vec').load(db);
+  // QMD 2.9.0 partitions vectors by collection; 2.8.3 keys one table by hash_seq.
+  const legacy = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vectors_vec'").get();
+  const storedEmbedding = (hash, seq) => legacy
+    ? db.prepare('SELECT embedding FROM vectors_vec WHERE hash_seq = ?').get(`${hash}_${seq}`).embedding
+    : db.prepare('SELECT embedding FROM vectors_by_collection WHERE rowid = ?').get(BigInt(db.prepare(`SELECT vr.id FROM vector_rows vr
+        JOIN vector_collection_ids ci ON ci.id = vr.collection_id WHERE vr.hash = ? AND vr.seq = ? AND ci.name = 'jumpybrain'`).get(hash, seq).id)).embedding;
   try {
     const vectors = db.prepare("SELECT path, hash FROM documents WHERE active = 1 AND collection = 'jumpybrain' ORDER BY path").all().map(row => {
       const parts = db.prepare('SELECT seq FROM content_vectors WHERE hash = ? ORDER BY seq').all(row.hash).map(part =>
-        new Float32Array(Uint8Array.from(db.prepare('SELECT embedding FROM vectors_vec WHERE hash_seq = ?').get(`${row.hash}_${part.seq}`).embedding).buffer));
+        new Float32Array(Uint8Array.from(storedEmbedding(row.hash, part.seq)).buffer));
       return { file: row.path, vector: meanDocumentVector(parts) };
     });
     console.log(JSON.stringify({ cosine: vectors.flatMap((a, i) => vectors.slice(i + 1).map(b => ({ a: a.file, b: b.file, score: a.vector.reduce((sum, value, j) => sum + value * b.vector[j], 0) }))) }));

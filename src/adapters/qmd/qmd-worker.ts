@@ -7,7 +7,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { MarkdownDocument } from "../../types.js";
 import { assertSameReadOnlyQmdGeneration, observeReadOnlyQmdGeneration, ReadOnlyQmdError } from "./qmd-read-only.js";
-import { databasePath, QMD_COLLECTION, QMD_DREAM_COLLECTION } from "./qmd-cli.js";
+import { acceptedQmdVersion, compareQmdVersions, databasePath, QMD_COLLECTION, QMD_DREAM_COLLECTION, SUPPORTED_QMD_VERSION } from "./qmd-cli.js";
 
 export interface WorkerPolicy {
   mode: "lexical" | "semantic";
@@ -62,7 +62,7 @@ interface EmbeddingState {
   emptyHashes?: number;
   pending?: number;
 }
-type Manifest = Record<string, unknown> & { embedding?: EmbeddingState; policy?: WorkerPolicy };
+type Manifest = Record<string, unknown> & { embedding?: EmbeddingState; policy?: WorkerPolicy; qmdVersion?: string };
 type Row = Record<string, unknown>;
 interface Database {
   exec(sql: string): void;
@@ -89,6 +89,8 @@ interface InternalStore {
   deactivateDocument(collection: string, file: string): void;
   getActiveDocumentPaths(collection: string): string[];
   clearAllEmbeddings(): void;
+  /** QMD 2.9.0: create the partitioned vector table for these dimensions (fails on a mismatch). */
+  ensureVecTable?(dimensions: number): void;
 }
 interface SdkStore { internal: InternalStore; close(): Promise<void> }
 interface StoreModule {
@@ -98,6 +100,77 @@ interface StoreModule {
   generateEmbeddings(store: InternalStore, options: { model: string; chunkStrategy: "regex" }): Promise<{
     chunksEmbedded: number; errors: number; failures?: unknown[];
   }>;
+  // QMD 2.9.0 building blocks of generateEmbeddings, used inside jumpyBrain's own transaction.
+  extractTitle?(content: string, filename: string): string;
+  chunkDocumentByTokens?(content: string, maxTokens?: number, overlapTokens?: number, windowTokens?: number,
+    filepath?: string, chunkStrategy?: "regex"): Promise<Array<{ text: string; pos: number }>>;
+  insertEmbedding?(db: Database, hash: string, seq: number, pos: number, embedding: Float32Array, model: string,
+    embeddedAt: string, totalChunks: number, fingerprint: string): void;
+  copyVectorsToNewCollections?(db: Database): { copied: number; queued: number };
+}
+interface EmbeddingSession {
+  embed(text: string, options: { model: string }): Promise<{ embedding: number[] } | null>;
+  embedBatch(texts: string[], options: { model: string }): Promise<Array<{ embedding: number[] } | null>>;
+}
+interface LlmModule {
+  LlamaCpp: new (options: { embedModel: string }) => Llm;
+  setDefaultLlamaCpp(llm: Llm | null): void;
+  withLLMSessionForLlm?<T>(llm: Llm, fn: (session: EmbeddingSession) => Promise<T>, options?: Record<string, unknown>): Promise<T>;
+  formatDocForEmbedding?(text: string, title: string, modelUri: string): string;
+}
+
+const EMBED_BATCH = 32;
+const EMBED_ATTEMPTS = 3;
+/**
+ * QMD 2.9.0's generateEmbeddings commits each batch in its own transaction and
+ * refuses to run inside a caller's transaction. jumpyBrain commits documents,
+ * vectors and the generation manifest together, so for 2.9.0 the worker runs
+ * the same steps with QMD's exported building blocks inside its transaction:
+ * reuse vectors for hashes that gained a collection, then chunk (regex
+ * strategy, store-selected model), format, embed in batches of 32 and insert
+ * every chunk with insertEmbedding. A chunk that still has no vector after
+ * three attempts fails the whole update, which then rolls back.
+ */
+async function embedInTransaction(store: InternalStore, api: StoreModule, llmModule: LlmModule, llm: Llm, model: string): Promise<number> {
+  const { extractTitle, chunkDocumentByTokens, insertEmbedding, copyVectorsToNewCollections } = api;
+  const { withLLMSessionForLlm, formatDocForEmbedding } = llmModule;
+  requireCondition(extractTitle && chunkDocumentByTokens && insertEmbedding && copyVectorsToNewCollections
+    && withLLMSessionForLlm && formatDocForEmbedding && store.ensureVecTable);
+  const db = store.db;
+  const fingerprint = api.getEmbeddingFingerprint(model);
+  const embeddedAt = new Date().toISOString();
+  copyVectorsToNewCollections(db);
+  const pending = api.getHashesForEmbedding(db, model) as Array<{ hash: string; path?: string }>;
+  // generateEmbeddings embeds the full stored body; getHashesForEmbedding caps it.
+  const body = db.prepare("SELECT doc FROM content WHERE hash = ?");
+  let embedded = 0;
+  let tableReady = false;
+  await withLLMSessionForLlm(llm, async session => {
+    for (const doc of pending) {
+      const content = String(body.get(doc.hash)?.doc ?? "");
+      if (!content.trim()) continue;
+      const file = doc.path ?? "";
+      const title = extractTitle(content, file);
+      const chunks = await chunkDocumentByTokens(content, undefined, undefined, undefined, file, "regex");
+      for (let start = 0; start < chunks.length; start += EMBED_BATCH) {
+        const batch = chunks.slice(start, start + EMBED_BATCH);
+        const texts = batch.map(chunk => formatDocForEmbedding(chunk.text, title, model));
+        let vectors: Array<{ embedding: number[] } | null> = [];
+        try { vectors = await session.embedBatch(texts, { model }); } catch { /* Retried chunk by chunk below. */ }
+        for (const [offset, chunk] of batch.entries()) {
+          let vector = vectors[offset];
+          for (let attempt = 1; !vector?.embedding?.length && attempt < EMBED_ATTEMPTS; attempt++) {
+            try { vector = await session.embed(texts[offset], { model }); } catch { vector = null; }
+          }
+          requireCondition(vector?.embedding?.length);
+          if (!tableReady) { store.ensureVecTable!(vector.embedding.length); tableReady = true; }
+          insertEmbedding(db, doc.hash, start + offset, chunk.pos, new Float32Array(vector.embedding), model, embeddedAt, chunks.length, fingerprint);
+          embedded++;
+        }
+      }
+    }
+  }, { maxDuration: 30 * 60 * 1000, name: "jumpybrainIndex" });
+  return embedded;
 }
 
 const COLLECTION = "jumpybrain";
@@ -124,12 +197,47 @@ async function fileHash(file: string): Promise<string> {
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");
 }
-async function validateSdk(sdkPath: string): Promise<void> {
+async function validateSdk(sdkPath: string): Promise<string> {
   stage = "sdk-version";
   requireCondition(typeof sdkPath === "string" && path.isAbsolute(sdkPath));
   requireCondition(path.basename(sdkPath) === "index.js" && path.basename(path.dirname(sdkPath)) === "dist");
   const pkg = JSON.parse(await readFile(path.resolve(sdkPath, "../../package.json"), "utf8"));
-  requireCondition(pkg.name === "@tobilu/qmd" && pkg.version === "2.8.3");
+  requireCondition(pkg.name === "@tobilu/qmd" && acceptedQmdVersion(pkg.version));
+  return pkg.version;
+}
+let engineVersion = SUPPORTED_QMD_VERSION;
+
+/**
+ * QMD 2.9.0 moved vectors from `vectors_vec` (keyed by hash_seq) into a vec0
+ * table partitioned by collection, with `vector_rows` mapping rowids back to
+ * (hash, seq, collection). A store opened by 2.9.0 converts the legacy table in
+ * place; 2.8.3 never reads the new layout.
+ */
+const PARTITIONED_VECTORS = "vectors_by_collection";
+const VECTOR_ROWS = "vector_rows";
+const VECTOR_COLLECTION_IDS = "vector_collection_ids";
+function partitionedVectors(db: Database): boolean {
+  return tableExists(db, PARTITIONED_VECTORS) || tableExists(db, VECTOR_ROWS);
+}
+
+/** An older engine must never write into an index a newer engine upgraded. */
+async function refuseUpgradedIndex(request: WorkerIndexRequest): Promise<void> {
+  if (compareQmdVersions(engineVersion, SUPPORTED_QMD_VERSION) >= 0) return;
+  stage = "engine-version";
+  try { await stat(request.dbPath); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const Database = createRequire(request.sdkPath)("better-sqlite3") as new (
+    file: string, options: { readonly: boolean; fileMustExist: boolean; timeout: number },
+  ) => Database;
+  const db = new Database(request.dbPath, { readonly: true, fileMustExist: true, timeout: BUSY_TIMEOUT_MS });
+  try {
+    const recorded = committedManifest(db)?.qmdVersion;
+    requireCondition(!partitionedVectors(db));
+    requireCondition(typeof recorded !== "string" || compareQmdVersions(recorded, engineVersion) <= 0);
+  } finally { db.close(); }
 }
 
 /** Does not initialize QMD schemas, instantiate models, or create a missing database. */
@@ -171,6 +279,11 @@ async function readOnlyQuery(request: WorkerReadOnlyRequest): Promise<{ generati
     if (!manifest?.generation) throw new ReadOnlyQmdError("read_only_missing");
     if (manifest.generation !== request.generation) throw new ReadOnlyQmdError("read_only_generation");
     if (request.action === "read-only-generation") return { generation: request.generation };
+    // QMD 2.9.0's searchFTS reads tables (document metadata, processor specs)
+    // that only a 2.9.0 store open creates. An index only 2.8.3 has opened needs
+    // that one-time upgrade by an ordinary search or index; never write it here.
+    if (compareQmdVersions(engineVersion, SUPPORTED_QMD_VERSION) >= 0
+      && !(tableExists(db, "document_metadata") && tableExists(db, "processor_specs"))) throw new ReadOnlyQmdError("read_only_upgrade");
     requireCondition(typeof request.query === "string" && Number.isSafeInteger(request.limit) && request.limit! >= 1 && request.limit! <= 160);
     requireCondition(request.collection === QMD_COLLECTION || request.collection === QMD_DREAM_COLLECTION);
     // Import only the pinned pure retrieval functions. No CLI/schema/config/cache
@@ -268,12 +381,33 @@ function verifyCoverage(db: Database, api: StoreModule, model: string): Omit<Emb
   const nonblank = new Set(docs.filter(row => String(row.doc).trim()).map(row => String(row.hash)));
   const metadata = db.prepare(`SELECT hash, seq, pos, model, embed_fingerprint, total_chunks
     FROM content_vectors ORDER BY hash, seq`).all();
-  // Never JOIN sqlite-vec virtual tables: QMD documents that those joins can hang.
-  const actual = tableExists(db, "vectors_vec")
-    ? new Set(db.prepare("SELECT hash_seq FROM vectors_vec").all().map(row => String(row.hash_seq)))
-    : new Set<string>();
-  const expected = new Set(metadata.map(row => `${row.hash}_${row.seq}`));
-  requireCondition(actual.size === expected.size && [...expected].every(key => actual.has(key)));
+  if (partitionedVectors(db)) {
+    requireCondition(!tableExists(db, "vectors_vec"));
+    // Every active (document collection, chunk) needs its own partition row.
+    // Rows left for content no active document holds are harmless, as before.
+    const missing = db.prepare(`SELECT COUNT(*) AS count FROM content_vectors cv
+      JOIN (SELECT DISTINCT hash, collection FROM documents WHERE active = 1) d ON d.hash = cv.hash
+      LEFT JOIN ${VECTOR_COLLECTION_IDS} ci ON ci.name = d.collection
+      LEFT JOIN ${VECTOR_ROWS} vr ON vr.hash = cv.hash AND vr.seq = cv.seq AND vr.collection_id = ci.id
+      WHERE vr.id IS NULL`).get();
+    requireCondition(Number(missing?.count) === 0);
+    // Each mapping row must hold a vector, and every vector a mapping row.
+    // Count both sides; never JOIN sqlite-vec virtual tables.
+    const rows = Number(db.prepare(`SELECT COUNT(*) AS count FROM ${VECTOR_ROWS}`).get()?.count);
+    const vectors = tableExists(db, PARTITIONED_VECTORS)
+      ? Number(db.prepare(`SELECT COUNT(*) AS count FROM ${PARTITIONED_VECTORS}`).get()?.count) : 0;
+    requireCondition(rows === vectors);
+    const unknown = db.prepare(`SELECT COUNT(*) AS count FROM ${VECTOR_ROWS} vr
+      LEFT JOIN content_vectors cv ON cv.hash = vr.hash AND cv.seq = vr.seq WHERE cv.hash IS NULL`).get();
+    requireCondition(Number(unknown?.count) === 0);
+  } else {
+    // Never JOIN sqlite-vec virtual tables: QMD documents that those joins can hang.
+    const actual = tableExists(db, "vectors_vec")
+      ? new Set(db.prepare("SELECT hash_seq FROM vectors_vec").all().map(row => String(row.hash_seq)))
+      : new Set<string>();
+    const expected = new Set(metadata.map(row => `${row.hash}_${row.seq}`));
+    requireCondition(actual.size === expected.size && [...expected].every(key => actual.has(key)));
+  }
   const groups = new Map<string, Row[]>();
   for (const row of metadata) {
     if (!nonblank.has(String(row.hash))) continue;
@@ -315,6 +449,7 @@ async function index(request: WorkerIndexRequest): Promise<{ manifest: Manifest;
   process.env.QMD_SQLITE_BUSY_TIMEOUT = String(BUSY_TIMEOUT_MS);
   // Same workaround as QMD's Node launcher, before native model libraries are imported.
   if (process.platform === "darwin") process.env.GGML_METAL_NO_RESIDENCY = "1";
+  await refuseUpgradedIndex(request);
   stage = "open";
   const sdk = await import(pathToFileURL(request.sdkPath).href) as {
     createStore(options: { dbPath: string }): Promise<SdkStore>;
@@ -334,6 +469,8 @@ async function index(request: WorkerIndexRequest): Promise<{ manifest: Manifest;
     transaction = true;
     db.exec("CREATE TABLE IF NOT EXISTS jb_generation (id INTEGER PRIMARY KEY CHECK (id = 1), manifest TEXT NOT NULL)");
     const previous = committedManifest(db);
+    stage = "engine-version";
+    requireCondition(typeof previous?.qmdVersion !== "string" || compareQmdVersions(previous.qmdVersion, engineVersion) <= 0);
     stage = "compatibility";
     const previousHash = previous?.embedding?.modelHash
       ?? (previous?.policy?.mode === "semantic" ? previous.policy.modelHash : undefined);
@@ -350,8 +487,8 @@ async function index(request: WorkerIndexRequest): Promise<{ manifest: Manifest;
       store.clearAllEmbeddings();
       // Re-ingest the exact canonical snapshot, not just vectors. Otherwise
       // unchanged hashes skip insert/update and leave missing FTS/content intact.
-      // QMD 2.8.3 delete triggers remove associated FTS rows; the explicit FTS
-      // clear also removes orphan rows. All of this rolls back with the vectors.
+      // QMD delete triggers remove associated FTS rows; the explicit FTS clear
+      // also removes orphan rows. All of this rolls back with the vectors.
       db.exec("DELETE FROM documents");
       db.exec("DELETE FROM content");
       db.exec("DELETE FROM documents_fts");
@@ -370,10 +507,7 @@ async function index(request: WorkerIndexRequest): Promise<{ manifest: Manifest;
     };
     if (policy.mode === "semantic") {
       stage = "embed";
-      const llmModule = await import(pathToFileURL(path.join(path.dirname(request.sdkPath), "llm.js")).href) as {
-        LlamaCpp: new (options: { embedModel: string }) => Llm;
-        setDefaultLlamaCpp(llm: Llm | null): void;
-      };
+      const llmModule = await import(pathToFileURL(path.join(path.dirname(request.sdkPath), "llm.js")).href) as LlmModule;
       llm = new llmModule.LlamaCpp({ embedModel: policy.model! });
       // Enforce local-only resolution, including the global tokenizer used by chunkDocumentByTokens.
       llm.resolveModel = async (uri: string) => {
@@ -386,9 +520,13 @@ async function index(request: WorkerIndexRequest): Promise<{ manifest: Manifest;
       store.llm = llm;
       llmModule.setDefaultLlamaCpp(llm);
       resetSingleton = () => llmModule.setDefaultLlamaCpp(null);
-      const result = await api.generateEmbeddings(store, { model: policy.model!, chunkStrategy: "regex" });
-      requireCondition(result.errors === 0 && !result.failures?.length);
-      work.embedded = result.chunksEmbedded;
+      if (compareQmdVersions(engineVersion, SUPPORTED_QMD_VERSION) >= 0) {
+        work.embedded = await embedInTransaction(store, api, llmModule, llm, policy.model!);
+      } else {
+        const result = await api.generateEmbeddings(store, { model: policy.model!, chunkStrategy: "regex" });
+        requireCondition(result.errors === 0 && !result.failures?.length);
+        work.embedded = result.chunksEmbedded;
+      }
       stage = "coverage";
       embedding = { state: "complete", model: policy.model, modelHash: policy.modelHash,
         ...verifyCoverage(db, api, policy.model!) };
@@ -403,7 +541,7 @@ async function index(request: WorkerIndexRequest): Promise<{ manifest: Manifest;
     stage = "commit";
     // An orphaned writer must not commit after its orchestration lock is reclaimed.
     if (request.ownerPid) process.kill(request.ownerPid, 0);
-    const manifest: Manifest = { ...request.manifest, policy, embedding };
+    const manifest: Manifest = { ...request.manifest, policy, embedding, qmdVersion: engineVersion };
     db.prepare("INSERT INTO jb_generation (id, manifest) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET manifest = excluded.manifest")
       .run(JSON.stringify(manifest));
     db.exec("COMMIT");
@@ -433,7 +571,7 @@ async function main(): Promise<void> {
     readOnly = request.action === "read-only-query" || request.action === "read-only-generation";
     requireCondition(typeof request.dbPath === "string" && path.isAbsolute(request.dbPath));
     requireCondition(request.action === undefined || request.action === "index" || request.action === "manifest" || readOnly);
-    await validateSdk(request.sdkPath);
+    engineVersion = await validateSdk(request.sdkPath);
     const result = request.action === "read-only-query" || request.action === "read-only-generation"
       ? await readOnlyQuery(request) : request.action === "manifest" ? await recoverManifest(request) : await index(request as WorkerIndexRequest);
     process.stdout.write(`${JSON.stringify(result)}\n`);

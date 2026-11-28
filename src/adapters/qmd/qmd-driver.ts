@@ -6,12 +6,12 @@ import { parseFrontmatter } from "../../core/frontmatter.js";
 import { readCanonicalMarkdownIndexInput, type CanonicalMarkdownIndexInput } from "../../core/canonical/index.js";
 import { automaticIndexingPolicy, indexingPolicy, indexingPolicyMatches } from "../../core/memory-root/index.js";
 import { withReadOnlyQmdGeneration } from "./qmd-read-only.js";
-import { assertQmdPublished, qmdReadiness, recordQmdFailure, recoverQmdPublication, updateQmdGeneration, withQmdLock } from "./qmd-lifecycle.js";
+import { admitQmdEngine, assertQmdPublished, indexQmdVersion, qmdReadiness, recordQmdFailure, recoverQmdPublication, updateQmdGeneration, withQmdLock } from "./qmd-lifecycle.js";
 import { withSessionAliases } from "../../core/provenance.js";
 import { evidenceDate, evidenceInInterval } from "../../core/retrieval-policy/temporal.js";
 import type { ExecutionOptions, TemporalRetrieval, TemporalResolution } from "../../types.js";
 import type { IndexManifest, IndexMemoryOptions, IndexingPolicy, IndexedDocument, MarkdownDocument, RetrievalDepth, RetrievalOutcome, ScoreBreakdown, SearchResult } from "../../types.js";
-import { QMD_DREAM_COLLECTION, manifestPath, normalizeQmdLookupPath, resolveQmdSdk } from "./qmd-cli.js";
+import { assertQmdIndexEngine, QMD_DREAM_COLLECTION, manifestPath, normalizeQmdLookupPath, resolveQmdEngine } from "./qmd-cli.js";
 import { hasQueryConstraints, hasQueryExclusions, searchWithQmdCli, tokenize, type QmdCandidate } from "./qmd-query.js";
 import { prewarmWarmQmdWorker, warmSmartSearchEnabled } from "./qmd-warm.js";
 import {
@@ -49,6 +49,8 @@ export interface QmdManifest extends IndexManifest {
   embedding?: { state: "complete" | "disabled"; modelHash?: string; pending?: number };
   modelStat?: { size: number; mtimeMs: number; ctimeMs?: number };
   sources?: Array<{ file: string; size: number; mtimeMs: number; ctimeMs: number }>;
+  /** QMD package version that committed this generation; absent means 2.8.3. */
+  qmdVersion?: string;
 }
 
 export async function buildQmdIndex(root: string, documents: Array<string | CanonicalMarkdownIndexInput>, options: IndexMemoryOptions & { sourceRoot?: string; persistPolicy?: boolean } = {}): Promise<QmdManifest & { work?: import("./qmd-worker.js").WorkerWork }> {
@@ -118,9 +120,10 @@ export async function searchQmdIndex(root: string, query: string, limit: number,
   if (options.readOnly) return withQmdOperation(root, "search", options, () =>
     withReadOnlyQmdGeneration(root, () => searchGeneration(root, query, limit, options)));
   return withQmdOperation(root, "search", options, () => withQmdLock(root, async () => {
-    resolveQmdSdk();
+    const { version } = resolveQmdEngine();
     if (options.recover !== false) await recoverQmdPublication(root);
     else assertQmdPublished(root);
+    await admitQmdEngine(root, version);
     return searchGeneration(root, query, limit, options);
   }));
 }
@@ -146,9 +149,10 @@ function semanticModelKey(manifest: QmdManifest): string {
 export async function prewarmQmdSmartSearch(root: string): Promise<boolean> {
   try {
     if (!warmSmartSearchEnabled()) return false;
-    resolveQmdSdk();
+    const { version } = resolveQmdEngine();
     assertQmdPublished(root);
     const manifest = await loadManifest(root);
+    assertQmdIndexEngine(await indexQmdVersion(root), version);
     const model = await semanticModel(root, manifest);
     return model ? await prewarmWarmQmdWorker(root, model, semanticModelKey(manifest)) : false;
   } catch { return false; }

@@ -18,7 +18,7 @@ export interface DoctorReport {
   ok: boolean;
   cli: DoctorCheck & { version: string };
   node: DoctorCheck & { version: string };
-  qmd: DoctorCheck & { binary: string; source: "override" | "package" | "path" };
+  qmd: DoctorCheck & { binary: string; source: "override" | "package" | "path"; version?: string; outdated?: boolean };
   retrievalProbe: { status: "not_run" | "passed" | "empty" | "failed"; mode: "lexical"; message: string; warnings?: string[] };
   memoryRoot: DoctorCheck & { root: string; source?: string; brain?: string; initialized?: boolean; compatible?: boolean; semanticSetup?: import("../types.js").SemanticSetupStatus; search?: "keyword" | "smart"; readiness?: RetrievalReadiness };
   integrations: Record<string, DoctorCheck & { path: string }>;

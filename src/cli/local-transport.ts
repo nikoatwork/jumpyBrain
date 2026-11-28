@@ -94,7 +94,7 @@ export async function localBackendCall<M extends BackendMethod>(root: string, me
     if (policy?.preflightIndex) {
       await runtime.resolveIndexRoot(root);
       const selected = process.env.JUMPYBRAIN_QMD_BIN?.trim();
-      if (selected && !existsSync(selected)) throw new Error(`qmd CLI is required. Selected JUMPYBRAIN_QMD_BIN=${JSON.stringify(selected)}. Correct this override or run \`unset JUMPYBRAIN_QMD_BIN\` to use normal resolution, then retry. If still unavailable, install with \`npm install -g @tobilu/qmd@2.8.3\` or set JUMPYBRAIN_QMD_BIN to its CLI.`);
+      if (selected && !existsSync(selected)) throw new Error(`qmd CLI is required. Selected JUMPYBRAIN_QMD_BIN=${JSON.stringify(selected)}. Correct this override or run \`unset JUMPYBRAIN_QMD_BIN\` to use normal resolution, then retry. If still unavailable, install with \`npm install -g @tobilu/qmd@2.9.0\` or set JUMPYBRAIN_QMD_BIN to its CLI.`);
     }
     const backend = await ensureRootBackend(root, {signal});
     const id = randomUUID();

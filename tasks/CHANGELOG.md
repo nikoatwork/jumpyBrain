@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-11-28 — Local search engine moved to QMD 2.9.0
+
+- The installer, hosted image and Desktop setup provision QMD 2.9.0; its engine lock has no runtime-path advisories (6 remained on 2.8.3). The runtime still accepts 2.8.3 for a transition, the installer replaces a recorded 2.8.3 engine, existing indexes and vectors are upgraded in place, and an older engine is refused on an index a newer one opened. [Decision, verification and limits](done/2026-11-28_tasks-qmd-2.9-upgrade.md)
+
 ## 2026-11-27 — v0.3.31 beta published
 
 - Ships hosted path prefixes, faster repeat smart searches, detached-backend cleanup and clearer remote status. The release suite passed and all three published assets were verified. [Published notes](done/releases/v0.3.31.md) · [Release verification](done/releases/v0.3.31.qa.md)
@@ -78,7 +82,7 @@
 
 ## 2026-11-18 — Project memory approval and project-local search engine
 
-- Commands and installed skills inside a project use its memory once the user runs `jumpybrain project trust`; an unapproved project memory stops commands with that exact command instead of silently using the personal brain, and a repository cannot approve itself. Capture without asking needs the project's `"capture": "durable"` plus device `--allow-capture`. A QMD installed beside jumpyBrain in a consuming project is now found (v0.3.26 missed it), and doctor names the engine and its source. The GitHub release tarball is the supported pinned project dependency; footprint measured and kept as one package; QMD 2.9.0 split into [its own task](todo/tasks-qmd-2.9-upgrade.md). [Outcome, review and limits](done/2026-11-18_tasks-portable-installation-project-integration.md).
+- Commands and installed skills inside a project use its memory once the user runs `jumpybrain project trust`; an unapproved project memory stops commands with that exact command instead of silently using the personal brain, and a repository cannot approve itself. Capture without asking needs the project's `"capture": "durable"` plus device `--allow-capture`. A QMD installed beside jumpyBrain in a consuming project is now found (v0.3.26 missed it), and doctor names the engine and its source. The GitHub release tarball is the supported pinned project dependency; footprint measured and kept as one package; QMD 2.9.0 split into [its own task](done/2026-11-28_tasks-qmd-2.9-upgrade.md). [Outcome, review and limits](done/2026-11-18_tasks-portable-installation-project-integration.md).
 
 ## 2026-11-18 — Hosted operations and retrieval evaluation closed
 

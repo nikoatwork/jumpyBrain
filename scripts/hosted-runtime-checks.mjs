@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFile, writeFile, mkdir, rm, stat } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -107,7 +108,7 @@ if (mode === 'ready') {
   await writeFile(stateFile, JSON.stringify(state), { mode: 0o600 });
   await verify(state);
   await assertSeparateIndex();
-  console.log(`PASS: initialization, assets, production dependencies, real QMD index/recall, reader denial, named rotation/revocation and cookie rejection (Node ${process.version}, QMD 2.8.3).`);
+  console.log(`PASS: initialization, assets, production dependencies, real QMD index/recall, reader denial, named rotation/revocation and cookie rejection (Node ${process.version}, QMD ${JSON.parse(readFileSync('/opt/jumpybrain-engine/node_modules/@tobilu/qmd/package.json', 'utf8')).version}).`);
 } else if (mode === 'persistent') {
   await verify(JSON.parse(await readFile(stateFile, 'utf8')));
   await assertSeparateIndex();

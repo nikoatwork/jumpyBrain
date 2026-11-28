@@ -28,4 +28,33 @@ export function resolveModels(config) {
     generate: config?.generate || "fixture-default-generate", rerank: config?.rerank || "fixture-default-rerank" };
 }
 export async function withLLMSession(fn) { return await fn(); }
+// Indexing session for the QMD 2.9.0 path: same guards and controls as the
+// fixture's generateEmbeddings (gate before embedding, failures after mutation).
+export async function withLLMSessionForLlm(llm, fn) {
+  const { existsSync, readFileSync, writeFileSync } = await import("node:fs");
+  if (llm !== singleton) throw new Error("wrong model/chunker");
+  await llm.resolveModel(llm.model);
+  await llm.ensureLlama();
+  const config = helpers.control();
+  if (config.gate) {
+    writeFileSync(config.gate + ".entered", "ready");
+    const deadline = Date.now() + 10000;
+    while (!existsSync(config.gate + ".release")) {
+      if (Date.now() > deadline) throw new Error("fixture gate timed out");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  }
+  const session = {
+    async embed() { return config.fail === "embed-result" ? null : { embedding: [1, 0, 0] }; },
+    async embedBatch(texts) { return texts.map(() => config.fail === "embed-result" ? null : { embedding: [1, 0, 0] }); },
+  };
+  const result = await fn(session);
+  helpers.fail("embed");
+  const db = globalThis.__fakeQmdIndexDb;
+  if (config.fail === "coverage-vector") db.state.vectors.pop();
+  if (config.fail === "coverage-metadata") db.state.metadata.at(-1).total_chunks = 7;
+  if (config.fail === "model-replaced") writeFileSync(llm.model, Buffer.concat([readFileSync(llm.model), Buffer.from("changed")]));
+  return result;
+}
+export function formatDocForEmbedding(text) { return text; }
 export function formatQueryForEmbedding(query) { return query; }

@@ -4,6 +4,31 @@ Keep the local CLI/runtime distribution small. `npm test` checks the actual npm
 manifest and byte budgets after building; `npm run cli:pack` applies the same
 checks to its real tarball before recording successful package metadata.
 
+## 2026-11-28 QMD 2.9.0 engine
+
+The engine moves to `@tobilu/qmd@2.9.0`
+([task](../tasks/done/2026-11-28_tasks-qmd-2.9-upgrade.md)). `npm audit
+--omit=dev` on a fresh copy of `scripts/engine` reports **0 vulnerabilities**
+(150 production, 28 optional and 1 peer dependency; 178 lock entries). The 2.8.3
+lock checked the same day still reports 6 (2 critical, 4 high:
+`@modelcontextprotocol/server`, `@simple-git/argv-parser`, `simple-git`,
+`node-llama-cpp`, `zod`, `@tobilu/qmd`); the glob-family advisories listed on
+2026-11-18 are no longer reported. The installed engine grows from about
+204 MiB to about 218 MiB on macOS arm64 (`node_modules`, npm 11.19.0). An
+installer upgrade keeps the old engine beside the new one.
+
+The CLI package grows for the engine transition: version handling, the
+in-transaction embedding path for 2.9.0, the engine guard, the installer
+replacement of an outdated engine and docs. `master` at `e605b074` measured
+3,341,116 B packed, 9,301,790 B unpacked, 7,587,333 B under `dist/` and 803
+files, already 1,790 B over the unpacked ceiling (its `npm test` failed the
+package-footprint check). With this change, after a clean `npm run build`,
+`npm pack --dry-run --json` measured 3,347,404 B packed, 9,314,421 B unpacked,
+7,596,229 B under `dist/` and 803 files on macOS arm64 with Node 26.7.0. Raise
+the unpacked ceiling from 9,300,000 B to 9,350,000 B; the packed, runtime and
+file-count ceilings stay unchanged. Only about 3.8 KB of runtime headroom
+remains. No runtime dependency is added.
+
 ## 2026-11-27 warm smart search
 
 The warm smart-search worker adds two JavaScript/declaration pairs to the QMD

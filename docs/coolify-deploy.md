@@ -33,7 +33,7 @@ For a local build, run `docker build -f deploy/Dockerfile -t jumpybrain .` from
 the repository root. Existing Coolify applications must update their Dockerfile
 path before deploying this layout.
 
-The Dockerfile installs QMD 2.8.3 through the existing engine lockfile and checks
+The Dockerfile installs QMD 2.9.0 through the existing engine lockfile and checks
 its CLI plus SDK together. Linux native dependencies compile in a separate
 toolchain stage; runtime retains the production packages and native libraries.
 It runs as `node` (UID/GID 1000), with an absolute QMD path. `exec` in the default

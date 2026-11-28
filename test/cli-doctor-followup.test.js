@@ -40,7 +40,7 @@ async function fakeEngine(f) {
   const { bin } = await installFakeQmd(f.root);
   const query = await readFile(new URL("./fixtures/fake-qmd-lifecycle/bin/qmd", import.meta.url), "utf8");
   const executable = path.join(path.dirname(bin), "qmd");
-  await writeFile(executable, query.replace('const args = process.argv.slice(2);', 'if (process.argv[2] === "--version") { console.log("qmd 2.8.3"); process.exit(0); }\nconst args = process.argv.slice(2);'));
+  await writeFile(executable, query.replace('const args = process.argv.slice(2);', 'if (process.argv[2] === "--version") { console.log("qmd 2.9.0"); process.exit(0); }\nconst args = process.argv.slice(2);'));
   await chmod(executable, 0o700);
   f.env.JUMPYBRAIN_QMD_BIN = executable;
   return executable;
