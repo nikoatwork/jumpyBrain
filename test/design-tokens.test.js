@@ -63,7 +63,8 @@ function subjectCompounds(selector) {
 // Custom properties assigned at runtime in a way the declaration scan cannot see (it already
 // counts `--x:` declarations, inline style attributes and setProperty calls). Entries must stay
 // necessary: the test fails when one is unused or already found by the scan.
-const runtimeVariables = new Set([]);
+// Set only at runtime by the Mac host (inline on :root); styles read it with a CSS fallback.
+const runtimeVariables = new Set(["--native-zoom"]);
 
 const httpServerDir = "adapters/http-server";
 const tokenSources = new Set(["browser-theme.ts", "browser-palettes.ts"]);
