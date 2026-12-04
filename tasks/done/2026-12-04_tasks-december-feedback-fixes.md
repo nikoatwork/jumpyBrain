@@ -4,7 +4,7 @@ Two beta feedback emails received 2026-12-04 (exact IDs in the [email index](../
 
 ## Outcome
 
-Both reports are fixed in source. Pending release.
+Both reports are fixed in source. Released in [v0.3.33](releases/v0.3.33.md).
 
 ## 1. Pages created from `[[ ]]` show no editor mark (Dec 4, 09:21 UTC)
 

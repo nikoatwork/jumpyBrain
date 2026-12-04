@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-04 — v0.3.33 beta published
+
+- Ships the type-neutral default retrieval depth, the drawings sidebar mode and creator marks on pages created from `[[ ]]` references. The release suite passed and all three published assets were verified. [Published notes](done/releases/v0.3.33.md) · [Release verification](done/releases/v0.3.33.qa.md)
+
 ## 2026-12-04 — December 4 feedback: drawings sidebar mode and creator marks
 
 - Drawings now replace the pages list in the sidebar when the Drawings button is pressed, with the same edit-date groups and age lane; the top and footer stay, and Home or any non-drawing destination returns to pages. Pages created from a `[[ ]]` reference now record the person who created them, so the sidebar shows the person mark. Two smoke failures found on clean HEAD are logged as follow-ups. [Outcome, decisions and verification](done/2026-12-04_tasks-december-feedback-fixes.md)

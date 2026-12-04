@@ -6,7 +6,7 @@ Canonical owner for the residual email items below. [Email index](../feedback.md
 
 ## December 4 feedback
 
-- [x] **P2 — `[[ ]]`-created pages show no editor mark; drawings get their own sidebar mode.** [Completed in source](../done/2026-12-04_tasks-december-feedback-fixes.md). Pending release.
+- [x] **P2 — `[[ ]]`-created pages show no editor mark; drawings get their own sidebar mode.** [Completed in source](../done/2026-12-04_tasks-december-feedback-fixes.md). Released in v0.3.33.
 - [ ] **P3 — Two smokes fail on clean `b4ec8487` for reasons unrelated to their features.** `scripts/drawings-smoke.mjs` fails its final console check on Chromium `Permissions policy violation: unload` warnings from inside the Excalidraw frame. The `read-only-no-creation` scenarios in `scripts/missing-reference-pages-smoke.mjs` still expect an admin-key remote profile to be read-only, which stopped being true when server roles replaced device write restrictions (v0.3.27); they need a reader key. Found 2026-12-04.
 
 ## Hosted multi-brain feedback (November 26)
