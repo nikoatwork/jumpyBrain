@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-04 — Retrieval simplification scope settled; semantic search stays
+
+- Embeddings and semantic search stay, because people search by meaning. The fallback that retries a zero-hit query with single terms stays, and repeated closed-loop agent runs are parked. Next steps: an eval with cases that need a topic page, before removing the extra topic-page search and its separate index collection, and one test per ranking boost. [Decisions](later/tasks-retrieval-simplification.md) · [Task list](todo/tasks-retrieval-simplification-follow-ups.md)
+
 ## 2026-12-04 — Retrieval simplification tests; default depth is type-neutral
 
 - Ablation and closed-loop agent tests found that strong agents answered equally well with grep, plain search or full recall (30–31 of 33). They also found that the type weighting at the default `normal` depth cost evidence. A Codex and Mistral panel agreed on one change: `normal` no longer weights note types. With it, 99 of 152 eval cases are fully answered, against 95 before, with none lost; `shallow` and `deep` are unchanged. Removing the topic-page retrieval handling had no consensus and is deferred with a test plan. [Results, panel and verification](done/2026-12-04_tasks-retrieval-simplification-tests.md) · [Follow-ups](later/tasks-retrieval-simplification.md)
