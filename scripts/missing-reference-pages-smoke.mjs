@@ -125,6 +125,13 @@ async function activation(f, mobile) {
     await page.waitForFunction(title => document.querySelector("#note-name")?.value === title, missing);
     // Since ac2e3fcf the frontmatter title is canonical: a reference page is frontmatter only.
     assert.equal((await editorMarkdown(page)).trim(), "", "new page has an empty body; the title is its heading");
+    // A page created from the editor is the person's: the file and the sidebar say so before any edit.
+    const pageFiles = (await readdir(path.join(f.root, "pages"), { recursive: true })).filter(file => file.endsWith(".md"));
+    const created = await Promise.all(pageFiles.map(file => readFile(path.join(f.root, "pages", file), "utf8")));
+    const createdText = created.find(text => text.includes(target.id));
+    assert.match(createdText, /^creator_kind: "?human"?$/m, "the created page records its human creator");
+    assert.match(createdText, /^last_editor_kind: "?human"?$/m);
+    if (!mobile) await page.waitForFunction(id => document.querySelector(`#sidebar-recent [data-page-link="${id}"] .sidebar-page-editor[data-editor-kind="human"]`), target.id);
     await appendEditorText(page, "Blank page can be edited"); await saved(page);
     await page.reload();
     await page.waitForFunction(() => richEditor?.getMarkdown().includes("Blank page can be edited"));

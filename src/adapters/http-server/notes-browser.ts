@@ -55,6 +55,9 @@ ${noteOutlineStyles}
     .nav-library ul:not(:empty) + ul { margin-top: var(--space-2); }
     .sidebar-empty { padding-inline: var(--space-6); }
     .sidebar-empty:empty { display: none; }
+    /* Drawings mode (drawings-view.ts) swaps the library list; brand, tools and footer stay. Home stays the current page but not the pressed mode. */
+    :root[data-sidebar-mode="drawings"] .nav-library :is(#board-navigation, #sidebar-recent, #sidebar-recent-empty, #sidebar-recent-more, #sidebar-settled-section) { display: none; }
+    :root[data-sidebar-mode="drawings"] #notes-link[aria-current="page"] { --btn-fill: transparent; --btn-fill-hover: transparent; --btn-ring: transparent; --btn-ink: var(--ink-soft); }
     /* Sidebar page rows (browser-page-navigation.ts) compose .list-row.list-row--edge.list-row--page; editor marks, time groups, pins and settle layout live here. */
     .sidebar-page-editor[data-editor-kind="agent"] { color: var(--accent); background: var(--accent-wash); }
     .sidebar-page-editor[data-editor-kind="human"] { color: var(--ink-soft); background: color-mix(in srgb, var(--ink) 9%, transparent); }
@@ -62,8 +65,8 @@ ${noteOutlineStyles}
     #sidebar-settled .sidebar-page-editor { opacity: var(--opacity-muted); }
     #sidebar-settled .list-row--page { --row-height: var(--control-compact); }
     /* Time-group captions are decorative (alt text ""); each row's age already states the time. */
-    .sidebar-page[data-group] { margin-top: var(--space-6); }
-    .sidebar-page[data-group]::before { content: attr(data-group) / ""; position: absolute; left: var(--space-5); bottom: 100%; padding-bottom: var(--space-1); color: var(--ink-faint); font: var(--weight-regular) var(--text-caption)/var(--leading-ui) var(--font-ui); pointer-events: none; }
+    :is(.sidebar-page, .drawing-row)[data-group] { margin-top: var(--space-6); }
+    :is(.sidebar-page, .drawing-row)[data-group]::before { content: attr(data-group) / ""; position: absolute; left: var(--space-5); bottom: 100%; padding-bottom: var(--space-1); color: var(--ink-faint); font: var(--weight-regular) var(--text-caption)/var(--leading-ui) var(--font-ui); pointer-events: none; }
     .sidebar-page-pin[aria-pressed="true"] svg path:last-child, .sidebar-page-pin-mark svg path:last-child { fill: currentColor; }
     /* The Pinned caption marks pins on desktop; the marker keeps its accessible name and shows on narrow chips. */
     .sidebar-page-pin-mark { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); color: var(--ink-faint); }
@@ -818,7 +821,7 @@ const referenceCreation = JumpyBrainBrowser.createReferenceCreation({
   isEnabled: () => companionMode && companionRegistered && !companionSessionFailed
     && companionCan("write") && Boolean(state.editor?.state.loaded),
   ensure: (title, signal) => graphJson("/memories/all/ensure-title", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }), signal,
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, actor: browserActor }), signal,
   }),
   onCreated: () => referenceTargetCreated(),
   onChange: (creation) => {
@@ -877,7 +880,7 @@ async function activatePageReference(title) {
       if (result?.status === "missing" && typeof companionMode !== "undefined" && companionMode && !companionReadOnly()) {
         result = await graphJson("/memories/all/ensure-title", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ title }), signal: request.signal,
+          body: JSON.stringify({ title, actor: browserActor }), signal: request.signal,
         });
         if (!current()) throw new Error("cancelled");
         if (result?.created) referenceTargetCreated();

@@ -161,7 +161,7 @@ try {
     assert.deepEqual(await remoteNotes(), files);
     // Creating a drawing explains itself the same way.
     await dismissToast();
-    if (await page.locator("#new-drawing").isHidden()) await page.locator("#drawings-disclosure").click();
+    if (await page.locator("#new-drawing").isHidden()) await page.locator("#open-drawings").click();
     await page.waitForFunction(() => { const control = document.getElementById("new-drawing"); return control.offsetParent !== null && !control.disabled; });
     assert.equal(await page.locator("#drawing-create-reason").isHidden(), true);
     await page.locator("#new-drawing").click();

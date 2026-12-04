@@ -295,12 +295,14 @@ export async function routeRequest(context: { principal?: Principal; collaborati
         writeJson(response, parsedBody.statusCode, parsedBody.body);
         return;
       }
-      if (Object.keys(parsedBody).some(key => key !== "title") || !isSafeReferencePageTitle(parsedBody.title)) {
-        writeJson(response, 400, errorResponse("bad_request", "Page creation requires only a safe literal reference title."));
+      if (Object.keys(parsedBody).some(key => key !== "title" && key !== "actor") || !isSafeReferencePageTitle(parsedBody.title)) {
+        writeJson(response, 400, errorResponse("bad_request", "Page creation requires only a safe literal reference title and an optional declared editor."));
         return;
       }
+      let actor: ReturnType<typeof normalizeMemoryActor>;
+      try { actor = normalizeMemoryActor(parsedBody.actor); } catch { writeJson(response, 422, errorResponse("invalid_actor", "Invalid declared editor.")); return; }
       const title = parsedBody.title;
-      const packet = await enqueueWrite(() => ensureServerMemoryTitle({ root, title }));
+      const packet = await enqueueWrite(() => ensureServerMemoryTitle({ root, title, actor }));
       if ("created" in packet && packet.created) context.onMemoryWrite?.();
       writeJson(response, 200, packet);
     } catch {

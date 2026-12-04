@@ -132,6 +132,31 @@ test("ensure HTTP requires auth, exact payload and the same safe titles as liter
   for (const secret of ["Private title", "reference-secret", root]) assert.equal(JSON.stringify(logs).includes(secret), false);
 });
 
+test("a declared editor is recorded on the created page only, so the sidebar can mark who created it", async t => {
+  const root = await fixture(t);
+  const { ensureUrl } = await serve(t, root);
+  const send = (body) => fetch(ensureUrl, { method: "POST", headers, body: JSON.stringify(body) });
+  for (const actor of [{ kind: "robot" }, { kind: "human", extra: "x" }, "human"]) {
+    const response = await send({ title: "Rejected", actor });
+    assert.equal(response.status, 422, JSON.stringify(actor));
+    assert.equal((await response.json()).error.code, "invalid_actor");
+  }
+  assert.equal((await readdir(root)).includes("pages"), false, "an invalid editor creates nothing");
+  const created = await (await send({ title: "Human page", actor: { kind: "human", id: "browser-1", name: "Ada" } })).json();
+  assert.equal(created.created, true);
+  const page = await readServerMemoryDocument({ root, id: created.id });
+  for (const prefix of ["creator", "last_editor"]) {
+    assert.equal(page.frontmatter[prefix + "_kind"], "human");
+    assert.equal(page.frontmatter[prefix + "_id"], "browser-1");
+    assert.equal(page.frontmatter[prefix + "_name"], "Ada");
+  }
+  const existing = await (await send({ title: "Human page", actor: { kind: "agent", name: "Other" } })).json();
+  assert.deepEqual(existing, { status: "found", id: created.id, created: false });
+  assert.equal((await readServerMemoryDocument({ root, id: created.id })).contentHash, page.contentHash, "resolving an existing page never restamps it");
+  const anonymous = await ensure(ensureUrl, "Unattributed page");
+  assert.equal((await readServerMemoryDocument({ root, id: anonymous.id })).frontmatter.creator_kind, undefined, "older clients without an editor still create the page");
+});
+
 test("host queue coalesces concurrent normalized titles and lost-response retries without duplicate pages", async t => {
   const root = await fixture(t);
   const { ensureUrl } = await serve(t, root);

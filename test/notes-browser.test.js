@@ -681,7 +681,7 @@ function referenceHarness({ dirty = true } = {}) {
     "closeConnection", "maskApiKey", "renderConnection", "openConnection", "openSearch",
   ], {
     $, state, window, richEditor, toast, systemMessages: { sync() {} }, AbortController, document: { title: "", activeElement: null },
-    credentialRevision: 0, referenceRequest: null, stagedReferenceNote: null,
+    credentialRevision: 0, referenceRequest: null, stagedReferenceNote: null, browserActor: { kind: "human" },
     activeApiKey: "old-key", connectionStatus: "connected", apiKeyInput: $("api-key"),
     localStorage: { setItem() {}, removeItem() {} }, reopenSearch: false,
     searchMode: "navigate", referenceSelection: null, searchOrigin: null,
@@ -799,7 +799,7 @@ test("Mac missing references create only after source save and validate before o
   await h.saved();
   h.resolves[0].resolve({ status: "missing" }); await tick();
   assert.equal(h.resolves[1].url, "/memories/all/ensure-title");
-  assert.deepEqual(JSON.parse(h.resolves[1].options.body), { title: "Beta" });
+  assert.deepEqual(JSON.parse(h.resolves[1].options.body), { title: "Beta", actor: { kind: "human" } }, "created pages declare the human editor");
   assert.equal(h.state.editor, h.origin);
   h.resolves[1].resolve({ status: "found", id: docB, created: true }); await tick();
   assert.equal(created, 1);

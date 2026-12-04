@@ -73,15 +73,15 @@ try {
     });
     await proof.locator("#drawings-list-state", { hasText: "Loading drawings" }).waitFor();
     await proof.evaluate(() => { fixtureScope = "new"; ui.connectionChanged(); });
-    assert.equal(await proof.locator("#drawings-list").isHidden(), true, "scope changes start collapsed");
+    assert.equal(await proof.locator("#drawing-navigation").isHidden(), true, "scope changes start on pages");
     await proof.evaluate(async () => { listReplies[1]({ drawings: [{ name: "New brain" }] }); await Promise.resolve(); });
     await proof.locator("#sidebar-drawings a", { hasText: "New brain" }).waitFor({ state: "attached" });
     await proof.evaluate(async () => { listReplies[0]({ drawings: [{ name: "Old brain" }] }); await Promise.resolve(); });
     assert.equal(await proof.locator("#sidebar-drawings").textContent(), "New brain", "late old responses never replace current rows");
-    await proof.evaluate(() => { document.getElementById("open-drawings").click(); document.getElementById("drawings-disclosure").click(); ui.refreshList(true); });
+    await proof.evaluate(() => { document.getElementById("open-drawings").click(); document.getElementById("open-drawings").click(); ui.refreshList(true); });
     await proof.evaluate(async () => { listReplies[2]({ drawings: [{ name: "Refreshed" }] }); await Promise.resolve(); });
     await proof.locator("#sidebar-drawings a", { hasText: "Refreshed" }).waitFor({ state: "attached" });
-    assert.equal(await proof.locator("#drawings-list").isHidden(), true, "refresh does not reopen a collapsed section");
+    assert.equal(await proof.locator("#drawing-navigation").isHidden(), true, "refresh does not switch the sidebar back to drawings");
     await proof.evaluate(() => { fixtureConnected = false; ui.connectionChanged(); document.getElementById("open-drawings").click(); });
     await proof.locator("#drawings-list-state", { hasText: "Connect to browse" }).waitFor();
     assert.equal(await proof.locator("#new-drawing").isDisabled(), true);
@@ -122,20 +122,28 @@ try {
     await page.locator("#home-new").waitFor({ state: "visible" });
     assert.equal(assets.length, 0, "home does not load the drawing editor");
     if (await page.locator("#open-drawings").isHidden()) await page.locator("#toggle-sidebar").click();
-    assert.equal(await page.locator("#drawings-list").isHidden(), true, "fresh sessions keep drawings collapsed");
+    assert.equal(await page.locator("#drawing-navigation").isHidden(), true, "fresh sessions show pages");
+    const pagesShown = () => page.evaluate(() => ["sidebar-recent", "sidebar-settled-section"].every(id => getComputedStyle(document.getElementById(id)).display !== "none"));
+    const pagesHidden = () => page.evaluate(() => ["sidebar-recent", "sidebar-recent-empty", "sidebar-recent-more", "sidebar-settled-section"].every(id => getComputedStyle(document.getElementById(id)).display === "none"));
+    assert.equal(await pagesShown(), true);
     let creates = 0;
     page.on("request", request => { if (request.method() === "POST" && new URL(request.url()).pathname === "/memories/all/drawings") creates++; });
+    // The Drawings control swaps the library list; brand, tools and footer stay.
     await page.locator("#open-drawings").click();
     await page.locator("#drawings-list-state", { hasText: "No drawings yet" }).waitFor();
-    await page.locator("#open-drawings").click();
+    assert.equal(await page.locator("#open-drawings").getAttribute("aria-pressed"), "true", "the Drawings control stays active");
+    assert.equal(await pagesHidden(), true, "drawings replace the pages list and Settled shelf");
+    for (const kept of ["#new-note", "#open-search", "#graph-link", "#open-feedback"]) assert.equal(await page.locator(kept).isVisible(), true, kept + " stays in drawings mode");
     assert.equal(await exists(path.join(root, "drawings")), false, "browsing an empty brain creates no directory");
     assert.equal(creates, 0);
     assert.equal(assets.length, 0, "browsing never loads Excalidraw");
-    assert.equal(await page.locator("#drawings-disclosure").evaluate(node => node === document.activeElement), true);
-    await page.locator("#drawings-disclosure").press("Enter");
-    assert.equal(await page.locator("#drawings-list").isHidden(), true);
-    await page.locator("#drawings-disclosure").press("Space");
-    await page.locator("#drawings-list").waitFor({ state: "visible" });
+    assert.equal(await page.locator("#open-drawings").evaluate(node => node === document.activeElement), true);
+    await page.locator("#open-drawings").press("Enter");
+    assert.equal(await page.locator("#drawing-navigation").isHidden(), true, "pressed again, the sidebar returns to pages");
+    assert.equal(await page.locator("#open-drawings").getAttribute("aria-pressed"), "false");
+    assert.equal(await pagesShown(), true);
+    await page.locator("#open-drawings").press("Space");
+    await page.locator("#drawing-navigation").waitFor({ state: "visible" });
 
     // Failed listings are not an empty collection; Retry recovers.
     const listing = "**/memories/all/drawings";
@@ -148,11 +156,14 @@ try {
 
     for (let i = 1; i <= 7; i++) await createDrawing(root, "Existing " + i);
     await page.evaluate(() => drawingsUI.refreshList(true));
-    assert.equal(await page.locator("#sidebar-drawings a").count(), 5);
+    await waitFor(async () => await page.locator("#sidebar-drawings a").count() === 7, "every drawing is listed");
+    // Same time groups and age lane as pages: one caption opens the group.
+    assert.deepEqual(await page.locator("#sidebar-drawings li").evaluateAll(rows => rows.map(row => row.dataset.group || "")), ["Today", "", "", "", "", "", ""]);
+    assert.ok((await page.locator("#sidebar-drawings .list-row-meta").first().textContent()).trim(), "rows show their edit age");
     for (const scheme of ["light", "dark"]) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.waitForFunction(expected => document.documentElement.dataset.theme === expected, scheme);
-      for (const selector of ["#drawings-disclosure", "#new-drawing", "#sidebar-drawings a"]) {
+      for (const selector of [".drawings-head", "#new-drawing", "#sidebar-drawings a"]) {
         for (const control of await page.locator(selector).all()) {
           const box = await control.boundingBox();
           assert.ok(box && box.x >= 0 && box.x + box.width <= width, selector + " fits the viewport in " + scheme);
@@ -163,17 +174,19 @@ try {
       if (screenshots) await page.screenshot({ path: path.join(screenshots, `drawings-browser-${width}-${scheme}.png`) });
     }
     await page.emulateMedia({ colorScheme: width === 390 ? "dark" : "light" });
-    await page.locator("#sidebar-drawings-more").click();
-    assert.equal(await page.locator("#sidebar-drawings a").count(), 7);
     const existing = await readFile(drawingFile("Existing 1"), "utf8");
     await page.locator("#sidebar-drawings a", { hasText: "Existing 1" }).click();
     await ready(page);
     assert.equal(await readFile(drawingFile("Existing 1"), "utf8"), existing, "opening existing drawings never writes them");
     assert.equal(creates, 0);
+    assert.equal(await page.locator("#open-drawings").getAttribute("aria-pressed"), "true", "an open drawing keeps drawings mode");
     await page.locator("#notes-link").click();
     await page.locator("#home-new").waitFor();
+    await page.locator("#drawing-navigation").waitFor({ state: "hidden" });
+    assert.equal(await pagesShown(), true, "Home returns the sidebar to pages");
 
     // Create is separate and repeated activation cannot create duplicate files.
+    await page.locator("#open-drawings").click();
     await page.route(listing, async route => { await new Promise(resolve => setTimeout(resolve, 200)); await route.continue(); });
     await page.locator("#new-drawing").evaluate(button => { button.click(); button.click(); });
     await ready(page);
@@ -256,7 +269,7 @@ try {
     await page.goto(`${server.url}/?drawing=${encodeURIComponent("System map")}#apiKey=${key}`);
     await ready(page);
 
-    // An unopened item beyond the preview is revealed by a direct link.
+    // A direct link opens drawings mode with the drawing marked current.
     await page.goto(`${server.url}/?drawing=Existing%201#apiKey=${key}`);
     await ready(page);
     if (await page.locator("#open-drawings").isHidden()) await page.locator("#toggle-sidebar").click();
@@ -269,7 +282,6 @@ try {
       ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":{"code":"unavailable"}}' }) : route.continue());
     await drawRectangle(page, 0.45, 0.65);
     if (await page.locator("#open-drawings").isHidden()) await page.locator("#toggle-sidebar").click();
-    await page.locator("#open-drawings").click();
     await page.locator("#sidebar-drawings a", { hasText: "Existing 7" }).click();
     await page.locator("#drawing-retry").waitFor({ state: "visible" });
     assert.equal(new URL(page.url()).searchParams.get("drawing"), "System map", "failed save blocks navigation");
@@ -399,8 +411,9 @@ try {
       assert.equal(await page.locator("dialog[open]").count(), 0);
       await page.locator("#toast-close").click();
       assert.equal(await page.locator("#drawing-name").evaluate((input) => input.readOnly), true);
-      assert.equal(await page.locator("#drawings-list").isHidden(), false);
-      await page.locator("#drawings-disclosure").click();
+      assert.equal(await page.locator("#drawing-navigation").isHidden(), false);
+      await page.locator("#open-drawings").click();
+      await page.locator("#drawing-navigation").waitFor({ state: "hidden" });
       await page.locator("#open-drawings").click();
       // Creation stays available under a role restriction: choosing it explains and points to Settings.
       assert.equal(await page.locator("#new-drawing").isDisabled(), false);

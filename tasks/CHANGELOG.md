@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-04 — December 4 feedback: drawings sidebar mode and creator marks
+
+- Drawings now replace the pages list in the sidebar when the Drawings button is pressed, with the same edit-date groups and age lane; the top and footer stay, and Home or any non-drawing destination returns to pages. Pages created from a `[[ ]]` reference now record the person who created them, so the sidebar shows the person mark. Two smoke failures found on clean HEAD are logged as follow-ups. [Outcome, decisions and verification](done/2026-12-04_tasks-december-feedback-fixes.md)
+
 ## 2026-12-04 — Retrieval simplification scope settled; semantic search stays
 
 - Embeddings and semantic search stay, because people search by meaning. The fallback that retries a zero-hit query with single terms stays, and repeated closed-loop agent runs are parked. Next steps: an eval with cases that need a topic page, before removing the extra topic-page search and its separate index collection, and one test per ranking boost. [Decisions](later/tasks-retrieval-simplification.md) · [Task list](todo/tasks-retrieval-simplification-follow-ups.md)

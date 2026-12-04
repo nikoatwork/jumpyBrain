@@ -289,7 +289,7 @@ const graphTopicPreview = JumpyBrainBrowser.installGraphTopicPreview({
   canCreate: () => companionMode && accessOffered(),
   search: (query, signal, limit) => recentWrites.search(query, signal, limit),
   ensure: (title, signal) => graphJson("/memories/all/ensure-title", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }), signal,
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title, actor: browserActor }), signal,
   }),
   href: (id) => appUrl(companionMode ? companionScopeUrl("/?note=" + encodeURIComponent(id)) : "/?note=" + encodeURIComponent(id)),
   navigate: (destination) => navigation.navigate(destination),
@@ -523,6 +523,8 @@ const drawingsUI = createDrawingsUI({
   // Rewritten mentions change notes: drop cached graph/search results like a created reference target.
   notesChanged: () => referenceTargetCreated(),
   icon: ${JSON.stringify(drawingIcon)},
+  // Drawings reuse the pages list's time groups and age lane.
+  recency: (updatedAt) => ({ group: JumpyBrainBrowser.sidebarPageGroup({ updatedAt }), age: JumpyBrainBrowser.sidebarPageAge({ updatedAt }) }),
 });
 ${notesScript}
 ${documentActionsScript}

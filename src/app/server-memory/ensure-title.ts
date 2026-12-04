@@ -1,6 +1,6 @@
 import { resolveCanonicalMemoryDocumentByTitle, resolveMemoryRoot, type CanonicalMemoryTitleResolution } from "../../core/canonical/index.js";
 import { assertCompatibleMemoryRoot } from "../../core/memory-root/index.js";
-import type { MemoryWriteResult } from "../../types.js";
+import type { MemoryActor, MemoryWriteResult } from "../../types.js";
 import { failedCreationIndex } from "../writing/creation-outcome.js";
 import { writeRemoteMemoryNote } from "../writing/remote-writer.js";
 import { markRemoteIndexStale } from "./state.js";
@@ -16,7 +16,8 @@ export function isSafeReferencePageTitle(title: unknown): title is string {
 }
 
 /** The host must serialize the entire operation with its other canonical writes. */
-export async function ensureServerMemoryTitle(options: { root: string; title: string }): Promise<EnsureServerMemoryTitleResult> {
+/** A declared `actor` is stamped as creator and last editor only when the page is created. */
+export async function ensureServerMemoryTitle(options: { root: string; title: string; actor?: MemoryActor }): Promise<EnsureServerMemoryTitleResult> {
   if (!isSafeReferencePageTitle(options.title)) throw new Error("Invalid reference page title.");
   const root = await resolveMemoryRoot(options.root);
   await assertCompatibleMemoryRoot(root);
@@ -25,7 +26,7 @@ export async function ensureServerMemoryTitle(options: { root: string; title: st
   const resolved = await resolveCanonicalMemoryDocumentByTitle(root, options.title);
   if (resolved.status === "found") return { ...resolved, created: false };
   if (resolved.status !== "missing") return resolved;
-  const written = await writeRemoteMemoryNote(root, { type: "page", title: options.title, body: "" }, { emptyReferencePage: true });
+  const written = await writeRemoteMemoryNote(root, { type: "page", title: options.title, body: "", actor: options.actor }, { emptyReferencePage: true });
   // The Markdown has been published. Never hide its identity behind a derived
   // bookkeeping error: uncertain-response retries resolve this same title.
   try {

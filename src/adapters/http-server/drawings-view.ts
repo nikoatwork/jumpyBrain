@@ -2,7 +2,7 @@
 // The Excalidraw editor runs in an isolated same-origin frame; this shell owns
 // authentication, hash-checked saving, navigation guards and the sidebar list.
 import { media } from "./browser-design-system.js";
-import { browserChevronIcon, browserIcons } from "./browser-icons.js";
+import { browserIcons } from "./browser-icons.js";
 
 export const drawingIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="8" height="8" rx="1.5"/><circle cx="17" cy="16" r="4"/><path d="m7 9 5-6 5 6Z"/></svg>';
 const trashIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/></svg>';
@@ -17,32 +17,28 @@ export const drawingsStyles = String.raw`
 .drawing-notice { flex: none; }
 #drawing-stage { flex: 1; min-height: 0; position: relative; }
 #drawing-stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+/* Drawings mode replaces the Pages library; the header mirrors the quiet shelf header. */
 #drawing-navigation { margin-bottom: var(--space-4); }
-.drawings-head { display: flex; align-items: center; padding-right: var(--space-2); }
-.drawings-head > #drawings-disclosure { flex: 1; min-width: 0; padding-right: var(--space-1); }
+.drawings-head { display: flex; align-items: center; min-height: var(--control-compact); padding-inline: var(--space-5) var(--space-2); color: var(--ink-faint); font-size: var(--text-caption); }
+.drawings-head > .list-row-label { flex: 1; min-width: 0; }
+.drawings-head > .list-meta { padding-right: var(--space-2); }
 #new-drawing svg { width: var(--icon-size); height: var(--icon-size); }
-#sidebar-drawings { margin-bottom: var(--space-1); }
-#sidebar-drawings .list-row { gap: var(--space-3); padding-left: var(--space-5); font-size: var(--text-body); }
-#sidebar-drawings .list-row-lead { width: var(--icon-size-lg); }
 #sidebar-drawings:empty { margin: 0; }
-#sidebar-drawings-more { margin-bottom: var(--space-3); }
-@media ${media.narrow} { #sidebar-drawings { display: block; overflow: visible; } }
+@media ${media.narrow} { #sidebar-drawings { display: block; overflow: visible; } .drawings-head { padding-inline: var(--space-3) 0; } }
 .search-result[data-kind="drawing"] .search-result-preview { color: var(--ink-faint); }
 `;
 
-export const drawingsNavigationControl = `<button id="open-drawings" type="button" class="icon-button sidebar-icon" aria-label="Drawings" title="Drawings" aria-expanded="false" aria-controls="drawings-list">${drawingIcon}</button>`;
-export const drawingsSidebarMarkup = `<div id="drawing-navigation">
+// A sidebar mode, not a disclosure: pressed, the library region lists drawings instead of pages.
+export const drawingsNavigationControl = `<button id="open-drawings" type="button" class="icon-button sidebar-icon" aria-label="Drawings" title="Drawings" aria-pressed="false" aria-controls="drawing-navigation">${drawingIcon}</button>`;
+export const drawingsSidebarMarkup = `<div id="drawing-navigation" hidden>
   <div class="drawings-head">
-    <button id="drawings-disclosure" type="button" class="list-row list-row--edge list-row--shelf disclosure-trigger" aria-expanded="false" aria-controls="drawings-list"><span class="list-row-label">Drawings</span><span id="drawings-count" class="list-meta" hidden></span>${browserChevronIcon}</button>
+    <span class="list-row-label">Drawings</span><span id="drawings-count" class="list-meta" hidden></span>
     <button id="new-drawing" type="button" class="icon-button" aria-label="New drawing" title="New drawing" aria-describedby="drawing-create-reason">${browserIcons.plus}</button>
   </div>
-  <div id="drawings-list" hidden>
-    <p id="drawing-create-reason" class="list-status" hidden></p>
-    <p id="drawings-list-state" class="list-status" role="status" aria-live="polite"></p>
-    <button id="drawings-list-retry" type="button" class="quiet-button quiet-button--plain list-more" hidden>Retry</button>
-    <ul id="sidebar-drawings" class="list-reset" aria-label="Drawings"></ul>
-    <button id="sidebar-drawings-more" type="button" class="quiet-button quiet-button--plain list-more" hidden>Show all drawings</button>
-  </div>
+  <p id="drawing-create-reason" class="list-status" hidden></p>
+  <p id="drawings-list-state" class="list-status" role="status" aria-live="polite"></p>
+  <button id="drawings-list-retry" type="button" class="quiet-button quiet-button--plain list-more" hidden>Retry</button>
+  <ul id="sidebar-drawings" class="list-reset" aria-label="Drawings"></ul>
 </div>`;
 
 export const drawingsMarkup = `
@@ -84,14 +80,13 @@ function createDrawingsUI(host) {
   const notice = element("drawing-notice"), noticeText = element("drawing-notice-text"), empty = element("drawing-empty");
   const deleteDialog = element("drawing-delete-dialog");
   let list = [], listScope = null, listAt = 0, listRequest = null, listStatus = "idle", listVersion = 0, listLoaded = false, creating = false, reader = false;
-  const disclosures = new Map();
-  let disclosure = { expanded: false, showAll: false }, renderedRows = "";
+  // "pages" or "drawings": which list the sidebar library shows. Tab-local; a new scope starts on pages.
+  let mode = "pages", renderedRows = "";
   function syncScope() {
     const scope = host.scope();
     if (scope !== listScope) {
       listScope = scope; list = []; reader = false; listAt = 0; listRequest = null; listStatus = "idle"; listVersion++; listLoaded = false;
-      if (!disclosures.has(scope)) disclosures.set(scope, { expanded: false, showAll: false });
-      disclosure = disclosures.get(scope);
+      if (!current) mode = "pages";
     }
     return scope;
   }
@@ -120,11 +115,16 @@ function createDrawingsUI(host) {
   }
 
   // ---- sidebar list -------------------------------------------------------
+  // Same recency captions/age lane as pages; the host supplies them (absent in isolated proofs).
+  function recency(drawing) {
+    try { return host.recency ? host.recency(drawing.updatedAt) : { group: "", age: null }; } catch { return { group: "", age: null }; }
+  }
   function renderList() {
     syncScope();
-    const items = element("sidebar-drawings"), more = element("sidebar-drawings-more"), connected = host.connected();
-    element("drawings-list").hidden = !disclosure.expanded;
-    for (const id of ["open-drawings", "drawings-disclosure"]) element(id).setAttribute("aria-expanded", String(disclosure.expanded));
+    const items = element("sidebar-drawings"), connected = host.connected(), shown = mode === "drawings";
+    document.documentElement.dataset.sidebarMode = mode;
+    element("drawing-navigation").hidden = !shown;
+    element("open-drawings").setAttribute("aria-pressed", String(shown));
     const status = !connected ? "Connect to browse drawings." : listStatus === "loading" ? "Loading drawings…"
       : listStatus === "error" ? "Could not load drawings." : listStatus === "ready" && !list.length ? "No drawings yet" : "";
     element("drawings-list-state").textContent = status;
@@ -134,41 +134,56 @@ function createDrawingsUI(host) {
     const reason = !connected ? "Connect to create a drawing." : readOnly() && !explains ? "This connection is read only." : "";
     element("new-drawing").disabled = Boolean(reason) || creating || listStatus === "loading";
     element("new-drawing").title = reason ? "New drawing · " + reason : "New drawing";
-    // The collapsed header still shows how many drawings exist once a listing has loaded.
     const count = element("drawings-count"), counted = connected && listLoaded && listStatus !== "error";
     count.hidden = !counted; count.textContent = counted ? String(list.length) : "";
-    if (connected && listStatus === "idle") queueMicrotask(() => { if (listStatus === "idle" && host.connected()) refreshList(false); });
+    if (shown && connected && listStatus === "idle") queueMicrotask(() => { if (listStatus === "idle" && host.connected()) refreshList(false); });
     element("drawing-create-reason").textContent = reason;
     element("drawing-create-reason").hidden = !reason;
-    const visible = connected ? (disclosure.showAll ? list : list.slice(0, 5)) : [];
-    more.hidden = !connected || list.length <= 5;
-    more.textContent = disclosure.showAll ? "Show fewer drawings" : "Show all drawings (" + list.length + ")";
-    const rows = JSON.stringify([listScope, visible.map(item => item.name), current?.name]);
-    if (rows === renderedRows) return;
-    renderedRows = rows;
-    items.replaceChildren(...visible.map((drawing) => {
-      const row = document.createElement("li");
-      const link = document.createElement("a"); link.className = "list-row list-row--edge"; link.href = href(drawing.name); link.title = drawing.name;
-      if (current && current.name === drawing.name) link.setAttribute("aria-current", "page");
-      const glyph = document.createElement("span"); glyph.className = "list-row-lead"; glyph.innerHTML = host.icon;
-      const label = document.createElement("span"); label.className = "list-row-label"; label.textContent = drawing.name;
-      link.append(glyph, label);
-      link.addEventListener("click", (event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault(); host.navigate("/?drawing=" + encodeURIComponent(drawing.name));
-      });
-      row.append(link); return row;
-    }));
+    // Every drawing, newest edit first (server order); the region scrolls like the pages list.
+    const visible = connected ? list.map((drawing) => ({ drawing, ...recency(drawing) })) : [];
+    const rows = JSON.stringify([listScope, visible.map(item => [item.drawing.name, item.group]), current?.name]);
+    if (rows !== renderedRows) {
+      renderedRows = rows;
+      let group = "";
+      items.replaceChildren(...visible.map(({ drawing, group: rowGroup }) => {
+        const row = document.createElement("li"); row.className = "drawing-row list-row list-row--edge list-row--page";
+        // A decorative caption opens each time group, as in the pages list.
+        if (rowGroup && rowGroup !== group) row.dataset.group = rowGroup;
+        group = rowGroup;
+        const link = document.createElement("a"); link.className = "list-row-target"; link.href = href(drawing.name); link.title = drawing.name;
+        link.dataset.drawing = drawing.name;
+        if (current && current.name === drawing.name) link.setAttribute("aria-current", "page");
+        const glyph = document.createElement("span"); glyph.className = "list-row-lead"; glyph.innerHTML = host.icon;
+        const label = document.createElement("span"); label.className = "list-row-title"; label.textContent = drawing.name;
+        const age = document.createElement("span"); age.className = "list-row-meta";
+        link.append(glyph, label, age);
+        link.addEventListener("click", (event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault(); host.navigate("/?drawing=" + encodeURIComponent(drawing.name));
+        });
+        row.append(link); return row;
+      }));
+    }
+    // Ages change with time alone; update them in place so row focus survives.
+    for (const { drawing, age } of visible) {
+      const meta = items.querySelector('[data-drawing="' + CSS.escape(drawing.name) + '"] .list-row-meta');
+      if (!meta) continue;
+      meta.textContent = age?.label || "";
+      if (age?.details) { meta.title = age.details; meta.setAttribute("aria-label", age.details); } else { meta.removeAttribute("title"); meta.removeAttribute("aria-label"); }
+    }
   }
-  function revealActive() {
-    if (current && list.findIndex(item => item.name === current.name) >= 5) disclosure.showAll = true;
+  function setMode(next) {
+    syncScope();
+    if (mode === next) return false;
+    mode = next; renderList();
+    return true;
   }
+  /** The Drawings control: show the drawings list without navigating; pressed again, back to pages. */
   function browse() {
-    syncScope(); disclosure.expanded = true;
+    if (mode === "drawings") { setMode("pages"); return; }
+    setMode("drawings");
     host.revealSidebar();
-    renderList();
-    element("drawings-disclosure").focus();
-    element("drawings-disclosure").scrollIntoView({ block: "nearest" });
+    element("drawing-navigation").scrollIntoView({ block: "nearest" });
     refreshList(false);
   }
   async function refreshList(force) {
@@ -184,7 +199,7 @@ function createDrawingsUI(host) {
         if (host.scope() !== scope || version !== listVersion || !host.connected()) return [];
         list = Array.isArray(packet && packet.drawings) ? packet.drawings.filter((item) => item && validName(item.name)) : [];
         reader = capabilities?.principal?.role === "reader";
-        listAt = Date.now(); listStatus = "ready"; listLoaded = true; revealActive(); syncControls();
+        listAt = Date.now(); listStatus = "ready"; listLoaded = true; syncControls();
         const api = frameApi(); if (api && current?.opened) api.setReadOnly(!writable());
       } catch {
         if (host.scope() !== scope || version !== listVersion) return [];
@@ -341,13 +356,14 @@ function createDrawingsUI(host) {
     if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
     if (deleteDialog.open) deleteDialog.close();
     host.ready(false);
+    // Opening a drawing shows the drawings list; any other destination returns to pages.
     if (name === null || name === undefined) {
-      current = null; view.hidden = true; dropFrame(); renderList(); return;
+      current = null; view.hidden = true; dropFrame(); syncScope(); mode = "pages"; renderList(); return;
     }
     view.hidden = false;
     const session = { name, hash: null, pending: null, failed: false, conflict: false, readOnly: false, opened: false, renaming: null, token };
     current = session;
-    syncScope(); disclosure.expanded = true; revealActive();
+    syncScope(); mode = "drawings";
     nameInput.value = name;
     syncControls(); renderList(); refreshList(false);
     if (!validName(name)) { setState(""); setEmpty("This drawing link is not valid."); return; }
@@ -493,19 +509,17 @@ function createDrawingsUI(host) {
   element("drawing-delete-cancel").addEventListener("click", () => deleteDialog.close());
   element("drawing-delete-confirm").addEventListener("click", remove);
   element("open-drawings").addEventListener("click", browse);
-  element("drawings-disclosure").addEventListener("click", () => {
-    syncScope(); disclosure.expanded = !disclosure.expanded; renderList();
-    if (disclosure.expanded) refreshList(false);
-  });
   element("drawings-list-retry").addEventListener("click", () => refreshList(true));
   element("new-drawing").addEventListener("click", create);
-  element("sidebar-drawings-more").addEventListener("click", () => { disclosure.showAll = !disclosure.showAll; renderList(); });
   window.addEventListener("focus", refreshOpen);
+  // Picks up drawings made elsewhere and refreshes ages while the list is showing.
+  window.addEventListener("focus", () => { if (mode === "drawings" && host.connected()) refreshList(false); });
   document.addEventListener("visibilitychange", refreshOpen);
   new MutationObserver(() => { const api = frameApi(); if (api && current && current.opened) api.setTheme(host.theme()); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
-  return { show, flush, hasPending, refreshList, match, referenceName, create,
+  return { show, flush, hasPending, refreshList, match, referenceName, create, browse,
+    mode: () => mode,
     connectionChanged() { listVersion++; listRequest = null; listAt = 0; refreshList(true); if (current) { const api = frameApi(); if (api && current.opened) api.setReadOnly(!writable()); syncControls(); } },
     current: () => current ? current.name : null };
 }
