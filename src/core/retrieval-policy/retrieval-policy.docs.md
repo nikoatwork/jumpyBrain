@@ -35,7 +35,8 @@ The initial per-passage bound is 1,000 characters, including omission markers. T
 ## Dream preference
 
 - `isDreamDocument` is the shared strict classifier: only parsed `frontmatter.dream === true`, in any directory. Quoted scalars and `[[dream]]` links do not qualify.
-- `dreamBoostFor` targets a total depth preference of `0.55` in normal and `1.0` in shallow retrieval, subtracting the existing bucket boost before applying relevance. For a fully relevant page, the additional contributions are `0.45` / `0.2`; this is not another full page bonus.
+- `normal` depth (the default) applies no type/bucket boost: the [2026-12-04 simplification ablation](../../../tasks/done/2026-12-04_tasks-retrieval-simplification-tests.md) gained four complete cases and lost none with neutral weighting. `shallow` (pages/decisions first) and `deep` (raw sessions) keep their explicit shaping.
+- `dreamBoostFor` targets a total depth preference of `0.55` in normal and `1.0` in shallow retrieval, subtracting the existing bucket boost before applying relevance. Normal has no bucket boost, so a fully relevant dream receives `0.55` there; a fully relevant page receives `0.2` in shallow. This is not another full page bonus.
 - The adapter supplies relevance in `[0,1]`. Deep retrieval and explicit source/detail/date queries receive no dream boost. `isSourceFocusedQuery` conservatively recognizes source/raw/journal/session terms, exact quotes, Markdown paths, and explicit years; it is a heuristic, not intent understanding.
 - Classification is neither a truth guarantee nor independent corroboration. Canonical metadata, including historical evidence dates, remains attached to results.
 

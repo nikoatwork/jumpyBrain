@@ -85,6 +85,10 @@ The natural-question arm narrowly reclassifies lowercase negation and alphabetic
 
 [The v7 result](reports/2026-10-29-constraints-ranges-v7.md) rejects all three arms: natural-question classification gains 14 complete packets but costs +11.98% tokens and retains syntax ambiguity; cited ranges lose ten required units with no complete-task gains. Two clean controls reproduce 100/168 complete packets and 458,055 tokens exactly. The corrected fixture and rejected/accepted attempts are retained; no production adoption. Run full installer tests before starting mutable eval roots: their source-copy checks can race transient SQLite WAL files.
 
+## Simplification ablations (2026-12)
+
+`--arm` also accepts `no-expansion`, `no-relaxation`, `no-boosts`, `no-title`, `no-depth`, `no-dream`, `no-depth-dream`, `no-named`, `no-diversify` and `plain`. Each turns off one production heuristic family, or all of them, through the same load-hook seams (`SIMPLIFY_ARMS` in `experiment-hooks.mjs`). [Results and decision](../../tasks/done/2026-12-04_tasks-retrieval-simplification-tests.md). After the type-neutral default shipped, `no-depth` affects only explicit `shallow`/`deep` cases.
+
 ## Independent semantic feedback candidates
 
 The [November 3 comparison](reports/2026-11-03-feedback-semantic.md) retains 248 old pages / 168 controls plus an independently authored 30-page / 18-case fixture. Separate agents authored cases and implemented isolated eligibility/vector-only candidates under the [frozen policy](FEEDBACK-SEMANTIC-POLICY.md). Both candidates were rejected; production retrieval remains unchanged. All current cases are now seen regression controls.

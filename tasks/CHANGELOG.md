@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-04 — Retrieval simplification tests; default depth is type-neutral
+
+- Ablation and closed-loop agent tests found that strong agents answered equally well with grep, plain search or full recall (30–31 of 33). They also found that the type weighting at the default `normal` depth cost evidence. A Codex and Mistral panel agreed on one change: `normal` no longer weights note types. With it, 99 of 152 eval cases are fully answered, against 95 before, with none lost; `shallow` and `deep` are unchanged. Removing the topic-page retrieval handling had no consensus and is deferred with a test plan. [Results, panel and verification](done/2026-12-04_tasks-retrieval-simplification-tests.md) · [Follow-ups](later/tasks-retrieval-simplification.md)
+
 ## 2026-11-28 — v0.3.32 beta published
 
 - Ships Mac app zoom spacing and the move to QMD 2.9.0. Release preparation found that in-app updates from a recorded QMD 2.8.3 engine failed to build the incoming app; fixed before publishing. The release suite passed and all three published assets were verified. [Published notes](done/releases/v0.3.32.md) · [Release verification](done/releases/v0.3.32.qa.md)

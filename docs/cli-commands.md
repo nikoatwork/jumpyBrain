@@ -369,7 +369,7 @@ In `show --json`, `content` is the whole file, frontmatter included, exactly as 
 Retrieval depth changes what kind of memory is favored:
 
 - `--depth shallow` favors compressed/current memory such as pages and decisions.
-- `--depth normal` balances current memory with evidence. Both normal and shallow prefer relevant `dream: true` maps, with a bounded supplemental lexical candidate collection; reindex to refresh it.
+- `--depth normal` (the default) weights all memory types equally. Both normal and shallow prefer relevant `dream: true` maps, with a bounded supplemental lexical candidate collection; reindex to refresh it.
 - `--depth deep` allows more raw session evidence to surface without the dream boost. Explicit source/historical queries also omit that boost. Unrelated dream pages must not dominate; roots without dream pages retain ordinary retrieval.
 
 ### Strict read-only retrieval

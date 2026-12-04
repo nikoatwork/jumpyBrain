@@ -41,10 +41,8 @@ function depthBoost(bucket: string, depth: RetrievalDepth): number {
     return 0;
   }
 
-  if (bucket === "page") return 0.1;
-  if (bucket === "decision") return 0.08;
-  if (bucket === "preference" || bucket === "finding") return 0.04;
-  if (bucket === "session") return -0.04;
+  // The default depth is type-neutral: weighting buckets at `normal` cost
+  // evidence in the 2026-12-04 simplification ablation (+4/-0 complete cases).
   return 0;
 }
 
@@ -76,6 +74,7 @@ export function isSourceFocusedQuery(query: string): boolean {
 /**
  * The dream preference is a target TOTAL depth preference, not another full page
  * bonus. Relevance (0..1) gates the incremental contribution; deep adds none.
+ * Normal has no bucket boost, so its full target applies.
  */
 export function dreamBoostFor(document: IndexedDocument, depth: RetrievalDepth, query: string, relevance: number): number {
   if (!isDreamDocument(document) || depth === "deep" || isSourceFocusedQuery(query)) return 0;

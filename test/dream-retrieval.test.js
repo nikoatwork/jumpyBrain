@@ -27,7 +27,7 @@ test("dream classifier requires a parsed boolean, independently of directory", (
 
 test("dream preference is relevance-gated, depth-calibrated, and disabled for evidence queries", () => {
   const map = document("pages/map.md", { dream: true });
-  assert.ok(Math.abs(dreamBoostFor(map, "normal", "harbor migration", 1) - 0.45) < 1e-8);
+  assert.ok(Math.abs(dreamBoostFor(map, "normal", "harbor migration", 1) - 0.55) < 1e-8);
   assert.ok(Math.abs(dreamBoostFor(map, "shallow", "harbor migration", 1) - 0.2) < 1e-8);
   assert.equal(dreamBoostFor(map, "deep", "harbor migration", 1), 0);
   assert.equal(dreamBoostFor(map, "normal", "harbor migration", 0), 0);

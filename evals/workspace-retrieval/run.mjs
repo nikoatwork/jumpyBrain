@@ -16,7 +16,7 @@ const repo = path.resolve(here, '../..');
 const { values } = parseArgs({ options: { modes: { type: 'string', default: 'lexical' }, model: { type: 'string' },
   repeats: { type: 'string', default: '2' }, name: { type: 'string' }, suite: { type: 'string', default: 'v1' }, arm: { type: 'string', default: 'baseline' }, 'rerank-model': { type: 'string' }, 'runtime-root': { type: 'string' } } });
 assert.ok(['v1', 'augmented', 'confirmation', 'confirmation-extra', 'discovery-confirmation', 'boundary-confirmation', 'constraint-range'].includes(values.suite));
-assert.ok(['baseline', 'evidence', 'rerank', 'neighbors', 'identity', 'discovery', 'discovery-identity', 'ordering-all', 'read-spread', 'ordering-all-read-spread', 'natural-question', 'read-cited', 'natural-question-read-cited'].includes(values.arm));
+assert.ok(['baseline', 'evidence', 'rerank', 'neighbors', 'identity', 'discovery', 'discovery-identity', 'ordering-all', 'read-spread', 'ordering-all-read-spread', 'natural-question', 'read-cited', 'natural-question-read-cited', 'no-expansion', 'no-relaxation', 'no-boosts', 'no-title', 'no-depth-dream', 'no-dream', 'no-depth', 'no-named', 'no-diversify', 'plain'].includes(values.arm));
 if (values.arm === 'rerank') assert.ok(values['rerank-model'] && path.isAbsolute(values['rerank-model']) && (await stat(values['rerank-model'])).isFile(), 'An already-provisioned local rerank model is required.');
 const productRoot = values['runtime-root'] ? await realpath(values['runtime-root']) : repo;
 const modes = values.modes.split(',');

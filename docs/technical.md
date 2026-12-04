@@ -80,7 +80,7 @@ Recall JSON returns:
         "metadata": {}
       },
       "scoreBreakdown": {
-        "depthPolicyBoost": 0.1,
+        "depthPolicyBoost": 0,
         "retrievalDepth": "normal"
       }
     }
@@ -104,7 +104,7 @@ The root backend and `serve` keep the smart-search model loaded in a per-root wo
 
 `recall` accepts `--depth shallow|normal|deep`.
 
-Depth is a jumpyBrain policy layer: `shallow` favors compressed pages/decisions, `normal` balances maps with evidence, and `deep` keeps raw evidence accessible. Strict boolean `dream: true` adds a relevance-gated normal/shallow preference, explained in score breakdown and provenance; deep and explicit source/historical queries omit it. An unrelated map must not win on its marker alone. Dream creation/update timestamps do not make its historical claims recent.
+Depth is a jumpyBrain policy layer: `shallow` favors compressed pages/decisions, `normal` (the default) applies no type weighting, and `deep` keeps raw evidence accessible. Strict boolean `dream: true` adds a relevance-gated normal/shallow preference, explained in score breakdown and provenance; deep and explicit source/historical queries omit it. An unrelated map must not win on its marker alone. Dream creation/update timestamps do not make its historical claims recent.
 
 The QMD adapter supplements ordinary candidates with a bounded lexical dream-candidate collection, merged/deduplicated before ranking; it does not load every page body per query. Reindex after marker/content edits or an upgrade to populate that derived collection. Everyday retrieval reduces repeated map chunks and near-identical echoes without hiding distinct raw details; deep retains evidence. No dream pages is a valid root, not a retrieval failure.
 

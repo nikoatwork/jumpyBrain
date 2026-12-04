@@ -47,6 +47,17 @@ test("shallow retrieval boosts pages and decisions above sessions", () => {
   }));
 });
 
+test("normal depth is type-neutral while shallow and deep keep their shaping", () => {
+  assertProperty(fc.property(pathBucket, relativePathArbitrary, fc.option(frontmatterType), (bucket, rest, type) => {
+    const frontmatter = type === null ? {} : { type };
+    assert.equal(depthPolicyFor(document(`${bucket}/${rest}`, frontmatter), "normal").boost, 0);
+  }));
+  assert.equal(depthPolicyFor(document("pages/a.md"), "shallow").boost, 0.8);
+  assert.equal(depthPolicyFor(document("sessions/a.md"), "shallow").boost, -0.35);
+  assert.equal(depthPolicyFor(document("sessions/a.md"), "deep").boost, 0.04);
+  assert.equal(depthPolicyFor(document("pages/a.md"), "deep").boost, 0.02);
+});
+
 test("depthPolicyFor returns requested depth, non-empty bucket, and finite boost", () => {
   assertProperty(fc.property(validDepth, pathBucket, relativePathArbitrary, fc.option(frontmatterType), (depth, bucket, rest, type) => {
     const frontmatter = type === null ? {} : { type };
