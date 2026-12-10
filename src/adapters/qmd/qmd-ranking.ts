@@ -25,7 +25,7 @@ export function isExactTitleMatch(query: string, document: IndexedDocument): boo
 }
 
 export function titleMatchBoostFor(query: string, document: IndexedDocument): number {
-  // A separate navigation tier: even a supplement with QMD=0 and the shallow
+  // A separate navigation tier: even a title supplement with QMD=0 and the shallow
   // session penalty outranks the maximum possible non-exact combined score (<3.1).
   if (isExactTitleMatch(query, document)) return 4;
   const terms = [...new Set(tokenize(query))];
@@ -41,12 +41,6 @@ export function exactBoost(query: string, text: string): number {
   const rareMatches = tokens.filter((token) => token.length >= 5 && lower.includes(token)).length;
   const phraseBoost = lower.includes(query.toLowerCase()) ? 0.25 : 0;
   return Math.min(0.35, phraseBoost + rareMatches * 0.03);
-}
-
-export function metadataBoostFor(query: string, metadata: Record<string, unknown>): number {
-  const haystack = Object.values(metadata).flat().join(" ").toLowerCase();
-  const matches = tokenize(query).filter((token) => haystack.includes(token)).length;
-  return Math.min(0.15, matches * 0.03);
 }
 
 export function temporalBoostFor(query: string, metadata: Record<string, unknown>, stats: { min: number; max: number } | undefined, relevance = 0): number {
@@ -90,14 +84,6 @@ function confidenceBoost(value: unknown): number {
 
   const numeric = Number(value);
   return Number.isFinite(numeric) ? Math.max(0, Math.min(0.05, numeric * 0.05)) : 0;
-}
-
-export function provenanceConfidenceBoost(provenance: SearchResult["provenance"]): number {
-  let boost = 0;
-  if (provenance.file) boost += 0.02;
-  if (provenance.lineStart > 0 && provenance.lineEnd >= provenance.lineStart) boost += 0.02;
-  if (provenance.sessionId) boost += 0.03;
-  return boost;
 }
 
 export function dateStats(documents: IndexedDocument[]): { min: number; max: number } | undefined {

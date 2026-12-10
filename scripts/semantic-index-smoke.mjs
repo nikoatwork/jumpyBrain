@@ -151,8 +151,9 @@ try {
   const edited = await readFile(path.join(root, "renamed.md"), "utf8");
   await put("renamed.md", edited.replace("title:", "dream: true\ntitle:"));
   await index("dream-on", { updated: 1, unchanged: 1, embedded: 1 });
-  assert.equal(db.prepare("SELECT count(*) AS n FROM documents WHERE active=1 AND collection='jumpybrain-dreams'").get().n, 1);
-  const dreamHash = db.prepare("SELECT hash FROM documents WHERE active=1 AND collection='jumpybrain-dreams'").get().hash;
+  // Topic pages are ordinary rows: no separate collection, one vector set.
+  assert.equal(db.prepare("SELECT count(*) AS n FROM documents WHERE active=1 AND collection='jumpybrain-dreams'").get().n, 0);
+  const dreamHash = db.prepare("SELECT hash FROM documents WHERE active=1 AND collection='jumpybrain' AND path='renamed.md'").get().hash;
   assert.equal(db.prepare("SELECT count(*) AS n FROM content_vectors WHERE hash=?").get(dreamHash).n, 1);
   await put("renamed.md", edited);
   await index("dream-off", { updated: 1, unchanged: 1 });

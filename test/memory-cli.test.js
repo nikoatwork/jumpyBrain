@@ -800,7 +800,9 @@ test("CLI index/recall returns real QMD provenance-rich memory results", async (
     assert.match(payload.results[0].scoreBreakdown.driver, /^qmd-cli:/);
     assert.equal(typeof payload.results[0].scoreBreakdown.temporalRelevance, "number");
     assert.equal(typeof payload.results[0].scoreBreakdown.memoryStrength, "number");
-    assert.equal(typeof payload.results[0].scoreBreakdown.provenanceConfidence, "number");
+    // Removed boosts: metadataBoost stays as 0 for older clients; provenanceConfidence is gone.
+    assert.equal(payload.results[0].scoreBreakdown.metadataBoost, 0);
+    assert.equal("provenanceConfidence" in payload.results[0].scoreBreakdown, false);
     assert.equal(typeof payload.results[0].scoreBreakdown.depthPolicyBoost, "number");
     assert.equal(payload.results[0].scoreBreakdown.retrievalDepth, "normal");
 

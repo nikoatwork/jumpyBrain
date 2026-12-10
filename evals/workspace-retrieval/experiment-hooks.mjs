@@ -12,9 +12,14 @@ import { supplementNamedCandidates } from './discovery-policy.mjs';
 import { evidenceContext, relationshipProjection, injectNeighbors } from './experiment-policy.mjs';
 
 const SIMPLIFY_FAMILIES = ['expansion', 'relaxation', 'boosts', 'title', 'depthDream', 'named', 'diversify'];
+const BOOST_TERMS = ['exact', 'metadata', 'temporal', 'strength', 'confidence'];
 export const SIMPLIFY_ARMS = {
   'no-expansion': ['expansion'], 'no-relaxation': ['relaxation'], 'no-boosts': ['boosts'], 'no-title': ['title'],
   'no-depth-dream': ['depthDream'], 'no-dream': ['dream'], 'no-depth': ['depth'], 'no-named': ['named'], 'no-diversify': ['diversify'], plain: SIMPLIFY_FAMILIES,
+  // Leave-one-out boost terms (2026-12 follow-up): one score term each.
+  'no-exact': ['exact'], 'no-metadata': ['metadata'], 'no-temporal': ['temporal'], 'no-strength': ['strength'], 'no-confidence': ['confidence'],
+  // The shallow source-focused topic-page cap in toSearchResult.
+  'no-dream-cap': ['dreamCap'],
 };
 
 export async function installExperiment(config) {
@@ -36,17 +41,37 @@ export async function installExperiment(config) {
       replace('function relaxationQueries(value) {', 'function relaxationQueries(value) {\n    value = globalThis.__workspaceNaturalQuestion(value)?.query ?? value;');
       replace('export function qmdLexQueries(value) {', 'export function qmdLexQueries(value) {\n    value = globalThis.__workspaceNaturalQuestion(value)?.query ?? value;');
     }
-    if (off.size && url.endsWith('/adapters/qmd/qmd-query.js')) {
-      replace('export function qmdLexQueries(value) {', 'export function qmdLexQueries(value) {\n    if (globalThis.__workspaceOff.has("expansion")) return hasQueryConstraints(value) ? [value] : [tokenize(value).join(" ") || value];');
-      replace('const relaxedQueries = options.dreamsOnly || options.allowRelaxation === false ? []', 'const relaxedQueries = options.dreamsOnly || options.allowRelaxation === false || globalThis.__workspaceOff.has("relaxation") ? []');
+    // Each seam is rewritten only when its family is switched off, so a runtime
+    // that no longer has an unrelated seam (e.g. the removed topic-page query) still runs.
+    const any = (...families) => families.some(family => off.has(family));
+    if (url.endsWith('/adapters/qmd/qmd-query.js')) {
+      if (any('expansion')) replace('export function qmdLexQueries(value) {', 'export function qmdLexQueries(value) {\n    if (globalThis.__workspaceOff.has("expansion")) return hasQueryConstraints(value) ? [value] : [tokenize(value).join(" ") || value];');
+      if (any('relaxation')) {
+        // Runtimes before the 2026-12 follow-up also skipped relaxation for the topic-page-only query.
+        const legacy = source.includes('const relaxedQueries = options.dreamsOnly || options.allowRelaxation === false ? []');
+        const guard = legacy ? 'options.dreamsOnly || options.allowRelaxation === false' : 'options.allowRelaxation === false';
+        replace(`const relaxedQueries = ${guard} ? []`, `const relaxedQueries = ${guard} || globalThis.__workspaceOff.has("relaxation") ? []`);
+      }
     }
-    if (off.size && url.endsWith('/adapters/qmd/qmd-driver.js')) {
-      replace('const namedSubject = !model', 'const namedSubject = !globalThis.__workspaceOff.has("named") && !model');
-      replace('if (depth !== "deep" && manifest.dreamCollection', 'if (!globalThis.__workspaceOff.has("depthDream") && !globalThis.__workspaceOff.has("dream") && depth !== "deep" && manifest.dreamCollection');
-      replace('candidates.push(...titleDocuments.map(', 'if (!globalThis.__workspaceOff.has("title")) candidates.push(...titleDocuments.map(');
-      replace('(interval ? ordered : diversifyResults(ordered, diversityDepth))', '(interval || globalThis.__workspaceOff.has("diversify") ? ordered : diversifyResults(ordered, diversityDepth))');
-      replace('const finalScore = qmdScore + exactMatchBoost + titleMatchBoost + metadataBoost + temporalRelevance + memoryStrength + provenanceConfidence + depthPolicy.boost + dreamBoost;',
-        'const __off = globalThis.__workspaceOff;\n    const finalScore = qmdScore + (__off.has("boosts") ? 0 : exactMatchBoost + metadataBoost + temporalRelevance + memoryStrength + provenanceConfidence) + (__off.has("title") ? 0 : titleMatchBoost) + (__off.has("depthDream") || __off.has("depth") ? 0 : depthPolicy.boost) + (__off.has("depthDream") || __off.has("dream") ? 0 : dreamBoost);');
+    if (url.endsWith('/adapters/qmd/qmd-driver.js')) {
+      if (any('named')) replace('const namedSubject = !model', 'const namedSubject = !globalThis.__workspaceOff.has("named") && !model');
+      // Only older runtimes have the topic-page-only query; on newer ones these arms turn off dreamBoost alone.
+      if (any('depthDream', 'dream') && source.includes('if (depth !== "deep" && manifest.dreamCollection')) replace('if (depth !== "deep" && manifest.dreamCollection', 'if (!globalThis.__workspaceOff.has("depthDream") && !globalThis.__workspaceOff.has("dream") && depth !== "deep" && manifest.dreamCollection');
+      if (any('title')) replace('candidates.push(...titleDocuments.map(', 'if (!globalThis.__workspaceOff.has("title")) candidates.push(...titleDocuments.map(');
+      if (any('diversify')) replace('(interval ? ordered : diversifyResults(ordered, diversityDepth))', '(interval || globalThis.__workspaceOff.has("diversify") ? ordered : diversifyResults(ordered, diversityDepth))');
+      if (any('dreamCap')) replace('if (isDreamDocument(options.document) && isSourceFocusedQuery(options.query)) {', 'if (!globalThis.__workspaceOff.has("dreamCap") && isDreamDocument(options.document) && isSourceFocusedQuery(options.query)) {');
+      if (any('boosts', 'title', 'depth', 'depthDream', 'dream', ...BOOST_TERMS)) {
+        // The metadata and provenance-confidence terms were removed after the 2026-12 follow-up;
+        // runtimes from before that still carry them.
+        const legacy = source.includes('const finalScore = qmdScore + exactMatchBoost + titleMatchBoost + metadataBoost + temporalRelevance');
+        assert.ok(legacy || !any('metadata', 'confidence'), `This runtime has no metadata/confidence score term: ${url}`);
+        const term = (family, name) => `__term("${family}", ${name})`;
+        const rest = `${term('temporal', 'temporalRelevance')} + ${term('strength', 'memoryStrength')} + (__off.has("title") ? 0 : titleMatchBoost) + (__off.has("depthDream") || __off.has("depth") ? 0 : depthPolicy.boost) + (__off.has("depthDream") || __off.has("dream") ? 0 : dreamBoost)`;
+        replace(legacy
+          ? 'const finalScore = qmdScore + exactMatchBoost + titleMatchBoost + metadataBoost + temporalRelevance + memoryStrength + provenanceConfidence + depthPolicy.boost + dreamBoost;'
+          : 'const finalScore = qmdScore + exactMatchBoost + titleMatchBoost + temporalRelevance + memoryStrength + depthPolicy.boost + dreamBoost;',
+        `const __off = globalThis.__workspaceOff, __term = (family, value) => __off.has("boosts") || __off.has(family) ? 0 : value;\n    const finalScore = qmdScore + ${term('exact', 'exactMatchBoost')} + ${legacy ? `${term('metadata', 'metadataBoost')} + ${term('confidence', 'provenanceConfidence')} + ` : ''}${rest};`);
+      }
     }
     if (url.endsWith('/adapters/qmd/qmd-driver.js')) {
       if (['ordering-all', 'ordering-all-read-spread'].includes(config.arm)) {

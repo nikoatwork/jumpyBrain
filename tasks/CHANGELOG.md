@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-10 — Retrieval simplification: one topic-page query path, two boosts removed
+
+- Search no longer runs a second QMD query for topic pages, and the index no longer keeps a duplicate topic-page collection; the next authorized index retires the old rows, and older indexes stay searchable and read-only safe. Twelve fresh cases where a topic page is the only efficient route, or must not displace dated evidence, lost nothing. A leave-one-out test of each ranking boost removed the frontmatter-keyword and provenance-confidence boosts, which lost no case; exact-phrase and memory-strength boosts stay because removing them lost cases, and the temporal boost stays by decision. Verified on QMD 2.8.3 and 2.9.0. [Results, decisions and limits](done/2026-12-10_tasks-retrieval-simplification-follow-ups.md)
+
 ## 2026-12-10 — Feedback follow-ups closed
 
 - Every email-driven feedback item is now complete in source, except org MCP access, which remains parked under its own list. Two P3 findings are deferred: smoke failures unrelated to their features and an early Connect click that is ignored on slow networks. [Closed list](done/2026-12-10_tasks-feedback-follow-ups.md)
@@ -18,7 +22,7 @@
 
 ## 2026-12-04 — Retrieval simplification scope settled; semantic search stays
 
-- Embeddings and semantic search stay, because people search by meaning. The fallback that retries a zero-hit query with single terms stays, and repeated closed-loop agent runs are parked. Next steps: an eval with cases that need a topic page, before removing the extra topic-page search and its separate index collection, and one test per ranking boost. [Decisions](later/tasks-retrieval-simplification.md) · [Task list](todo/tasks-retrieval-simplification-follow-ups.md)
+- Embeddings and semantic search stay, because people search by meaning. The fallback that retries a zero-hit query with single terms stays, and repeated closed-loop agent runs are parked. Next steps: an eval with cases that need a topic page, before removing the extra topic-page search and its separate index collection, and one test per ranking boost. [Decisions](later/tasks-retrieval-simplification.md) · [Task list](done/2026-12-10_tasks-retrieval-simplification-follow-ups.md)
 
 ## 2026-12-04 — Retrieval simplification tests; default depth is type-neutral
 

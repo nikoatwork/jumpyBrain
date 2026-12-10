@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { IndexMemoryOptions, IndexingPolicy, MarkdownDocument, RetrievalReadiness } from "../../types.js";
 import type { QmdManifest } from "./qmd-driver.js";
-import { assertQmdIndexEngine, compareQmdVersions, databasePath, indexStateRoot, manifestPath, resolveQmdEngine, resolveQmdSdk, SUPPORTED_QMD_VERSION } from "./qmd-cli.js";
+import { assertQmdIndexEngine, compareQmdVersions, databasePath, indexStateRoot, manifestPath, QMD_COLLECTION, resolveQmdEngine, resolveQmdSdk, SUPPORTED_QMD_VERSION } from "./qmd-cli.js";
 import type { WorkerWork } from "./qmd-worker.js";
 
 const failurePath = (root: string) => path.join(indexStateRoot(root), "index-failure.json");
@@ -111,7 +111,7 @@ async function publishConfiguration(root: string, manifest: QmdManifest): Promis
   await mkdir(configDir, { recursive: true });
   // JSON is valid YAML; never inherit an unrelated ancestor .qmd or model config.
   await atomicJson(path.join(configDir, "index.yml"), {
-    collections: Object.fromEntries(["jumpybrain", "jumpybrain-dreams"].map(name => [name, { path: manifest.sourceRoot ?? root, pattern: "**/*.md" }])),
+    collections: { [QMD_COLLECTION]: { path: manifest.sourceRoot ?? root, pattern: "**/*.md" } },
     models: manifest.policy?.mode === "semantic" ? { embed: manifest.policy.model } : {},
   });
 }

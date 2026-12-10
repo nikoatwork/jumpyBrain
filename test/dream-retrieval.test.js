@@ -104,25 +104,23 @@ async function calls(root) {
 
 const row = (file, score, snippet = prose, line = 5) => ({ file, score, snippet, line });
 
-test("scoped supplemental candidates survive a raw-heavy cutoff, preserve originals, and have bounded cost", async () => fixture(async (root) => {
+test("topic pages are ordinary rows: one collection, boosted when relevant, bounded cost", async () => fixture(async (root) => {
   const map = await put(root, "notes/map.md", "true"); // not restricted to pages/
   const ordinary = await put(root, "pages/ordinary.md", '"false"');
   const docs = [map, ordinary];
   for (let i = 0; i < 80; i++) docs.push(await put(root, `sessions/raw-${i}.md`, "false", `${prose} Distinct raw port record ${i} has diagnostic code x${i}.`));
   const raw = docs.slice(2).map((doc, i) => row(doc.relativePath, 0.7, `${prose} Distinct raw port record ${i} has diagnostic code x${i}.`));
   const bodyBefore = await readFile(map.absolutePath, "utf8");
-  await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: raw, "jumpybrain-dreams": [row(map.relativePath, 0)] }));
+  // The map is inside the ordinary candidate cutoff (40 rows for limit 5), below raw rows.
+  await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: [...raw.slice(0, 20), row(map.relativePath, 0.5), ...raw.slice(20)] }));
   await buildQmdIndex(root, docs);
   const state = await fakeQmdState(root);
   const manifest = JSON.parse(await readFile(path.join(root, ".jumpybrain/index.json"), "utf8"));
   assert.deepEqual(JSON.parse(state.manifest), manifest, "published manifest matches the committed generation");
   assert.deepEqual(activeFakeQmdFiles(state), docs.map(doc => doc.relativePath).sort());
-  assert.deepEqual(activeFakeQmdFiles(state, "jumpybrain-dreams"), [map.relativePath]);
-  assert.equal(manifest.dreamCollection, "jumpybrain-dreams");
-  assert.equal(await realpath(state.collections["jumpybrain-dreams"].path), await realpath(root));
-  assert.equal(await realpath(state.collections.jumpybrain.path), await realpath(root));
-  const indexedMap = state.documents.find(doc => doc.active === 1 && doc.collection === "jumpybrain-dreams");
-  assert.equal(state.content[indexedMap.hash], bodyBefore);
+  assert.deepEqual(activeFakeQmdFiles(state, "jumpybrain-dreams"), []);
+  assert.equal(manifest.dreamCollection, undefined);
+  assert.deepEqual(Object.keys(state.collections), ["jumpybrain"]);
   await assert.rejects(readFile(path.join(root, ".jumpybrain/qmd-dreams/notes/map.md")), { code: "ENOENT" });
   assert.deepEqual(await calls(root), [], "indexing uses the transactional SDK, not collection/update CLI calls");
   const found = await searchQmdIndex(root, "harbor migration", 5);
@@ -132,37 +130,34 @@ test("scoped supplemental candidates survive a raw-heavy cutoff, preserve origin
   assert.ok(found[0].scoreBreakdown.dreamBoost > 0.4);
   assert.ok(found.some((hit) => hit.provenance.file.startsWith("sessions/")));
   assert.equal(await readFile(map.absolutePath, "utf8"), bodyBefore);
-  const supplemental = (await calls(root)).filter((args) => args[0] === "search" && args.includes("jumpybrain-dreams"));
-  assert.ok(supplemental.length > 0 && supplemental.length <= 2);
-  assert.ok(supplemental.every((args) => Number(args[args.indexOf("-n") + 1]) <= 24));
-  const before = (await calls(root)).length;
   const deep = await searchQmdIndex(root, "harbor migration", 5, { depth: "deep" });
   assert.ok(deep.every((hit) => hit.provenance.file.startsWith("sessions/")));
-  assert.ok((await calls(root)).slice(before).every((args) => !args.includes("jumpybrain-dreams")));
   await searchQmdIndex(root, "harbor migration", 1000000);
   const searches = (await calls(root)).filter((args) => ["query", "search"].includes(args[0]));
+  assert.ok(searches.every((args) => args[args.indexOf("-c") + 1] === "jumpybrain"), "no separate topic-page query");
   assert.ok(searches.every((args) => Number(args[args.indexOf("-n") + 1]) <= 160));
   assert.ok(searches.every((args) => args[0] === "search"), "lexical policy never invokes semantic query");
+  // Accepted trade-off (2026-12 follow-up eval): a map below the ordinary cutoff is not admitted separately.
+  await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: [...raw, row(map.relativePath, 0.5)] }));
+  assert.ok(!(await searchQmdIndex(root, "harbor migration", 5)).some((hit) => hit.provenance.file === map.relativePath));
 }));
 
-test("unrelated supplemental maps are rejected, duplicates merge, and deep preserves same-file detail IDs", async () => fixture(async (root) => {
+test("duplicate map rows merge, deep preserves same-file detail IDs, and evidence queries get no map boost", async () => fixture(async (root) => {
   const map = await put(root, "pages/a-long-shared-prefix-map.md", "true");
-  const unrelated = await put(root, "pages/unrelated.md", "true", "The pastry cookbook provides instructions for flaky apple pies and sugared fruit fillings. ".repeat(3));
   const first = prose + " Code AX17 uniquely identifies the first diagnostic.";
   const second = prose + " Code BY92 uniquely identifies the second diagnostic.";
   // Fake backend excerpts must agree with canonical source content/coordinates.
   const raw = await put(root, "notes/a-long-shared-prefix-raw.md", "false", first + "\n".repeat(25) + second);
   const details = [row(raw.relativePath, 0.9, first, 5), row(raw.relativePath, 0.8, second, 30)];
-  await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: [...details, row(map.relativePath, 0.6)], "jumpybrain-dreams": [row(unrelated.relativePath, 1, "The pastry cookbook provides instructions for flaky apple pies and sugared fruit fillings. ".repeat(3)), row(map.relativePath, 0.6)] }));
-  await buildQmdIndex(root, [map, raw, unrelated]);
+  await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: [...details, row(map.relativePath, 0.6), row(map.relativePath, 0.6)] }));
+  await buildQmdIndex(root, [map, raw]);
   const normal = await searchQmdIndex(root, "harbor migration", 10);
   assert.equal(normal[0].provenance.file, map.relativePath);
   assert.equal(normal.filter((hit) => hit.provenance.file === map.relativePath).length, 1);
-  assert.ok(!normal.some((hit) => hit.provenance.file === unrelated.relativePath));
   const deep = await searchQmdIndex(root, "harbor migration", 10, { depth: "deep" });
-  assert.equal(deep[0].provenance.file, raw.relativePath);
   assert.equal(deep.filter((hit) => hit.provenance.file === raw.relativePath).length, 2);
   assert.equal(new Set(deep.map((hit) => hit.id)).size, deep.length);
+  assert.ok(deep.every((hit) => hit.scoreBreakdown.dreamBoost === 0));
   const historical = await searchQmdIndex(root, "exact harbor migration 2022", 10, { depth: "shallow" });
   assert.equal(historical[0].provenance.file, raw.relativePath);
   assert.ok(historical.every((hit) => hit.scoreBreakdown.dreamBoost === 0));
@@ -179,28 +174,27 @@ test("legacy index without dreams preserves ordinary pages and raw fallback with
   assert.ok((await calls(root)).every((args) => !args.includes("jumpybrain-dreams")));
 }));
 
-test("reindexing refreshes exact dream membership and legacy manifests need no supplemental collection", async () => fixture(async (root) => {
+test("legacy manifests with a topic-page collection marker need no supplemental query, and reindexing drops the marker", async () => fixture(async (root) => {
   let map = await put(root, "pages/map.md", "true");
   await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: [row(map.relativePath, 0.6)], "jumpybrain-dreams": [row(map.relativePath, 0.6)] }));
   await buildQmdIndex(root, [map]);
   const manifestPath = path.join(root, ".jumpybrain/index.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  delete manifest.dreamCollection; // Older derived indexes are still readable.
+  manifest.dreamCollection = "jumpybrain-dreams"; // What an older generation published.
   await writeFile(manifestPath, JSON.stringify(manifest));
   const before = (await calls(root)).length;
   const old = await searchQmdIndex(root, "harbor migration", 5);
+  assert.equal(old.length, 1);
   assert.equal(old[0].provenance.metadata.dream, true);
   assert.ok(old[0].scoreBreakdown.dreamBoost > 0);
   assert.ok((await calls(root)).slice(before).every((args) => !args.includes("jumpybrain-dreams")));
   map = await put(root, "pages/map.md", "false");
   await buildQmdIndex(root, [map]);
-  await assert.rejects(readFile(path.join(root, ".jumpybrain/qmd-dreams/pages/map.md")), { code: "ENOENT" });
   const refreshed = JSON.parse(await readFile(manifestPath, "utf8"));
   const state = await fakeQmdState(root);
   assert.equal(refreshed.dreamCollection, undefined);
   assert.deepEqual(JSON.parse(state.manifest), refreshed);
   assert.deepEqual(activeFakeQmdFiles(state), [map.relativePath]);
-  assert.deepEqual(activeFakeQmdFiles(state, "jumpybrain-dreams"), []);
   const ordinary = await searchQmdIndex(root, "harbor migration", 5);
   assert.equal(ordinary[0].scoreBreakdown.dreamBoost, 0);
 }));

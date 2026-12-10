@@ -11,7 +11,7 @@ import { withSessionAliases } from "../../core/provenance.js";
 import { evidenceDate, evidenceInInterval } from "../../core/retrieval-policy/temporal.js";
 import type { ExecutionOptions, TemporalRetrieval, TemporalResolution } from "../../types.js";
 import type { IndexManifest, IndexMemoryOptions, IndexingPolicy, IndexedDocument, MarkdownDocument, RetrievalDepth, RetrievalOutcome, ScoreBreakdown, SearchResult } from "../../types.js";
-import { assertQmdIndexEngine, QMD_DREAM_COLLECTION, manifestPath, normalizeQmdLookupPath, resolveQmdEngine } from "./qmd-cli.js";
+import { assertQmdIndexEngine, manifestPath, normalizeQmdLookupPath, resolveQmdEngine } from "./qmd-cli.js";
 import { hasQueryConstraints, hasQueryExclusions, searchWithQmdCli, tokenize, type QmdCandidate } from "./qmd-query.js";
 import { prewarmWarmQmdWorker, warmSmartSearchEnabled } from "./qmd-warm.js";
 import {
@@ -24,8 +24,6 @@ import {
   isExactTitleMatch,
   titleMatchBoostFor,
   memoryStrengthBoost,
-  metadataBoostFor,
-  provenanceConfidenceBoost,
   round,
   temporalBoostFor,
 } from "./qmd-ranking.js";
@@ -43,7 +41,6 @@ export { derivedRoot, manifestPath } from "./qmd-cli.js";
 const INDEX_VERSION = 1;
 
 export interface QmdManifest extends IndexManifest {
-  dreamCollection?: typeof QMD_DREAM_COLLECTION;
   generation?: string;
   policy?: IndexingPolicy;
   embedding?: { state: "complete" | "disabled"; modelHash?: string; pending?: number };
@@ -78,7 +75,6 @@ export async function buildQmdIndex(root: string, documents: Array<string | Cano
         sourceRoot: options.sourceRoot && options.sourceRoot !== root ? options.sourceRoot : undefined,
         generatedAt: new Date().toISOString(), generation: randomUUID(),
         qmdCollection: "jumpybrain",
-        dreamCollection: snapshots.some(isDreamDocument) ? QMD_DREAM_COLLECTION : undefined,
         documents: snapshots.map(toIndexedDocument), sources,
         ...(model ? { modelStat: { size: model.size, mtimeMs: model.mtimeMs, ctimeMs: model.ctimeMs } } : {}),
       };
@@ -184,13 +180,6 @@ async function searchGeneration(root: string, query: string, limit: number, opti
     eligible: candidate => !!lookup(candidate),
     allowRelaxation: eligible.length > 0 && !eligible.some(document => isExactTitleMatch(query, document)),
   }));
-  if (depth !== "deep" && manifest.dreamCollection === QMD_DREAM_COLLECTION) {
-    const supplemental = await searchWithQmdCli(root, query, Math.min(24, Math.max(8, limit * 2)), { readOnly: options.readOnly, dreamsOnly: true, outcome: options.outcome });
-    candidates.push(...supplemental.filter((candidate) => {
-      const document = candidate.file && (documents.get(candidate.file) ?? documents.get(normalizeQmdLookupPath(candidate.file)));
-      return document && isDreamDocument(document);
-    }));
-  }
   // Exact navigation candidates come from already-loaded canonical metadata,
   // independently of QMD's body-heavy cutoff. No extra QMD calls or global reads.
   const candidateFiles = new Set(candidates.flatMap((candidate) => {
@@ -275,7 +264,6 @@ async function searchGeneration(root: string, query: string, limit: number, opti
     const exactTitle = isExactTitleMatch(query, document);
     if (!repaired.snippet && !exactTitle) continue;
     if (candidate.temporalBackfill && !exactTitle && !backfillRelevant(query, repaired.snippet, document)) continue;
-    if (candidate.dreamSupplement && !exactTitle && dreamRelevance(query, repaired.snippet, document.frontmatter, clampScore(candidate.score)) === 0) continue;
     const id = `qmd-${stableResultId(document.relativePath, repaired.lineStart, repaired.snippet)}`;
     if (seen.has(id)) continue;
     seen.add(id);
@@ -388,11 +376,9 @@ function toSearchResult(options: {
   });
   const exactMatchBoost = exactBoost(options.query, options.snippet);
   const titleMatchBoost = titleMatchBoostFor(options.query, options.document);
-  const metadataBoost = metadataBoostFor(options.query, options.document.frontmatter);
   const relevance = dreamRelevance(options.query, options.snippet, options.document.frontmatter, clampScore(options.candidateScore));
   const temporalRelevance = options.interval ? 0 : temporalBoostFor(options.query, options.document.frontmatter, options.temporalStats, relevance);
   const memoryStrength = memoryStrengthBoost(options.document.frontmatter);
-  const provenanceConfidence = provenanceConfidenceBoost(provenance);
   const qmdScore = clampScore(options.candidateScore);
   const depthPolicy = depthPolicyFor(options.document, options.depth);
   // A dream's write time is not the date of the claims it summarizes. Explicit
@@ -401,7 +387,9 @@ function toSearchResult(options: {
     depthPolicy.boost = Math.min(0.1, depthPolicy.boost);
   }
   const dreamBoost = dreamBoostFor(options.document, options.depth, options.query, relevance);
-  const finalScore = qmdScore + exactMatchBoost + titleMatchBoost + metadataBoost + temporalRelevance + memoryStrength + provenanceConfidence + depthPolicy.boost + dreamBoost;
+  // The frontmatter-keyword and provenance-structure boosts were removed after
+  // the 2026-12 leave-one-out eval: turning either off lost no case.
+  const finalScore = qmdScore + exactMatchBoost + titleMatchBoost + temporalRelevance + memoryStrength + depthPolicy.boost + dreamBoost;
 
   return {
     id: options.id,
@@ -414,10 +402,10 @@ function toSearchResult(options: {
       qmdScore: round(qmdScore),
       exactMatchBoost: round(exactMatchBoost),
       titleMatchBoost: round(titleMatchBoost),
-      metadataBoost: round(metadataBoost),
+      // Always 0 since the boost was removed; clients up to 0.3.33 require the field.
+      metadataBoost: 0,
       temporalRelevance: round(temporalRelevance),
       memoryStrength: round(memoryStrength),
-      provenanceConfidence: round(provenanceConfidence),
       depthPolicyBoost: round(depthPolicy.boost),
       dreamBoost: round(dreamBoost),
       retrievalDepth: options.depth,

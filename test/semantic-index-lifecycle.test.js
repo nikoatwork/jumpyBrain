@@ -124,12 +124,12 @@ test("semantic lifecycle reuses exact content hashes across noop/add/edit/rename
   work(await f.run("index"), { removed: 1, unchanged: 4 });
   await f.put("notes/renamed.md", edited.replace("title:", "dream: true\ntitle:"));
   work(await f.run("index"), { updated: 1, unchanged: 3, embedded: 1 });
-  assert.deepEqual(active(await f.state(), "jumpybrain-dreams"), ["notes/renamed.md"]);
-  assert.equal((await f.manifest()).dreamCollection, "jumpybrain-dreams");
+  // A topic page is an ordinary row: no separate collection or manifest marker.
+  assert.deepEqual(active(await f.state(), "jumpybrain-dreams"), []);
+  assert.equal((await f.manifest()).dreamCollection, undefined);
   assert.equal(existsSync(path.join(f.derived, "qmd-dreams")), false);
   await f.put("notes/renamed.md", edited);
   work(await f.run("index"), { updated: 1, unchanged: 3 });
-  assert.deepEqual(active(await f.state(), "jumpybrain-dreams"), []);
   const result = await f.run("search");
   assert.deepEqual(result.results.map(r => r.provenance.file).sort(), ["notes/new.md", "notes/renamed.md"]);
   state = await f.state();
@@ -404,6 +404,39 @@ test("unknown legacy vector identity requires rebuild and semantic query failure
 });
 
 
+test("an older generation's topic-page collection is searchable and retired only by a committed index", async t => {
+  const f = await setup(t);
+  await f.put("pages/map.md", "---\ndream: true\ntitle: Quartz map\n---\nquartz map overview\n");
+  await f.put("notes/raw.md", "quartz raw evidence\n");
+  await f.run("index", { indexing: { mode: "lexical" } });
+  // Recreate what an older generation committed.
+  const legacy = await f.state();
+  const map = legacy.documents.find(d => d.collection === "jumpybrain" && d.file === "pages/map.md");
+  legacy.documents.push({ ...map, id: legacy.nextId++, collection: "jumpybrain-dreams" });
+  legacy.collections["jumpybrain-dreams"] = legacy.collections.jumpybrain;
+  const manifest = { ...JSON.parse(legacy.manifest), dreamCollection: "jumpybrain-dreams" };
+  legacy.manifest = JSON.stringify(manifest);
+  await writeFile(f.dbFile, JSON.stringify(legacy));
+  await writeFile(f.manifestFile, JSON.stringify(manifest));
+  const found = await f.run("search", { refresh: false });
+  assert.deepEqual(found.results.map(r => r.provenance.file).sort(), ["notes/raw.md", "pages/map.md"]);
+  assert.equal(found.retrieval.status, "complete");
+  const before = await readFile(f.dbFile, "utf8");
+  // The retirement runs inside the index transaction: a failed commit keeps the legacy rows.
+  await f.control({ fail: "commit" });
+  await assert.rejects(f.run("index"), /previous committed index retained/);
+  assert.equal(await readFile(f.dbFile, "utf8"), before);
+  assert.equal((await f.manifest()).dreamCollection, "jumpybrain-dreams");
+  await f.control({});
+  work(await f.run("index"), { unchanged: 2 });
+  const retired = await f.state();
+  assert.deepEqual(active(retired, "jumpybrain-dreams"), []);
+  assert.equal(retired.collections["jumpybrain-dreams"], undefined);
+  assert.deepEqual(active(retired), ["notes/raw.md", "pages/map.md"]);
+  assert.equal((await f.manifest()).dreamCollection, undefined);
+  assert.doesNotMatch(await readFile(path.join(f.derived, "qmd-config/index.yml"), "utf8"), /jumpybrain-dreams/);
+});
+
 test("full rebuild replaces corrupted content and inactive history atomically from the exact snapshot", async t => {
   const f = await setup(t);
   const original = "---\ndream: true\n---\nquartz canonical bytes\n";
@@ -427,9 +460,8 @@ test("full rebuild replaces corrupted content and inactive history atomically fr
   work(await f.run("index", { rebuild: true }), { added: 1, embedded: 1 });
   const rebuilt = await f.state();
   assert.deepEqual(rebuilt.content, { [hash(original)]: original });
-  assert.equal(rebuilt.documents.length, 2);
+  assert.equal(rebuilt.documents.length, 1);
   assert.deepEqual(active(rebuilt), ["a.md"]);
-  assert.deepEqual(active(rebuilt, "jumpybrain-dreams"), ["a.md"]);
   assert.equal(rebuilt.metadata.length, 1);
   for (const type of ["clear-documents", "clear-content", "clear-fts"])
     assert.ok((await f.events()).some(event => event.type === type));

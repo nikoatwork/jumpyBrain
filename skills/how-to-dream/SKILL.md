@@ -103,7 +103,7 @@ After successful edits, index once and verify changed IDs with `show`/bounded re
 jumpybrain index --root "$ROOT"
 ```
 
-Indexing refreshes the bounded lexical dream-candidate collection as well as ordinary retrieval.
+Indexing makes the new or edited page findable by ordinary retrieval.
 Use the same remote target for every step, and do not index a remote target without write permission.
 
 ## 5. Report changes and limits

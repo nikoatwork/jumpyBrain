@@ -26,9 +26,11 @@ export interface ScoreBreakdown {
   qmdScore: number;
   exactMatchBoost: number;
   titleMatchBoost?: number;
+  /** Always 0: the boost was removed in 2026-12. Sent because clients up to 0.3.33 require it. */
   metadataBoost: number;
   temporalRelevance?: number;
   memoryStrength?: number;
+  /** Only from servers before the 2026-12 removal of the provenance-structure boost. */
   provenanceConfidence?: number;
   depthPolicyBoost?: number;
   dreamBoost?: number;

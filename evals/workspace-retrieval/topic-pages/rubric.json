@@ -1,0 +1,299 @@
+[
+  {
+    "id": "quillmoor-topic-orientation",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "overall progress",
+        "alternatives": [
+          {
+            "file": "pages/quillmoor/scanning-state.md",
+            "required": [
+              "As of 2026-11-28, Quillmoor has scanned 1,140 of the 2,400 parish ledgers; the remaining volumes wait for the rebound book cradle ordered in October."
+            ]
+          }
+        ]
+      },
+      {
+        "label": "publishing authority",
+        "alternatives": [
+          {
+            "file": "pages/quillmoor/scanning-state.md",
+            "required": [
+              "Volunteers scan and caption Quillmoor ledgers, but only Odile may publish a batch to the public archive."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "topic-page",
+    "relevant": [
+      "pages/quillmoor/scanning-state.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "quillmoor-topic-current",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "overall progress",
+        "alternatives": [
+          {
+            "file": "pages/quillmoor/scanning-state.md",
+            "required": [
+              "As of 2026-11-28, Quillmoor has scanned 1,140 of the 2,400 parish ledgers; the remaining volumes wait for the rebound book cradle ordered in October."
+            ]
+          }
+        ]
+      },
+      {
+        "label": "damaged volumes",
+        "alternatives": [
+          {
+            "file": "pages/quillmoor/scanning-state.md",
+            "required": [
+              "Tide-marked or water-damaged ledgers go to the conservator queue rather than the cradle, a rule Odile set in November and will review in January."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "topic-page",
+    "relevant": [
+      "pages/quillmoor/scanning-state.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "quillmoor-topic-shallow",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "overall progress",
+        "alternatives": [
+          {
+            "file": "pages/quillmoor/scanning-state.md",
+            "required": [
+              "As of 2026-11-28, Quillmoor has scanned 1,140 of the 2,400 parish ledgers; the remaining volumes wait for the rebound book cradle ordered in October."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "topic-page",
+    "relevant": [
+      "pages/quillmoor/scanning-state.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "brackenfold-topic-orientation",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "lending state",
+        "alternatives": [
+          {
+            "file": "pages/brackenfold/seed-library-state.md",
+            "required": [
+              "As of 2026-11-25, Brackenfold lends 38 tested varieties; the 11 bean lots that failed germination stay withdrawn until the spring retest."
+            ]
+          }
+        ]
+      },
+      {
+        "label": "decision authority",
+        "alternatives": [
+          {
+            "file": "pages/brackenfold/seed-library-state.md",
+            "required": [
+              "Tomasz decides which lots are withdrawn or reinstated; swap-day volunteers can record a borrower's request but cannot reinstate a lot."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "topic-page",
+    "relevant": [
+      "pages/brackenfold/seed-library-state.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "brackenfold-topic-current",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "lending state",
+        "alternatives": [
+          {
+            "file": "pages/brackenfold/seed-library-state.md",
+            "required": [
+              "As of 2026-11-25, Brackenfold lends 38 tested varieties; the 11 bean lots that failed germination stay withdrawn until the spring retest."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "topic-page",
+    "relevant": [
+      "pages/brackenfold/seed-library-state.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "brackenfold-topic-shallow",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "lending state",
+        "alternatives": [
+          {
+            "file": "pages/brackenfold/seed-library-state.md",
+            "required": [
+              "As of 2026-11-25, Brackenfold lends 38 tested varieties; the 11 bean lots that failed germination stay withdrawn until the spring retest."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "topic-page",
+    "relevant": [
+      "pages/brackenfold/seed-library-state.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "quillmoor-hinge-source",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "dated event",
+        "alternatives": [
+          {
+            "file": "sessions/quillmoor/2026-09-14-scan-log.md",
+            "required": [
+              "The left cradle hinge cracked during volume 212, so Quillmoor scanning paused for the rest of the afternoon."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "dated-evidence",
+    "relevant": [
+      "sessions/quillmoor/2026-09-14-scan-log.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "quillmoor-original-plan",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "original plan",
+        "alternatives": [
+          {
+            "file": "notes/quillmoor/first-plan.md",
+            "required": [
+              "The first Quillmoor plan aimed to scan all 2,400 parish ledgers by the end of October on a borrowed flatbed scanner, with every volunteer allowed to publish finished batches."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "dated-evidence",
+    "relevant": [
+      "notes/quillmoor/first-plan.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "quillmoor-conservator-ruling",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "dated ruling",
+        "alternatives": [
+          {
+            "file": "sessions/quillmoor/2026-11-03-scan-log.md",
+            "required": [
+              "Odile ruled that any Quillmoor ledger with tide marks now goes to the conservator queue instead of the cradle."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "dated-evidence",
+    "relevant": [
+      "sessions/quillmoor/2026-11-03-scan-log.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "brackenfold-mould-source",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "dated event",
+        "alternatives": [
+          {
+            "file": "sessions/brackenfold/2026-10-02-germination-test.md",
+            "required": [
+              "Grey mould was found in the Brackenfold pea drawer, and every pea packet in it was set aside for drying."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "dated-evidence",
+    "relevant": [
+      "sessions/brackenfold/2026-10-02-germination-test.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "brackenfold-original-plan",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "original plan",
+        "alternatives": [
+          {
+            "file": "notes/brackenfold/first-plan.md",
+            "required": [
+              "Brackenfold originally planned to lend every donated packet straight away, without a germination test, and let swap-day volunteers decide which seed to put out."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "dated-evidence",
+    "relevant": [
+      "notes/brackenfold/first-plan.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  },
+  {
+    "id": "brackenfold-withdrawal-rule",
+    "answerability": "answerable",
+    "units": [
+      {
+        "label": "dated decision",
+        "alternatives": [
+          {
+            "file": "sessions/brackenfold/2026-10-19-germination-test.md",
+            "required": [
+              "Tomasz decided that Brackenfold bean lots under sixty percent germination are withdrawn from lending until they are retested."
+            ]
+          }
+        ]
+      }
+    ],
+    "route": "dated-evidence",
+    "relevant": [
+      "sessions/brackenfold/2026-10-19-germination-test.md"
+    ],
+    "interpretation": "Fresh topic-page follow-up case; source-bound clauses are mechanical evidence diagnostics, not evaluated answers."
+  }
+]

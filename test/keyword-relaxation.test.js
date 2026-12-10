@@ -166,7 +166,7 @@ test("semantic discovery cannot bypass a constrained lexical rejection", async (
   }
 }));
 
-test("ordinary calls stay within eight, max fusion/candidate caps stay unchanged, dreams never relax", async () => fixture(async ({ configure, search }) => {
+test("ordinary calls stay within eight and max fusion/candidate caps stay unchanged", async () => fixture(async ({ configure, search }) => {
   await configure([]);
   const long = await search("alpha beta gamma delta epsilon zeta eta theta iota");
   assert.equal(long.calls.length, 8);
@@ -177,10 +177,6 @@ test("ordinary calls stay within eight, max fusion/candidate caps stay unchanged
   assert.equal(strict.results.length, 3);
   assert.deepEqual(strict.results.map(candidate => candidate.score), [1, 0.5, 1 / 3]);
   assert.equal(relaxed(strict), false);
-  await configure([row("dream", "Dispatch evidence.")]);
-  const dream = await search("dispatch phantom", { dreamsOnly: true });
-  assert.equal(relaxed(dream), false);
-  assert.equal(dream.calls.length, 1);
 }));
 
 test("temporal driver relaxes out-of-range strict hits while retaining interval, source and provenance policy", async () => fixture(async ({ root, configure, calls, generation }) => {

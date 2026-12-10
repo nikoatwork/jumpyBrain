@@ -38,8 +38,8 @@ if (['search', 'query'].includes(args[0])) {
       documents.push(document);
       return { file, score: 0.7, snippet: body, line: document.bodyStartLine };
     };
-    const index = async (rows = [], dreams = []) => {
-      await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: rows, "jumpybrain-dreams": dreams }));
+    const index = async (rows = []) => {
+      await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: rows }));
       await buildQmdIndex(root, documents);
     };
     await callback({ root, put, index, search: (query = "entrepreneur", limit = 24, depth = "normal") => searchQmdIndex(root, query, limit, { depth }) });
@@ -73,7 +73,7 @@ test("exact title survives body-heavy candidate cutoff and every depth/dream pre
   const map = await put("pages/map.md", { title: "Business map", dream: true, confidence: "user-reviewed", date: "2026-01-01" });
   const raw = [];
   for (let n = 0; n < 45; n++) raw.push(await put(`notes/mention-${n}.md`));
-  await index([{ ...map, score: 1 }, ...raw, exact], [{ ...map, score: 1 }]);
+  await index([{ ...map, score: 1 }, ...raw, exact]);
   for (const depth of ["normal", "shallow", "deep"]) {
     const hits = await search("entrepreneur", 1, depth); // Only 40 ordinary candidates.
     assert.equal(hits[0].provenance.file, exact.file);

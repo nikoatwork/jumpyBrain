@@ -91,10 +91,10 @@ async function fixture(run) {
       await mkdir(path.dirname(path.join(root,file)), { recursive: true }); await writeFile(path.join(root,file), text);
       return { file, score: 0.8, snippet: body, line: text.split("\n").length - 2 };
     };
-    const index = async (rows = [], dreams = []) => {
+    const index = async (rows = []) => {
       await mkdir(path.dirname(manifestPath(root)), { recursive: true });
-      await writeFile(path.join(root,"rows.json"), JSON.stringify({ jumpybrain: rows, "jumpybrain-dreams": dreams }));
-      await writeFile(manifestPath(root), JSON.stringify({ version: 1, root, qmdCollection: "jumpybrain", dreamCollection: "jumpybrain-dreams", generatedAt: "2026-01-01T00:00:00Z", documents: await readMarkdownDocuments(root) }));
+      await writeFile(path.join(root,"rows.json"), JSON.stringify({ jumpybrain: rows }));
+      await writeFile(manifestPath(root), JSON.stringify({ version: 1, root, qmdCollection: "jumpybrain", generatedAt: "2026-01-01T00:00:00Z", documents: await readMarkdownDocuments(root) }));
     };
     await run({ root, put, index, search: (temporal, limit = 5, depth = "normal", query = "Helios calibration") => searchMemory(root, query, limit, { temporal, depth, refresh: false }) });
   } finally {
@@ -104,7 +104,7 @@ async function fixture(run) {
 }
 const files = packet => packet.results.map(r => r.provenance.file);
 
-test("in-range evidence beyond original cutoff backfills before limit across depths, titles and dream supplements", async () => fixture(async ({ put,index,search }) => {
+test("in-range evidence beyond original cutoff backfills before limit across depths, titles and topic pages", async () => fixture(async ({ put,index,search }) => {
   const out = await put("notes/exact.md", { title: "Helios calibration", date: "2026-01-01" });
   const dream = await put("notes/dream.md", { dream: true, date: "2026-01-01" });
   const old = await put("notes/target.md", { date: "2020-02-29", updated_at: "2026-01-01" });
@@ -113,7 +113,7 @@ test("in-range evidence beyond original cutoff backfills before limit across dep
   const undatedDream = await put("sessions/2020-02-29-map.md", { dream: true, created_at: "2020-02-29" });
   const recent = [];
   for (let i=0;i<45;i++) recent.push(await put(`notes/new-${i}.md`, { date: "2026-01-01" }));
-  await index([out, ...recent, old, invalid, written], [dream, undatedDream]);
+  await index([out, ...recent, old, invalid, written, dream, undatedDream]);
   assert.equal(files(await search(undefined,1))[0], out.file);
   for (const depth of ["normal", "shallow", "deep"]) {
     const result = await search({ from: "2020-02-29", to: "2020-02-29" },1,depth);

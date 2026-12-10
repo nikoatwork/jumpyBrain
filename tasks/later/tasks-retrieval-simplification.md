@@ -1,6 +1,6 @@
 # Retrieval simplification: does the agent loop make our heuristics redundant?
 
-Status: research note. Tests A–C ran on 2026-12-04 and shipped one change: the default depth no longer weights note types ([results, panel verdicts and verification](../done/2026-12-04_tasks-retrieval-simplification-tests.md)). The scope was settled on 2026-12-04. The remaining work is in [the follow-up task list](../todo/tasks-retrieval-simplification-follow-ups.md).
+Status: research note. Tests A–C ran on 2026-12-04 and shipped one change: the default depth no longer weights note types ([results, panel verdicts and verification](../done/2026-12-04_tasks-retrieval-simplification-tests.md)). The scope was settled on 2026-12-04. The follow-ups closed on 2026-12-10: the extra topic-page search, its separate index collection and two ranking boosts were removed ([results, decisions and verification](../done/2026-12-10_tasks-retrieval-simplification-follow-ups.md)).
 
 ## Goal
 
@@ -27,8 +27,8 @@ Remove retrieval code where a capable agent that searches again on its own does 
 
 | Item | Decision | Reason |
 |---|---|---|
-| Topic-page retrieval | Narrowed, in the [task list](../todo/tasks-retrieval-simplification-follow-ups.md) | Remove the extra topic-page search and its separate index collection after a targeted eval. Keep the score boost and relevance gate. |
-| Boost family | In the [task list](../todo/tasks-retrieval-simplification-follow-ups.md) | Test each boost on its own. The bundled `no-boosts` arm was mixed (+5/−3 cases). |
+| Topic-page retrieval | **Narrowed, done 2026-12-10** ([results](../done/2026-12-10_tasks-retrieval-simplification-follow-ups.md)) | The extra topic-page search and its separate index collection are removed: 12 fresh cases where a topic page is the only efficient route lost nothing. The score boost, relevance gate and shallow source-focused cap stay. |
+| Boost family | **Split, done 2026-12-10** ([results](../done/2026-12-10_tasks-retrieval-simplification-follow-ups.md)) | One arm per boost. The frontmatter-keyword and provenance-confidence boosts lost no case and were removed. Exact-phrase and memory-strength boosts lost cases and stay. The temporal boost also met the tolerance but stays by decision. |
 | Embeddings and semantic search | **Kept** | People search by meaning, not exact words. The product principle "Semantic and exact" stands. Embeddings also drive the inferred graph, Related pages and the [Mac smart-search setting](../todo/tasks-mac-smart-search-setting.md). |
 | Fallback that retries a zero-hit query with single terms | Kept, closed | About 30 lines of cheap protection against typos in human search. A dedicated test would cost more than the code. |
 | Repeated closed-loop confirmation (60+ cases, 3 runs) | Parked | Worth running only before changing what agents receive, such as a plain search mode for agents. Nothing is planned that needs it. |

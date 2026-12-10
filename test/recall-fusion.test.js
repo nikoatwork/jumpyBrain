@@ -45,7 +45,7 @@ console.log(JSON.stringify(rows.slice(0, Number(args[args.indexOf('-n')+1])).map
     await chmod(binary, 0o755);
     process.env.JUMPYBRAIN_QMD_BIN = binary;
     await callback(async (query, lists, options = {}) => {
-      const variants = qmdLexQueries(query).slice(0, options.dreamsOnly ? 2 : 8);
+      const variants = qmdLexQueries(query).slice(0, 8);
       assert.ok(variants.length >= lists.length, "fixture needs enough actual generated variants");
       await writeFile(path.join(root, "lists.json"), JSON.stringify(Object.fromEntries(variants.map((variant, i) => [variant, lists[i]?.rows ?? []]).concat([["mixed", options.mixed ?? []]]))));
       return searchWithQmdCli(root, query, options.limit ?? 40, options);
@@ -56,7 +56,7 @@ console.log(JSON.stringify(rows.slice(0, Number(args[args.indexOf('-n')+1])).map
   }
 }
 
-test("zero-score candidate fusion retains max reciprocal rank, upstream score calibration and query/dream weights", async () => fixture(async (search) => {
+test("zero-score candidate fusion retains max reciprocal rank, upstream score calibration and query weights", async () => fixture(async (search) => {
   const query = "OAuth callback state validation";
   const a = row("callback", "Check the callback state against the stored nonce.");
   const b = row("cookies", "Cookie flags are a separate concern.");
@@ -66,8 +66,6 @@ test("zero-score candidate fusion retains max reciprocal rank, upstream score ca
   assert.deepEqual([...normalizedUpstream([{ rows: [a, b, c] }]).values()], [0, 0, 0], "normalizing a zero list adds no relevance information");
   found = await search(query, [{ rows: [a, { ...b, score: 0.8 }, c] }], { mixed: [c, b] });
   assert.deepEqual(found.map((candidate) => [candidate.file, candidate.score]), [[a.file, 1], [c.file, 0.9], [b.file, 0.8]]);
-  const dreams = await search(query, [{ rows: [a, b, c] }], { dreamsOnly: true });
-  assert.deepEqual(dreams.map((candidate) => candidate.score), [0.5, 0.25, 0.5 / 3]);
 }));
 
 test("per-list upstream normalization changes relevance gaps without establishing cross-mode comparability", async () => fixture(async (search) => {

@@ -108,7 +108,7 @@ jumpybrain recall --root <memory-root> --topic "sales process" --depth shallow
 jumpybrain recall --root <memory-root> --topic "sales process" --depth deep
 ```
 
-`shallow` favors topical pages and decisions; normal/shallow give relevant boolean `dream: true` maps an explainable preference. A bounded lexical dream-candidate collection helps relevant maps compete; ordinary local recall automatically indexes edits, while hosted/nonrepairing reads need successful maintenance. `deep` and explicit source/historical queries omit the dream boost. Ordinary pages and raw evidence remain useful, including in roots with no dream pages.
+`shallow` favors topical pages and decisions; normal/shallow give relevant boolean `dream: true` maps an explainable preference. Maps are found by the same search as every other note; ordinary local recall automatically indexes edits, while hosted/nonrepairing reads need successful maintenance. `deep` and explicit source/historical queries omit the dream boost. Ordinary pages and raw evidence remain useful, including in roots with no dream pages.
 
 Legacy non-compact JSON results include `id`, `score`, `snippet`, `provenance`, and `scoreBreakdown`. Normal/shallow recall/search spend `--limit` slots on distinct files, with up to two source passages per file: the primary fields plus optional `passages` containing independently cited evidence. `omittedPassages`, when present, counts additional candidate passages not shown—not every unseen passage in the file. Deep and explicit source-focused queries retain chunk-level limits.
 

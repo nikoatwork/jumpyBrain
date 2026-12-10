@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const QMD_COLLECTION = "jumpybrain";
+/** Retired separate topic-page collection; the next index deactivates rows an older generation left in it. */
 export const QMD_DREAM_COLLECTION = "jumpybrain-dreams";
 /** The engine the installer, hosted image and Desktop provision: @tobilu/qmd@2.9.0. */
 export const SUPPORTED_QMD_VERSION = "2.9.0";

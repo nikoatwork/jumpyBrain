@@ -289,9 +289,9 @@ else { console.error('Unexpected QMD operation: ' + args[0]); process.exit(1); }
     assert.equal(state.counters.embedded, 0);
     assert.deepEqual(JSON.parse(state.manifest), manifest);
     assert.deepEqual(activeFakeQmdFiles(state), preserved.map(entry => entry.file).sort());
-    assert.deepEqual(activeFakeQmdFiles(state, "jumpybrain-dreams"), [created.file, "pages/prior-dream.md"].sort());
+    assert.deepEqual(activeFakeQmdFiles(state, "jumpybrain-dreams"), [], "topic pages are ordinary rows; no separate collection");
     assert.equal(await realpath(state.collections.jumpybrain.path), await realpath(root));
-    assert.equal(await realpath(state.collections["jumpybrain-dreams"].path), await realpath(root));
+    assert.deepEqual(Object.keys(state.collections), ["jumpybrain"]);
   } finally {
     if (server) await server.close();
     for (const [key, value] of Object.entries(previous)) {

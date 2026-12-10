@@ -49,7 +49,7 @@ export interface WorkerWork {
   updated: number;
   unchanged: number;
   removed: number;
-  /** Number of embedding chunks written, not document or dream-copy count. */
+  /** Number of embedding chunks written, not document count. */
   embedded: number;
 }
 interface EmbeddingState {
@@ -95,6 +95,7 @@ interface InternalStore {
 interface SdkStore { internal: InternalStore; close(): Promise<void> }
 interface StoreModule {
   upsertStoreCollection(db: Database, name: string, config: { path: string; pattern: string }): void;
+  deleteStoreCollection(db: Database, name: string): boolean;
   getEmbeddingFingerprint(model: string): string;
   getHashesForEmbedding(db: Database, model: string): Array<{ hash: string; body: string }>;
   generateEmbeddings(store: InternalStore, options: { model: string; chunkStrategy: "regex" }): Promise<{
@@ -173,8 +174,9 @@ async function embedInTransaction(store: InternalStore, api: StoreModule, llmMod
   return embedded;
 }
 
-const COLLECTION = "jumpybrain";
-const DREAMS = "jumpybrain-dreams";
+const COLLECTION = QMD_COLLECTION;
+/** Retired separate topic-page collection: older generations may still hold its rows. */
+const LEGACY_DREAMS = QMD_DREAM_COLLECTION;
 const BUSY_TIMEOUT_MS = 5_000;
 let stage = "input";
 
@@ -285,7 +287,7 @@ async function readOnlyQuery(request: WorkerReadOnlyRequest): Promise<{ generati
     if (compareQmdVersions(engineVersion, SUPPORTED_QMD_VERSION) >= 0
       && !(tableExists(db, "document_metadata") && tableExists(db, "processor_specs"))) throw new ReadOnlyQmdError("read_only_upgrade");
     requireCondition(typeof request.query === "string" && Number.isSafeInteger(request.limit) && request.limit! >= 1 && request.limit! <= 160);
-    requireCondition(request.collection === QMD_COLLECTION || request.collection === QMD_DREAM_COLLECTION);
+    requireCondition(request.collection === QMD_COLLECTION);
     // Import only the pinned pure retrieval functions. No CLI/schema/config/cache
     // setup, vector extension, model construction or inference is invoked.
     const api = await import(pathToFileURL(path.join(path.dirname(request.sdkPath), "store.js")).href) as {
@@ -341,34 +343,32 @@ function ingest(request: WorkerIndexRequest, store: InternalStore, api: StoreMod
     title: typeof doc.frontmatter.title === "string" && doc.frontmatter.title.trim()
       ? doc.frontmatter.title.trim() : path.posix.basename(doc.relativePath, ".md").replace(/[-_]/g, " "),
   }));
-  // Identical content in ordinary/dream rows shares content and embeddings. No file copies.
-  for (const collection of [COLLECTION, DREAMS]) {
-    api.upsertStoreCollection(store.db, collection, { path: request.sourceRoot, pattern: "**/*.md" });
-    const desired = new Set<string>();
-    for (const { doc, hash, title } of prepared) {
-      if (collection === DREAMS && doc.frontmatter.dream !== true) continue;
-      desired.add(doc.relativePath);
-      const old = store.findActiveDocument(collection, doc.relativePath);
-      let change: "added" | "updated" | "unchanged";
-      if (!old || old.hash !== hash) {
-        // Preserve exact supplied bytes, including empty and whitespace-only documents.
-        store.insertContent(hash, doc.content, now);
-        if (old) store.updateDocument(old.id, title, hash, now);
-        else store.insertDocument(collection, doc.relativePath, title, hash, now, now);
-        change = old ? "updated" : "added";
-      } else if (old.title !== title) {
-        store.updateDocumentTitle(old.id, title, now);
-        change = "updated";
-      } else change = "unchanged";
-      if (collection === COLLECTION) work[change]++;
-    }
-    for (const file of store.getActiveDocumentPaths(collection)) {
-      if (!desired.has(file)) {
-        store.deactivateDocument(collection, file);
-        if (collection === COLLECTION) work.removed++;
-      }
+  api.upsertStoreCollection(store.db, COLLECTION, { path: request.sourceRoot, pattern: "**/*.md" });
+  const desired = new Set<string>();
+  for (const { doc, hash, title } of prepared) {
+    desired.add(doc.relativePath);
+    const old = store.findActiveDocument(COLLECTION, doc.relativePath);
+    if (!old || old.hash !== hash) {
+      // Preserve exact supplied bytes, including empty and whitespace-only documents.
+      store.insertContent(hash, doc.content, now);
+      if (old) store.updateDocument(old.id, title, hash, now);
+      else store.insertDocument(COLLECTION, doc.relativePath, title, hash, now, now);
+      work[old ? "updated" : "added"]++;
+    } else if (old.title !== title) {
+      store.updateDocumentTitle(old.id, title, now);
+      work.updated++;
+    } else work.unchanged++;
+  }
+  for (const file of store.getActiveDocumentPaths(COLLECTION)) {
+    if (!desired.has(file)) {
+      store.deactivateDocument(COLLECTION, file);
+      work.removed++;
     }
   }
+  // Retire the duplicate topic-page rows of older generations in this same
+  // transaction. Deactivation drops their FTS rows; content stays shared.
+  for (const file of store.getActiveDocumentPaths(LEGACY_DREAMS)) store.deactivateDocument(LEGACY_DREAMS, file);
+  api.deleteStoreCollection(store.db, LEGACY_DREAMS);
   return work;
 }
 
@@ -480,8 +480,9 @@ async function index(request: WorkerIndexRequest): Promise<{ manifest: Manifest;
       // Never silently adopt legacy/unknown model vectors by pathname alone.
       requireCondition(vectorCount === 0 || !!previousHash);
     }
+    // A legacy topic-page collection is accepted here and retired during ingest.
     requireCondition(!db.prepare("SELECT 1 FROM documents WHERE active = 1 AND collection NOT IN (?, ?) LIMIT 1")
-      .get(COLLECTION, DREAMS));
+      .get(COLLECTION, LEGACY_DREAMS));
     if (request.rebuild) {
       stage = "rebuild";
       store.clearAllEmbeddings();

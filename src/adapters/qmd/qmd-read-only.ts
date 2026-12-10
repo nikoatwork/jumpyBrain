@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { databasePath, indexStateRoot, manifestPath, QMD_COLLECTION, QMD_DREAM_COLLECTION, resolveQmdSdk } from "./qmd-cli.js";
+import { databasePath, indexStateRoot, manifestPath, QMD_COLLECTION, resolveQmdSdk } from "./qmd-cli.js";
 import { checkExecution, MemoryExecutionError, readExecution, runQmdChild, withQmdOperation } from "./qmd-execution.js";
 
 const messages = {
@@ -130,7 +130,7 @@ export async function runReadOnlyQmd(root: string, args: string[]): Promise<{ st
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 160) throw new ReadOnlyQmdError("read_only_arguments");
       } else if (flag === "-c") {
         collection = args[++i];
-        if (collection !== QMD_COLLECTION && collection !== QMD_DREAM_COLLECTION) throw new ReadOnlyQmdError("read_only_arguments");
+        if (collection !== QMD_COLLECTION) throw new ReadOnlyQmdError("read_only_arguments");
       } else throw new ReadOnlyQmdError("read_only_arguments");
     }
     if (!json) throw new ReadOnlyQmdError("read_only_arguments");

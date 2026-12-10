@@ -3,6 +3,7 @@ import helpers from "../database.cjs";
 import { getDefaultLlamaCpp } from "./llm.js";
 const { event, control, fail } = helpers;
 export function upsertStoreCollection(db, name, config) { db.state.collections[name] = config; }
+export function deleteStoreCollection(db, name) { const existed = name in db.state.collections; delete db.state.collections[name]; return existed; }
 export function getEmbeddingFingerprint(model) { return "fake-regex-v1:" + model; }
 export function getHashesForEmbedding(db, model) {
   const hashes = [...new Set(db.state.documents.filter(d => d.active === 1).map(d => d.hash))];

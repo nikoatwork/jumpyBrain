@@ -1,7 +1,7 @@
 import type { RetrievalOutcome } from "../../types.js";
 import { isExecutionControlError, MemoryExecutionError, withQmdOperation } from "./qmd-execution.js";
 import { ReadOnlyQmdError, runReadOnlyQmd } from "./qmd-read-only.js";
-import { QMD_COLLECTION, QMD_DREAM_COLLECTION, qmdVirtualPathToRelative, runQmd } from "./qmd-cli.js";
+import { QMD_COLLECTION, qmdVirtualPathToRelative, runQmd } from "./qmd-cli.js";
 import { runWarmQmdQuery, warmSmartSearchEnabled, warmSmartSearchIdleMs } from "./qmd-warm.js";
 
 export interface QmdCandidate {
@@ -10,22 +10,20 @@ export interface QmdCandidate {
   lineEnd?: number;
   snippet?: string;
   score: number;
-  dreamSupplement?: boolean;
   temporalBackfill?: boolean;
 }
 
-export async function searchWithQmdCli(root: string, query: string, limit: number, options: { readOnly?: boolean; dreamsOnly?: boolean; semantic?: boolean; model?: string; modelKey?: string; outcome?: RetrievalOutcome; eligible?: (candidate: QmdCandidate) => boolean; allowRelaxation?: boolean } = {}): Promise<QmdCandidate[]> {
+export async function searchWithQmdCli(root: string, query: string, limit: number, options: { readOnly?: boolean; semantic?: boolean; model?: string; modelKey?: string; outcome?: RetrievalOutcome; eligible?: (candidate: QmdCandidate) => boolean; allowRelaxation?: boolean } = {}): Promise<QmdCandidate[]> {
   return withQmdOperation(root, "search", {}, async () => {
-  const collection = options.dreamsOnly ? QMD_DREAM_COLLECTION : QMD_COLLECTION;
-  // Supplemental retrieval stays lexical: at most two processes and 24 rows each.
-  limit = Math.max(1, Math.min(options.dreamsOnly ? 24 : 160, limit));
+  const collection = QMD_COLLECTION;
+  limit = Math.max(1, Math.min(160, limit));
   const merged = new Map<string, QmdCandidate>();
   const lexQueries = qmdLexQueries(query);
   const invoke = options.readOnly ? runReadOnlyQmd : runQmd;
-  const strictQueries = lexQueries.slice(0, options.dreamsOnly ? 2 : 8);
+  const strictQueries = lexQueries.slice(0, 8);
   // Use only spare capacity; never remove a proven strict variant to fund
   // optional relaxation. Long queries already using eight calls do not relax.
-  const relaxedQueries = options.dreamsOnly || options.allowRelaxation === false ? []
+  const relaxedQueries = options.allowRelaxation === false ? []
     : relaxationQueries(query).slice(0, Math.max(0, 8 - strictQueries.length));
   let successes = 0;
   let failed = false;
@@ -43,10 +41,8 @@ export async function searchWithQmdCli(root: string, query: string, limit: numbe
       const lineStart = snippetRange?.lineStart ?? item.line;
       const file = qmdVirtualPathToRelative(item.file ?? "", collection);
       if (!file) return;
-      // QMD can round BM25 scores to zero, so retain a rank fallback. A tiny
-      // dream collection earns at most half the ordinary rank fallback; the
-      // driver additionally requires query overlap before admitting supplements.
-      const score = Math.max(Number(item.score ?? 0), (options.dreamsOnly ? 0.5 : 1) / (rank + 1)) * weight;
+      // QMD can round BM25 scores to zero, so retain a rank fallback.
+      const score = Math.max(Number(item.score ?? 0), 1 / (rank + 1)) * weight;
       const key = `${file}:${lineStart ?? 0}:${item.snippet ?? ""}`;
       const candidate = {
         file,
@@ -54,7 +50,6 @@ export async function searchWithQmdCli(root: string, query: string, limit: numbe
         lineEnd: snippetRange?.lineEnd ?? lineStart,
         snippet: item.snippet,
         score,
-        dreamSupplement: options.dreamsOnly,
       };
       // Max, not additive RRF: correlated lexical variants must not accumulate
       // votes. Fixed-pool fusion ablations show specialist/consensus tradeoffs,
@@ -73,15 +68,15 @@ export async function searchWithQmdCli(root: string, query: string, limit: numbe
       if (isExecutionControlError(error)) throw error;
       if (error instanceof ReadOnlyQmdError) throw error;
       failed = true;
-      warn(options.dreamsOnly ? "dream_query_failed" : "lexical_query_failed");
+      warn("lexical_query_failed");
     }
   }
 
   // Vector discovery cannot enforce lexical phrases, exclusions or identifiers.
   // Do not let a structured vec branch bypass a constrained lexical rejection.
   const constrained = hasQueryConstraints(query);
-  if (!options.readOnly && !options.dreamsOnly && options.semantic !== false && constrained) warn("query_constraints_lexical_only");
-  const vector = !options.readOnly && !options.dreamsOnly && options.semantic !== false && !constrained;
+  if (!options.readOnly && options.semantic !== false && constrained) warn("query_constraints_lexical_only");
+  const vector = !options.readOnly && options.semantic !== false && !constrained;
   // A long-lived host keeps the model loaded in a per-root worker. An invalid
   // idle setting is a configuration error, like an invalid search deadline.
   const warmIdleMs = vector && options.model && warmSmartSearchEnabled() ? warmSmartSearchIdleMs() : undefined;
@@ -99,7 +94,7 @@ export async function searchWithQmdCli(root: string, query: string, limit: numbe
     failed = true;
     warn("semantic_query_failed_lexical_fallback");
   }
-  if (!successes && !options.dreamsOnly) throw new Error("QMD retrieval failed; no backend query succeeded. This is not an empty memory result.");
+  if (!successes) throw new Error("QMD retrieval failed; no backend query succeeded. This is not an empty memory result.");
 
   // A successful but out-of-scope row is not eligible discovery. The driver
   // supplies canonical/temporal eligibility without weakening source policy.
