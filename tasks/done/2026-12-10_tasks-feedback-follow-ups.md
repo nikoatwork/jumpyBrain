@@ -1,6 +1,8 @@
 # Remaining feedback follow-ups
 
-Canonical owner for the residual email items below. [Email index](../feedback.md) records which messages have been reviewed; reading is not resolution. This list records follow-up scope, not authorization to implement every item now. Existing specialist lists retain their own broader unfinished work.
+Closed 2026-12-10 at `c41b8b67`. The owner judged that everything important was done. Every email-driven item is complete in source, except org MCP access, which is parked under [its own list](../todo/tasks-org-mcp-access.md). Two P3 findings stay open as deferred: the smoke failures unrelated to their features and the ignored early Connect click on slow networks. They were not fixed or investigated further. Reopen either in a new focused list if it blocks a release check or a user reports it. No code changed and no checks were run at closing; verification is recorded in each linked list.
+
+Former canonical owner for the residual email items below. [Email index](../feedback.md) records which messages have been reviewed; reading is not resolution. This list records follow-up scope, not authorization to implement every item now. Existing specialist lists retain their own broader unfinished work.
 
 - [November 23–24 feedback fixes](../done/2026-11-25_tasks-november-feedback-fixes.md) records Homebrew Node recovery and shared note link verification.
 
@@ -11,13 +13,13 @@ Canonical owner for the residual email items below. [Email index](../feedback.md
 ## December 4 feedback
 
 - [x] **P2 — `[[ ]]`-created pages show no editor mark; drawings get their own sidebar mode.** [Completed in source](../done/2026-12-04_tasks-december-feedback-fixes.md). Released in v0.3.33.
-- [ ] **P3 — Two smokes fail on clean `b4ec8487` for reasons unrelated to their features.** `scripts/drawings-smoke.mjs` fails its final console check on Chromium `Permissions policy violation: unload` warnings from inside the Excalidraw frame. The `read-only-no-creation` scenarios in `scripts/missing-reference-pages-smoke.mjs` still expect an admin-key remote profile to be read-only, which stopped being true when server roles replaced device write restrictions (v0.3.27); they need a reader key. Found 2026-12-04.
+- [ ] **Deferred at closing. P3 — Two smokes fail on clean `b4ec8487` for reasons unrelated to their features.** `scripts/drawings-smoke.mjs` fails its final console check on Chromium `Permissions policy violation: unload` warnings from inside the Excalidraw frame. The `read-only-no-creation` scenarios in `scripts/missing-reference-pages-smoke.mjs` still expect an admin-key remote profile to be read-only, which stopped being true when server roles replaced device write restrictions (v0.3.27); they need a reader key. Found 2026-12-04.
 
 ## Hosted multi-brain feedback (November 26)
 
 - The [completed multi-brain work](../done/2026-11-26_tasks-multi-brain.md) covers deployment, CLI targeting, mixed Mac app connections and upgrade verification.
 - [x] **P2 — Several brains under path prefixes on one hostname (Nov 27).** [Completed in source](../done/2026-11-27_tasks-hosted-brain-path-prefix.md): `--public-base-url` with a path serves the web UI, live editing and sign-in under that prefix; CLI, named brains and Mac app connections keep it. Verified with two brains on one origin in Chromium and on the shared VPS behind Traefik. Same-hostname brains are one trust zone (internal use). Pending release.
-- [ ] **P3 — Connect clicked right after page load is ignored on a slow network.** Found while testing the path-prefix work (2026-11-27): with ~300 ms latency per request, clicking Connect as soon as the session check finishes does not open the dialog; a moment later it does. Reproduced on clean HEAD (`efd24826`), with and without a prefix. Cause not investigated.
+- [ ] **Deferred at closing. P3 — Connect clicked right after page load is ignored on a slow network.** Found while testing the path-prefix work (2026-11-27): with ~300 ms latency per request, clicking Connect as soon as the session check finishes does not open the dialog; a moment later it does. Reproduced on clean HEAD (`efd24826`), with and without a prefix. Cause not investigated.
 
 ## New remote access feedback (November 19–20)
 
@@ -61,7 +63,7 @@ Reviewed and implemented after the owner's nine product answers. [Implementation
 - [x] [New-note false conflict](../done/2026-11-17_tasks-new-note-false-conflict.md): Nov 17, P1. Cutting the starter heading now saves in the shared editor. Genuine external changes still trigger recovery. Chromium verified the fix. Pending release.
 - [x] [Graph hover flicker](../done/2026-11-18_tasks-graph-hover-flicker.md): Nov 17, P2. Dense graph labels stay steady under the pointer. Verified in Chromium with focus and label clicks preserved. Pending release.
 - [x] [Hosted index location](../done/2026-11-18_tasks-hosted-index-location.md): Nov 17 (two emails), P2. Separate local index storage passed real Docker volume-loss/rebuild checks. Canonical network storage stays unsupported; dependency trimming is deferred pending an upstream variant. Pending release; MCP access retains its separate owner.
-- [ ] [Org MCP access](tasks-org-mcp-access.md): Nov 17, proposed P2. Parked by the owner 2026-11-18; the CLI against the hosted server remains the supported access path meanwhile.
+- [ ] [Org MCP access](../todo/tasks-org-mcp-access.md): Nov 17, proposed P2. Parked by the owner 2026-11-18; the CLI against the hosted server remains the supported access path meanwhile.
 - [x] [Page backlinks](../done/2026-11-18_tasks-page-backlinks.md): Nov 14, P2. Pages list the notes linking to them, including pre-existing Logseq-style links, and open the graph centred on them. Verified in Chromium. Pending release.
 
 - [x] [Shared-brain admission and errors](../done/2026-11-14_tasks-shared-brain-admission-errors.md): completed in source. 429/503 refusals are explained consistently with an optional validated delay, `--json` memory/recipe/board failures print one JSON error object, the companion forwards a valid `Retry-After`, and nothing retries automatically. The historical deployment policy remains unverified. Pending release.

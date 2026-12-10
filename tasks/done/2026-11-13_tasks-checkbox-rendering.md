@@ -10,7 +10,7 @@ Answer the [November 13 feedback](https://console.agentmail.to/dashboard/inboxes
 
     - [ ] Shape Vicky Calls You as the next Agent initiative: second and later calls, recurring-call triggers. Start in the product brain note "Open (PM to plan): Vicky …"
 
-shows as literal source in the Mac app instead of a checkbox. The user suggests treating `- [ ]` / `- [x]` like links: keep the Markdown source canonical and render it as a pretty, clickable checkbox. Also covers the open [nested checkboxes after Obsidian import](../todo/tasks-feedback-follow-ups.md) item.
+shows as literal source in the Mac app instead of a checkbox. The user suggests treating `- [ ]` / `- [x]` like links: keep the Markdown source canonical and render it as a pretty, clickable checkbox. Also covers the open [nested checkboxes after Obsidian import](2026-12-10_tasks-feedback-follow-ups.md) item.
 
 ## Findings
 
@@ -69,4 +69,4 @@ Snapshot: branch `worktree-agent-ac61ef4bf10015f7f` from `811591f2`. `npm run bu
 - [x] Nested task items keep hierarchy and state; preserve source bytes (indent style, `x` vs `X`) on round-trip. If a construct stays unsupported, it must stay as editable literal source, never silently altered.
 - [x] Keep the editor bundle under its gzip ceiling (`npm run build`, `npm run check:package-size`).
 - [x] Tests: relevant `test/editor-markdown*.test.js` / source-map cases; one Chromium smoke at 1280 and 390px covering render, toggle, Undo, reopen exact bytes.
-- [x] Update `src/adapters/http-server/browser.docs.md` and finalize per `docs/task-workflow.md`. The release note, the nested-checkbox follow-up mark and the feedback index rows are left to the coordinator, who owns `tasks/todo/release-next.md`, `tasks/todo/tasks-feedback-follow-ups.md` and `tasks/feedback.md`.
+- [x] Update `src/adapters/http-server/browser.docs.md` and finalize per `docs/task-workflow.md`. The release note, the nested-checkbox follow-up mark and the feedback index rows are left to the coordinator, who owns `tasks/todo/release-next.md`, `tasks/done/2026-12-10_tasks-feedback-follow-ups.md` and `tasks/feedback.md`.

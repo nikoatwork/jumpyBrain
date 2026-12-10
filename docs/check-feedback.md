@@ -36,7 +36,7 @@ The command follows up to ten pages of fifty messages by default. If `complete:f
 
 ## Record processed emails
 
-Use the repository's [feedback email index](../tasks/feedback.md) before repeating triage. It stores one sanitized row per email, with the exact provider message ID in the date link's `message-id:` title, an outcome and links to its owning task/evidence. [Residual follow-ups](../tasks/todo/tasks-feedback-follow-ups.md) owns recent unresolved items; specialist task lists retain their existing scopes.
+Use the repository's [feedback email index](../tasks/feedback.md) before repeating triage. It stores one sanitized row per email, with the exact provider message ID in the date link's `message-id:` title, an outcome and links to its owning task/evidence. Give new unresolved items a focused task list in `tasks/todo/`; specialist task lists retain their existing scopes. The [closed residual follow-ups](../tasks/done/2026-12-10_tasks-feedback-follow-ups.md) record earlier triage and two deferred P3 findings.
 
 1. Fetch the live inbox and finish pagination. Compare every returned `id` with the index, including new messages in an existing thread. Dates, unread labels and thread identity alone are not processing markers.
 2. Read and triage missing IDs, creating or reusing an owner. Add their rows only with enough evidence to state the outcome; leave uncertain causes explicit. For known IDs, consult the linked owner rather than rereading/reinvestigating the email unless new evidence warrants it.

@@ -6,7 +6,7 @@ When a remote server rejects the access key, the CLI now says which key it sent,
 
 ## Goal
 
-Answer the [November 12 feedback](https://console.agentmail.to/dashboard/inboxes/jumpybrain%40agentmail.to?thread=a447fe5d-fcd8-412a-8ee4-0ff5ee132edf) ([index](../feedback.md)), owned until now by the P2 item in [follow-ups](../todo/tasks-feedback-follow-ups.md). With an API key exported in the shell profile, remote CLI calls failed with an auth error that gave no hint which credential was used or how to recover.
+Answer the [November 12 feedback](https://console.agentmail.to/dashboard/inboxes/jumpybrain%40agentmail.to?thread=a447fe5d-fcd8-412a-8ee4-0ff5ee132edf) ([index](../feedback.md)), owned until now by the P2 item in [follow-ups](2026-12-10_tasks-feedback-follow-ups.md). With an API key exported in the shell profile, remote CLI calls failed with an auth error that gave no hint which credential was used or how to recover.
 
 ## Findings
 

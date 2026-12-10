@@ -14,7 +14,7 @@ Requested 2026-11-12 after consolidating worktrees. Latest published release is 
 
 `npm run --silent feedback:inbox`: checked at **2026-11-12T15:57:13.679Z**, complete received/non-spam history with no date bounds, two pages, **63 scanned, two synthetic tests excluded, 61 genuine messages**. Exact-ID comparison against the feedback index found one new report (November 12 15:42Z), read in full at 15:57:36Z, no attachments. Historical bodies/attachments were not re-audited; spam/trash/blocked mail excluded. No replies or test messages sent.
 
-- New report: unclear remote authentication failure and credential source, with an unverified server-redeploy persistence concern. Added to [feedback follow-ups](../todo/tasks-feedback-follow-ups.md); deferred diagnosis, no claim the new access-key UI proves a cause or fixes historical loss.
+- New report: unclear remote authentication failure and credential source, with an unverified server-redeploy persistence concern. Added to [feedback follow-ups](2026-12-10_tasks-feedback-follow-ups.md); deferred diagnosis, no claim the new access-key UI proves a cause or fixes historical loss.
 - Existing covered reports in scope: idle-session fencing, post-update Keychain failures and relative note links.
 - Existing open work remains: nested imported checkboxes, whole-note CLI/live-editor updates, rate-limit clarity, legacy managed installs, broader retrieval evaluation and richer saved views.
 

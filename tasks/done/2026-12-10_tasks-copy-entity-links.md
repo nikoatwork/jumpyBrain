@@ -14,7 +14,7 @@ The drawing toolbar and a note's Page actions now use the same **Copy link** but
 
 - Drawing URLs use the saved drawing name. A rename requires a fresh link. Note URLs use the note ID.
 - The Chromium fixture used the real Mac gateway. The packaged Electron window and an invite-link sign-in followed by a deep link were outside the check.
-- The existing `drawings-smoke.mjs` fails on both `cb78a377` and the changed tree because Chromium logs a frame unload permissions-policy warning. A temporary run filtering only that warning passed at 1280 and 390 px and in the Mac shell. The unfiltered smoke remains an [open follow-up](../todo/tasks-feedback-follow-ups.md#december-4-feedback).
+- The existing `drawings-smoke.mjs` fails on both `cb78a377` and the changed tree because Chromium logs a frame unload permissions-policy warning. A temporary run filtering only that warning passed at 1280 and 390 px and in the Mac shell. The unfiltered smoke remains an [open follow-up](2026-12-10_tasks-feedback-follow-ups.md#december-4-feedback).
 
 ## Relevant files
 

@@ -34,7 +34,7 @@ One hostname can serve several internal brains, e.g. `https://brain.example.com/
 - `integrations/macos-companion/connections.mjs`, `gateway.mjs`, `live-gateway.mjs`, `connections.docs.md`, `gateway.docs.md`, `integrations/electron/setup.mjs` - `upstreamUrl`; prefixed connections and first-run setup
 - `test/browser-app-urls.test.js` (new, includes a source scan guard), `test/prefix-proxy-helpers.js` (new), `test/browser-session.test.js`, `test/server-http.test.js`, `test/electron-setup.test.js`, `test/http-client.test.js`, `test/cli-named-brains.test.js`, `test/cli-connections.test.js`, `test/env-file-credentials.test.js`, `test/macos-companion-connections.test.js`, `test/macos-companion-gateway.test.js`, `test/companion-live-gateway.test.js`, `test/browser-shell-helpers.js`, `test/graph.test.js`, `test/dream-handoff.test.js`, `test/drawings.test.js`
 - `docs/vps-deploy.md` (section 10 "One hostname, one path per brain": nginx, Caddy, Traefik, trust zone), `docs/shared-memory-protocol.md`, `docs/cli-commands.md`
-- `tasks/feedback.md`, `tasks/todo/tasks-feedback-follow-ups.md`, `tasks/todo/release-next.md`, `tasks/CHANGELOG.md`
+- `tasks/feedback.md`, `tasks/done/2026-12-10_tasks-feedback-follow-ups.md`, `tasks/todo/release-next.md`, `tasks/CHANGELOG.md`
 
 ## Tasks
 

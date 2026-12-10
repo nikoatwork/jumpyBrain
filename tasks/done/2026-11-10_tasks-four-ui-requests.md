@@ -2,7 +2,7 @@
 
 Completed 2026-11-10: all four UI changes implemented, focused checks passed, and feedback/release records updated. Pending publication through the normal release workflow.
 
-User-authorized scope, 2026-11-10: written versus edited dates, two-line related-note hover previews, remove the insert-reference button, and simplify deletion confirmation. Owns the four deferred UI items in [feedback follow-ups](../todo/tasks-feedback-follow-ups.md).
+User-authorized scope, 2026-11-10: written versus edited dates, two-line related-note hover previews, remove the insert-reference button, and simplify deletion confirmation. Owns the four deferred UI items in [feedback follow-ups](2026-12-10_tasks-feedback-follow-ups.md).
 
 ## Work
 

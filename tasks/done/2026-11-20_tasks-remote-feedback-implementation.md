@@ -40,7 +40,7 @@ Implement the three November 19–20 feedback reports after the owner's nine pro
 
 ## Relevant files
 
-- `tasks/feedback.md`, `tasks/todo/tasks-feedback-follow-ups.md` — exact email ownership and outcomes.
+- `tasks/feedback.md`, `tasks/done/2026-12-10_tasks-feedback-follow-ups.md` — exact email ownership and outcomes.
 - `integrations/macos-companion/`, `src/adapters/access-control/`, `src/adapters/http-server/`, `src/adapters/live/` — permissions and Settings behavior.
 - `src/cli/`, `src/adapters/http-client/` — combined access diagnosis and command restrictions.
 - `install.sh`, `scripts/public-install.mjs`, installer helpers and installation docs — remote-only behavior/reporting.

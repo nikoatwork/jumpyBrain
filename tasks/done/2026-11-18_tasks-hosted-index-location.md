@@ -18,7 +18,7 @@ A self-hosted brain can keep its rebuildable search index on a separate local di
 - `src/adapters/qmd/qmd-cli.ts`, `src/adapters/qmd/qmd-lifecycle.ts`, `src/adapters/qmd/qmd-read-only.ts`, `src/adapters/qmd/qmd.docs.md` - index paths and adapter documentation
 - `docs/vps-deploy.md`, `docs/coolify-deploy.md`, `docs/memory-format.md`, `docs/technical.md`, `docs/build-footprint.md`
 - `scripts/hosted-container-smoke.mjs`, `scripts/hosted-runtime-checks.mjs`, `test/hosted-index-location.test.js`
-- `tasks/feedback.md`, `tasks/todo/tasks-feedback-follow-ups.md`, `tasks/todo/release-next.md`, `tasks/CHANGELOG.md`
+- `tasks/feedback.md`, `tasks/done/2026-12-10_tasks-feedback-follow-ups.md`, `tasks/todo/release-next.md`, `tasks/CHANGELOG.md`
 
 ## Completion (2026-11-18)
 

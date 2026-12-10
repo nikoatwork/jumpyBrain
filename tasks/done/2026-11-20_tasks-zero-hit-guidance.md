@@ -41,7 +41,7 @@ A long text query such as `SAP C4C CRM step setup chat` returned nothing while `
 
 - `src/cli/memory-commands.ts`: three small edits in the search/recall text branch and `printRetrievalWarnings` (import, one option on `formatHumanResults`, one `warnings.delete`). `src/cli/formatting.ts`: one exported constant and one option. No change to command dispatch, backend commands, installer scripts or app permission UI.
 - `scripts/install-compatibility.mjs` (not edited) accepts a read-only recall only when its warnings are exactly the two read-only codes. The installer's topic `installation check` is one keyword, so the hint is never added there; the new test runs that exact command and asserts `classifyVerification` still returns `ready`. A multi-keyword verification topic would need the installer's allowlist to include the new code.
-- Not edited, left to the parent: `tasks/CHANGELOG.md`, `tasks/todo/release-next.md`, `tasks/feedback.md`, `tasks/todo/tasks-feedback-follow-ups.md`, the parent task list, agent instructions (`src/cli/instructions.ts`) and `skills/jumpybrain-memory/SKILL.md`.
+- Not edited, left to the parent: `tasks/CHANGELOG.md`, `tasks/todo/release-next.md`, `tasks/feedback.md`, `tasks/done/2026-12-10_tasks-feedback-follow-ups.md`, the parent task list, agent instructions (`src/cli/instructions.ts`) and `skills/jumpybrain-memory/SKILL.md`.
 
 ## Verification
 

@@ -1,6 +1,6 @@
 # Feedback email index setup
 
-Completed 2026-11-05. Added the persistent [per-email index](../feedback.md), a focused [residual follow-up owner](../todo/tasks-feedback-follow-ups.md), and reconciliation instructions in the [operator routine](../../docs/check-feedback.md).
+Completed 2026-11-05. Added the persistent [per-email index](../feedback.md), a focused [residual follow-up owner](2026-12-10_tasks-feedback-follow-ups.md), and reconciliation instructions in the [operator routine](../../docs/check-feedback.md).
 
 Authorized 2026-11-05: report outstanding user feedback and create lean tracking of processed emails, reusing any existing records. No product fixes, support replies or inbox mutations requested.
 

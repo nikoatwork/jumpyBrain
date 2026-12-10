@@ -70,7 +70,7 @@ Mac app (its own selection; never the CLI target):
 - `src/cli/instructions.ts` (not edited): the `setup` topic still says `status --all` shows "writes allowed" and does not mention `access whoami`.
 - `src/cli/usage.ts`: besides the `access` entry, one sentence in the `connections` help ("Remote connections are read only unless --allow-writes.") was replaced, because the flag no longer does anything.
 - `src/cli/remote-credentials.ts`: one clause appended to the 403 explanation. `test/remote-auth-diagnostics-cli.test.js` still passes (it asserts no `Check with` on 403; the new clause is worded `See what this key may do`).
-- Not edited: browser permission and Settings files, the gateway, `tasks/CHANGELOG.md`, `tasks/todo/release-next.md`, `tasks/feedback.md`, `tasks/todo/tasks-feedback-follow-ups.md`, the parent task list, the distributed skill.
+- Not edited: browser permission and Settings files, the gateway, `tasks/CHANGELOG.md`, `tasks/todo/release-next.md`, `tasks/feedback.md`, `tasks/done/2026-12-10_tasks-feedback-follow-ups.md`, the parent task list, the distributed skill.
 
 ## Verification
 

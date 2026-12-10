@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-10 — Feedback follow-ups closed
+
+- Every email-driven feedback item is now complete in source, except org MCP access, which remains parked under its own list. Two P3 findings are deferred: smoke failures unrelated to their features and an early Connect click that is ignored on slow networks. [Closed list](done/2026-12-10_tasks-feedback-follow-ups.md)
+
 ## 2026-12-10 — Shareable drawing and note links
 
 - Drawings and notes now have matching Copy link actions so teammates with access can open either item directly. [Verification and limits](done/2026-12-10_tasks-copy-entity-links.md)

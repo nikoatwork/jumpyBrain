@@ -12,7 +12,7 @@ Authorized 2026-11-05: use tab agents for a sensible session scope, improve CLI 
 
 Each isolated tab owns its implementation/tests/module docs and one focused lane record. Parent owns this integration record and shared feedback index/follow-ups/release-next/changelog. Shared bookkeeping is completed during integration, avoiding competing checklists. No broader retrieval, historical conflict, OS relaunch, signing or platform work is included by default.
 
-Evidence: [residual follow-ups](../todo/tasks-feedback-follow-ups.md), [email index](../feedback.md). Three selected messages were already reviewed; selected full bodies are read again only as implementation evidence. No replies, tests or inbox label changes.
+Evidence: [residual follow-ups](2026-12-10_tasks-feedback-follow-ups.md), [email index](../feedback.md). Three selected messages were already reviewed; selected full bodies are read again only as implementation evidence. No replies, tests or inbox label changes.
 
 ## Guidance integration
 
