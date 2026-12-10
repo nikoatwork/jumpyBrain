@@ -2,6 +2,7 @@ import { drawingsNavigationControl, drawingsSidebarMarkup } from "./drawings-vie
 import { folderExplorerToggle } from "./folder-explorer-view.js";
 import { browserChevronIcon, browserEditorIcons, browserIcons, browserPinIcon } from "./browser-icons.js";
 import { media } from "./browser-design-system.js";
+import { copyLinkButton } from "./browser-copy-link.js";
 import { noteAttentionMarkup, noteAttentionStyles } from "./note-attention-view.js";
 import { referencePresentationStyles } from "./editor-reference-presentation.js";
 import { taskCompletionStyles } from "./editor-task-presentation.js";
@@ -207,7 +208,9 @@ ${referencePresentationStyles}
     #note-attribution strong { color: var(--ink); font-weight: var(--weight-semibold); }
     #page-details { order: -1; align-self: flex-end; width: min(var(--card-width), calc(100% - var(--space-8))); margin: var(--space-4) var(--space-4) 0; font: var(--text-ui)/var(--leading-ui) var(--font-ui); color: var(--ink-soft); }
     .page-card-heading, .page-card-actions { display: flex; align-items: center; gap: var(--space-2); }
-    .page-card-heading { justify-content: space-between; padding-inline: var(--space-3); }
+    /* Icons sit closer than text; a full row (Mac app with a file path) wraps under the heading instead of overflowing. */
+    .page-card-actions { flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); margin-left: auto; }
+    .page-card-heading { flex-wrap: wrap; justify-content: space-between; padding-inline: var(--space-3); }
     .page-card-heading > h2 { margin: 0; }
     #note-add-to-board { width: fit-content; margin-top: var(--space-1); }
     #note-board-memberships { padding: var(--space-1) var(--space-3); }
@@ -276,6 +279,8 @@ ${referencePresentationStyles}
     }
 `;
 
+// A page: the note's file on this Mac, distinct from Copy link.
+const fileIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/></svg>';
 const copyIcon = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" stroke="currentColor" stroke-width="1.6"/></svg>';
 
 // basePath is the validated public path prefix (see browser-app-url.ts).
@@ -500,7 +505,8 @@ export const notesViews = String.raw`
     <aside id="page-details" class="card card--compact" aria-label="Page actions and details" hidden>
       <div class="page-card-heading"><h2 class="list-section-label list-section-label--flush">Page</h2><div class="page-card-actions" role="group" aria-label="Page actions">
   <button id="copy-note-draft" class="icon-button" type="button" aria-label="Copy" title="Copy" hidden>${copyIcon}</button>
-  <button id="copy-note-file-path" class="icon-button" type="button" aria-label="Copy file path" title="Copy file path" hidden>${browserIcons.link}</button>
+  ${copyLinkButton("copy-note-link", true)}
+  <button id="copy-note-file-path" class="icon-button" type="button" aria-label="Copy file path" title="Copy file path" hidden>${fileIcon}</button>
   <button id="open-note-graph" class="icon-button" type="button" aria-label="Open in graph" title="Open in graph" hidden>${browserIcons.graph}</button>
   <button id="delete-note" class="icon-button" type="button" aria-label="Delete note" title="Delete note…" hidden>${browserIcons.remove}</button>
       </div></div>
@@ -1362,7 +1368,7 @@ const folderExplorer = JumpyBrainBrowser.installFolderExplorer({
     writable: () => Boolean(activeApiKey) && accessOffered(),
     denied: action => accessDenied(({ create: "Creating a folder", rename: "Renaming this file", move: "Moving this file" })[action]),
     json: graphJson,
-    link: id => new URL(appUrl(companionMode ? companionScopeUrl("/?note=" + encodeURIComponent(id)) : "/?note=" + encodeURIComponent(id)), location.origin).href,
+    link: id => shareableAppLink("/?note=" + encodeURIComponent(id)).href,
     deleteFile: async id => {
       if (accessDenied("Deleting this file")) return;
       if (navigation.isBusy() || creatingNote || state.editor?.state.navigationPending) throw new Error("Finish the current action before deleting files.");
@@ -1567,6 +1573,7 @@ async function showNote(documentId, focusEnd = false) {
     $("note-retry").hidden = true;
     $("note-recover").hidden = true;
     $("copy-note-draft").hidden = true;
+    $("copy-note-link").hidden = true;
     $("copy-note-file-path").hidden = true;
     $("open-note-graph").hidden = true;
     $("delete-note").hidden = true;
@@ -1792,6 +1799,8 @@ function syncEditorUi(editorState) {
   $("note-recover").disabled = editorState.navigationPending;
   $("note-recover").textContent = editorState.saveErrorCode === "precondition_failed" ? "Review changes" : "Recover draft";
   $("copy-note-draft").hidden = !editorState.loaded;
+  $("copy-note-link").hidden = !editorState.loaded || !editorState.documentId;
+  $("copy-note-link").disabled = editorState.navigationPending || (companionMode && (companionFrozen || companionSessionFailed));
   $("copy-note-file-path").hidden = !currentNoteFilePath();
   $("copy-note-file-path").disabled = editorState.navigationPending || (companionMode && (companionFrozen || companionSessionFailed));
   $("open-note-graph").hidden = !editorState.loaded || !editorState.file;
@@ -1916,6 +1925,10 @@ function explainEditingDenied(event) {
 }
 for (const type of ["keydown", "paste", "cut", "drop", "pointerdown"]) document.addEventListener(type, explainEditingDenied);
 $("delete-note").addEventListener("click", () => { if (accessBlocked()) accessExplain("Deleting this note"); });
+$("copy-note-link").addEventListener("click", () => {
+  const editor = state.editor;
+  if (editor?.state.loaded && !editor.state.navigationPending && editor.state.documentId) void copyAppLink("/?note=" + encodeURIComponent(editor.state.documentId));
+});
 
 function openReferenceSearch() {
   if (typeof companionMode !== "undefined" && companionMode && companionReadOnly()) return;

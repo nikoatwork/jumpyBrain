@@ -85,6 +85,7 @@ const allowed = [
   { file: "notes-browser.ts", text: 'scope: location.origin + ":" + capabilities.brainId', reason: "live-session scope key; the brain ID keeps brains apart" },
   { file: "notes-browser.ts", text: "const requested = new URL(url, location.origin);", reason: "parses an app route to read its query; no request" },
   { file: "notes-browser.ts", text: "const target = new URL(url, location.origin);", reason: "parses an app route to read its path and query; no request" },
+  { file: "notes-browser.ts", text: 'link: id => shareableAppLink("/?note=" + encodeURIComponent(id)).href', reason: "shareableAppLink (browser-copy-link.ts) applies appUrl, or a remote brain's own address in the app" },
   { file: "drawing-frame-assets.ts", text: "new URL(url, location.href).origin === location.origin", reason: "keeps Excalidraw fonts on this origin; no app route" },
 ];
 // Not scanned: server-side routing owned by the server (index.ts, routes.ts) and

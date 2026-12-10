@@ -3,8 +3,11 @@
 // authentication, hash-checked saving, navigation guards and the sidebar list.
 import { media } from "./browser-design-system.js";
 import { browserIcons } from "./browser-icons.js";
+import { copyLinkButton } from "./browser-copy-link.js";
 
 export const drawingIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="8" height="8" rx="1.5"/><circle cx="17" cy="16" r="4"/><path d="m7 9 5-6 5 6Z"/></svg>';
+// Double brackets: the [[Name.excalidraw]] mention typed into a note, distinct from Copy link.
+const mentionIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4H2v16h3M9 4H6v16h3M15 4h3v16h-3M19 4h3v16h-3"/></svg>';
 const trashIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/></svg>';
 
 export const drawingsStyles = String.raw`
@@ -46,7 +49,8 @@ export const drawingsMarkup = `
     <div class="drawing-header">
       <input id="drawing-name" aria-label="Drawing name" maxlength="100" autocomplete="off" spellcheck="false" />
       <span id="drawing-state" role="status" aria-live="polite"></span>
-      <button id="drawing-copy-mention" type="button" class="icon-button" aria-label="Copy mention" title="Copy a mention to paste into a note">${browserIcons.link}</button>
+      ${copyLinkButton("drawing-copy-link")}
+      <button id="drawing-copy-mention" type="button" class="icon-button" aria-label="Copy mention" title="Copy a mention to paste into a note">${mentionIcon}</button>
       <button id="drawing-delete" type="button" class="icon-button" aria-label="Delete drawing" title="Delete drawing">${trashIcon}</button>
     </div>
     <div id="drawing-notice" class="drawing-notice callout callout--strip" role="alert" hidden>
@@ -112,6 +116,7 @@ function createDrawingsUI(host) {
     // Stays available when the connection is read only and the host can say why.
     element("drawing-delete").disabled = !open || (!writable() && !(readOnly() && host.explainReadOnly));
     element("drawing-copy-mention").disabled = !open;
+    element("drawing-copy-link").disabled = !open || !host.copyLink;
   }
 
   // ---- sidebar list -------------------------------------------------------
@@ -493,6 +498,7 @@ function createDrawingsUI(host) {
   element("drawing-retry").addEventListener("click", () => { if (current) { current.failed = false; save(); } });
   element("drawing-reload").addEventListener("click", reload);
   element("drawing-overwrite").addEventListener("click", overwrite);
+  element("drawing-copy-link").addEventListener("click", () => { if (current && host.copyLink) host.copyLink("/?drawing=" + encodeURIComponent(current.name)); });
   element("drawing-copy-mention").addEventListener("click", async () => {
     if (!current) return;
     const mention = "[[" + current.name + extension + "]]";

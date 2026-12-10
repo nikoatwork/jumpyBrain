@@ -20,6 +20,7 @@ import { feedbackMarkup, feedbackStyles } from "./feedback.js";
 import { graphTopicMarkup, graphTopicStyles } from "./graph-topic-preview.js";
 import { drawingIcon, drawingsDialogMarkup, drawingsMarkup, drawingsScript, drawingsStyles } from "./drawings-view.js";
 import { appUrlScript, browserBasePath } from "./browser-app-url.js";
+import { copyLinkScript } from "./browser-copy-link.js";
 
 const extensionBundle = readFileSync(new URL("./extensions-bundle.js", import.meta.url), "utf8");
 const lexicalBundle = readFileSync(new URL("./editor-bundle.js", import.meta.url), "utf8");
@@ -500,6 +501,7 @@ function isValidMemoryDocumentId(value) {
 
 
 ${dreamScript}
+${copyLinkScript}
 ${drawingsScript}
 const drawingsUI = createDrawingsUI({
   json: graphJson,
@@ -519,6 +521,7 @@ const drawingsUI = createDrawingsUI({
   },
   theme: () => document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   message: (text, error) => toast.dispatch({ source: "drawings", text, severity: error ? "error" : "success", duration: 6_000 }),
+  copyLink: copyAppLink,
   ready: (ready) => { window.__jumpyBrainDrawingReady = ready; },
   // Rewritten mentions change notes: drop cached graph/search results like a created reference target.
   notesChanged: () => referenceTargetCreated(),

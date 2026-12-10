@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-10 — Shareable drawing and note links
+
+- Drawings and notes now have matching Copy link actions so teammates with access can open either item directly. [Verification and limits](done/2026-12-10_tasks-copy-entity-links.md)
+
 ## 2026-12-04 — v0.3.33 beta published
 
 - Ships the type-neutral default retrieval depth, the drawings sidebar mode and creator marks on pages created from `[[ ]]` references. The release suite passed and all three published assets were verified. [Published notes](done/releases/v0.3.33.md) · [Release verification](done/releases/v0.3.33.qa.md)

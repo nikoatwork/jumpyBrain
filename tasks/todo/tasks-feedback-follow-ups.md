@@ -4,6 +4,10 @@ Canonical owner for the residual email items below. [Email index](../feedback.md
 
 - [November 23–24 feedback fixes](../done/2026-11-25_tasks-november-feedback-fixes.md) records Homebrew Node recovery and shared note link verification.
 
+## December 9 feedback
+
+- [x] **Hosted drawing links.** Drawings and notes have matching Copy link controls, verified with a separate hosted reader session. [Implementation and verification](../done/2026-12-10_tasks-copy-entity-links.md)
+
 ## December 4 feedback
 
 - [x] **P2 — `[[ ]]`-created pages show no editor mark; drawings get their own sidebar mode.** [Completed in source](../done/2026-12-04_tasks-december-feedback-fixes.md). Released in v0.3.33.

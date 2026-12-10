@@ -47,7 +47,7 @@ export async function checkPageActions(page, { companion = false } = {}) {
     assert.equal(await row.evaluate(el => el === document.activeElement), true, 'keyboard returns to the action');
     assert.equal(await row.evaluate(el => getComputedStyle(el).outlineStyle), 'solid', 'keyboard focus stays visible');
   }
-  for (const selector of ['#copy-note-draft', '#copy-note-file-path', '#delete-note', '#navigate-back', '#navigate-forward']) {
+  for (const selector of ['#copy-note-draft', '#copy-note-link', '#copy-note-file-path', '#delete-note', '#navigate-back', '#navigate-forward']) {
     const icon = page.locator(selector);
     if (!await icon.isVisible()) continue;
     await page.mouse.move(0, 0);
