@@ -87,7 +87,6 @@ export const componentStyles = /* @__PURE__ */ (() => String.raw`
     .status-text[data-error="true"] { color: var(--error-ink); }
     .empty-state { max-width: var(--measure-narrow); margin: var(--space-8) auto; color: var(--ink-soft); font-size: var(--text-body); text-align: center; }
     .empty-state--inline { max-width: none; margin: var(--space-1) 0; color: var(--ink-faint); font-size: var(--text-caption); text-align: left; }
-    .empty-state--pending { font-style: italic; }
 
     @media ${media.narrow} {
       .card--roomy { --card-pad: var(--space-4); }

@@ -101,7 +101,6 @@ export function graphPageHtml(nonce: string, view: "home" | "graph" | "settings"
     .node { cursor: pointer; }
     .node .node-core { fill: var(--node-fill, var(--node-note)); stroke: var(--surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; filter: url(#map-node-shadow); transition: stroke-width .15s ease; }
     .node .node-halo { pointer-events: none; opacity: .7; transition: opacity .15s ease; }
-    .node .node-sheen { fill: url(#map-node-light); pointer-events: none; }
     .node.unresolved .node-core { fill: var(--node-unresolved); stroke-dasharray: 3 2; }
     /* Labels live in the label layer; node groups hold only a tooltip and circle, so no label styles hang off .node hover. */
     .node:hover .node-core, .node:focus-visible .node-core, .node.selected .node-core { stroke: var(--focus-ring); stroke-width: 4; }
@@ -174,7 +173,6 @@ ${dropdownGlyphsMarkup(browserChevronDownIcon, browserChevronsUpDownIcon)}
     <svg id="graph" tabindex="0" data-testid="graph-svg" role="group" aria-label="Notes and their connections. Use arrow keys to explore notes and Enter to open.">
       <defs>
         <linearGradient id="map-threads" gradientUnits="userSpaceOnUse" x1="12%" y1="8%" x2="88%" y2="92%"><stop stop-color="var(--edge)"/><stop offset=".5" stop-color="var(--edge-link)"/><stop offset="1" stop-color="var(--edge-end)"/></linearGradient>
-        <radialGradient id="map-node-light" cx="30%" cy="24%" r="78%"><stop stop-color="var(--node-light)" stop-opacity=".72"/><stop offset=".38" stop-color="var(--node-light)" stop-opacity=".18"/><stop offset=".72" stop-color="var(--node-shade)" stop-opacity="0"/><stop offset="1" stop-color="var(--node-shade)" stop-opacity=".24"/></radialGradient>
         <filter id="map-node-shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="var(--node-shade)" flood-opacity=".2"/></filter>
         ${graphNodeGlows}
       </defs>
