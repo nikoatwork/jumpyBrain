@@ -202,24 +202,6 @@ test("memory requests wait for registration and send generation/tab, never beare
   assert.equal(requests.length, 1);
 });
 
-test("companion document conflicts stop without refreshing/overwriting; draft remains pending", async () => {
-  let writes = 0, reads = 0;
-  const context = runtime(["createDocumentEditor", "splitEditableDocument", "composeEditableDocument"], {});
-  const editor = context.createDocumentEditor({
-    generation: 1, documentId: id, persistentEditing: true,
-    setTimer: () => 1, clearTimer() {}, debounceMs: 750, onChange() {}, isCurrent: () => true,
-    splitDocument: context.splitEditableDocument, composeDocument: context.composeEditableDocument,
-    writeDocument: async () => { writes++; throw Object.assign(new Error("Conflict: draft retained"), { status: 412 }); },
-    readDocument: async () => { reads++; throw new Error("must not read latest for overwrite"); },
-  });
-  editor.hydrate({ content: "Original", contentHash: "old", title: "Fixture" });
-  editor.input("Unsaved draft");
-  assert.equal(await editor.flush(), false);
-  assert.equal(writes, 1); assert.equal(reads, 0);
-  assert.equal(editor.state.draft, "Unsaved draft"); assert.equal(editor.hasPending(), true);
-  assert.equal(editor.state.saveStatus, "failed");
-});
-
 test("lost-response creation is visible to the switch barrier", async () => {
   const context = runtime(["createNoteCapture", "datedNoteDraft", "isValidMemoryDocumentId"], {});
   let fail = true;

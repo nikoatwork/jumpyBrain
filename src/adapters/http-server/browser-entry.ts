@@ -11,7 +11,6 @@ export { memoryDocumentPath, createBrowserSearchRequest } from "./browser-transp
 export { createRecentWriteSearch } from "./recent-write-search.js";
 export { installPageNavigation, sidebarPageGroup, sidebarPageAge } from "./browser-page-navigation.js";
 export { installDocumentActions } from "./document-actions.js";
-export { installExternalDocumentUpdates } from "./external-document-updates.js";
 export { createFeedbackDiagnostics, installFeedback, diagnosticBuildInfo } from "./feedback.js";
 
 export { installNoteAttention } from "./note-attention.js";

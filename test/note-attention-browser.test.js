@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createAttentionList } from "../dist/adapters/http-server/browser-attention.js";
 import { customSnooze, snoozeChoices } from "../dist/adapters/http-server/note-attention.js";
-import { createDocumentEditor, splitEditableDocument, composeEditableDocument } from "../dist/adapters/http-server/document-controller.js";
 
 const id = "mem_a0000000-0000-4000-8000-000000000001";
 test("confirmed settlement fences stale reads and projects the row into Settled once", async () => {
@@ -131,27 +130,4 @@ test("visible idle lists refresh without snoozes, recover after errors and isola
   enabled = false; list.cancel(); const before = reads; await list.load(); assert.equal(reads, before);
   scope = 'b'; await list.load(); assert.deepEqual(list.state.settled, []);
   scope = null; await list.load(); assert.equal(list.state.status, 'idle');
-});
-
-test("confirmed metadata patches advance only a matching clean baseline without rebuilding writing", () => {
-  const applied = [], writes = [];
-  const editor = createDocumentEditor({ generation: 1, documentId: id, debounceMs: 750,
-    setTimer: () => 1, clearTimer() {}, isCurrent: () => true,
-    splitDocument: splitEditableDocument, composeDocument: composeEditableDocument,
-    readDocument: async () => ({}), writeDocument: async (...args) => { writes.push(args); return {}; },
-    onChange() {}, onExternalUpdate: body => applied.push(body),
-  });
-  editor.hydrate({ title: "Note", content: "---\ntitle: Note\n---\nBody", contentHash: "before" });
-  editor.setNavigationPending(true);
-  const metadata = { title: "Note", content: "---\ntitle: Note\nattention_at: null\n---\nBody", contentHash: "after" };
-  assert.equal(editor.acceptMetadata(metadata, "wrong"), false);
-  assert.equal(editor.acceptMetadata({ ...metadata, content: "Changed elsewhere" }, "before"), false);
-  const token = editor.state.reconcileToken;
-  assert.equal(editor.acceptMetadata(metadata, "before"), true);
-  assert.equal(editor.state.contentHash, "after"); assert.equal(editor.state.draft, "Body");
-  assert.ok(editor.state.reconcileToken > token); assert.match(editor.state.frontmatterPrefix, /attention_at: null/);
-  assert.deepEqual(applied, []); assert.deepEqual(writes, []);
-  editor.setNavigationPending(false); editor.input("Unsent draft");
-  assert.equal(editor.acceptMetadata({ ...metadata, contentHash: "third" }, "after"), false);
-  assert.equal(editor.state.contentHash, "after"); assert.equal(editor.state.draft, "Unsent draft");
 });

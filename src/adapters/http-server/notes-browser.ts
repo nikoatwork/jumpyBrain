@@ -1853,8 +1853,7 @@ function syncEditorUi(editorState) {
     : editorState.liveStatus === "conflict" ? "Changes need review"
     : editorState.liveStatus === "saving" && editorState.title !== editorState.savedTitle && !editorState.title.trim() ? "Enter a page name to save" : null;
   $("note-save-state").textContent = liveFeedback || feedback;
-  $("note-external-state").textContent = editorState.externalStatus === "pending" ? "Changes available"
-    : editorState.externalStatus === "updated" ? "Updated elsewhere" : "";
+  $("note-external-state").textContent = editorState.externalStatus === "updated" ? "Updated elsewhere" : "";
   $("note-save-state").dataset.state = needsReview ? "review" : editorState.saveStatus;
   $("note-save-state").dataset.error = String(!needsReview && editorState.saveStatus === "failed");
   $("note-save-state").title = editorState.saveError || "";
@@ -2021,20 +2020,5 @@ documentActions = {
   isOpen: () => lifecycleActions.isOpen() || noteAttention.isOpen() || folderExplorer.isActionOpen(),
   isBusy: () => lifecycleActions.isBusy() || noteAttention.isBusy() || folderExplorer.isBusy(),
 };
-const externalUpdates = JumpyBrainBrowser.installExternalDocumentUpdates({
-  onReadFailure: (details) => feedbackDiagnostics.event("external_refresh", { severity: "warn", outcome: "failed", code: details.timeout ? "timeout" : details.code || "network" }),
-  document, editor: () => state.view === "note" ? state.editor : null,
-  scope: () => String(credentialRevision) + ":" + (typeof companionMode !== "undefined" && companionMode ? String(companionState?.generation) : ""),
-  enabled: () => state.editor?.kind === "http" && Boolean(activeApiKey) && !(typeof companionMode !== "undefined" && companionMode
-    && (!companionRegistered || companionFrozen || companionSessionFailed)),
-  read: readGraphDocument,
-  onUpdated: () => {
-    folderExplorer.rename(state.editor.state.documentId, state.editor.state.savedTitle);
-    sidebarPages.rename({ id: state.editor.state.documentId, title: state.editor.state.savedTitle });
-    sidebarPages.reloadAttention();
-    state.graph = null;
-    recentWrites.remove(state.editor.state.documentId);
-    noteSearch.markStale(); referenceAutocomplete.markStale();
-  },
-});
+
 `;
