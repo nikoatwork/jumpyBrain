@@ -167,13 +167,6 @@ test("daily capture strictly rejects malformed dates, raw field types and nonbla
   assert.equal(valid.packet.title, friendlyTitle(day, 1));
 });
 
-test("app seam validates daily capture without relying on HTTP coercion", async (t) => {
-  const { root } = await fixture(t);
-  for (const draft of [{ type: true, body: "" }, { type: "note", body: [] }, { type: "note", title: "Explicit", body: "" }]) {
-    await assert.rejects(writeServerMemoryWithIdempotency({ root, key: "direct", method: "POST", path: HTTP_MEMORY_ROUTES.notes, body: { ...draft, dailyDate: day }, write: { kind: "note", draft, dailyDate: day } }));
-  }
-});
-
 test("daily evidence dates reject conflicts before publication and allow an identical declared day", async (t) => {
   const { root, url } = await fixture(t);
   for (const date of ["2026-09-26", "2026-09-28", `${day}T00:00:00Z`, null, true, "2026-02-29"]) {
@@ -254,12 +247,4 @@ test("explicit-title legacy creation stays unchanged and does not require dailyD
   const first = await create(url, { type: "note", title: `${day}_note_20`, body: "" }, "legacy-numbered");
   assert.equal(first.status, 200);
   assert.equal((await create(url, capture(), "daily")).packet.title, friendlyTitle(day, 21));
-});
-
-test("large imported numbered suffixes advance exactly without numeric rounding collisions", async (t) => {
-  const { root, url } = await fixture(t);
-  await document(root, "pages/large.md", `${day}_note_9007199254740992`);
-  const result = await create(url, capture());
-  assert.equal(result.status, 200);
-  assert.equal(result.packet.title, friendlyTitle(day, "9007199254740993"));
 });

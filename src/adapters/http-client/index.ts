@@ -8,19 +8,13 @@ import { normalizeEvidenceDate } from "../../core/writing/metadata.js";
 import { validTemporalResponse } from "./temporal-response.js";
 import type { ExecutionOptions, TemporalQuery } from "../../types.js";
 import { randomUUID } from "node:crypto";
-import { HTTP_MEMORY_ROUTES, memoryDocumentPath, memoryDrawingPath, memoryDreamBatchAbandonPath, memoryDreamBatchCompletePath, memoryDreamBatchPath } from "../http-protocol.js";
+import { HTTP_MEMORY_ROUTES, memoryDocumentPath, memoryDrawingPath } from "../http-protocol.js";
 import { packetFits, validatePacketMaxBytes } from "../../core/serialized-budget.js";
 import type { CompactRecallOptions, CompactRecallPacket } from "../../core/retrieval-policy/compact.js";
 import type { ExpansionOptions, ExpansionResult } from "../../core/canonical/expansion.js";
 import { boundedErrorMessage, readBoundedErrorCode, readBoundedErrorPayload, readBoundedResponse, validBoundedPacket } from "./bounded-response.js";
 import { admissionFailure, type AdmissionFailure } from "./admission.js";
 import type {
-  DreamAbandonResult,
-  DreamBatch,
-  DreamCompleteRequest,
-  DreamCompleteResult,
-  DreamCreateRequest,
-  DreamStatus,
   DreamWindow,
   DreamWindowRequest,
   IndexMemoryOptions,
@@ -96,11 +90,6 @@ export interface RemoteMemoryTransport {
   updateMemoryDocument(id: string, content: string, options: { ifMatch: string; actor?: import("../../types.js").MemoryActor }): Promise<MemoryDocumentUpdateResult & Record<string, unknown>>;
   checkDreamSources(request: import("../../core/dream/source-references.js").SourceCheckRequest): Promise<import("../../core/dream/source-references.js").SourceCheckResult>;
   getDreamWindow(request?: DreamWindowRequest): Promise<DreamWindow>;
-  getDreamStatus(): Promise<DreamStatus & Record<string, unknown>>;
-  createDreamBatch(request?: DreamCreateRequest): Promise<DreamBatch & Record<string, unknown>>;
-  getDreamBatch(batchId: string): Promise<DreamBatch & Record<string, unknown>>;
-  completeDreamBatch(request: DreamCompleteRequest): Promise<DreamCompleteResult & Record<string, unknown>>;
-  abandonDreamBatch(batchId: string, summary?: string): Promise<DreamAbandonResult & Record<string, unknown>>;
   rememberMemory(options: MemoryNoteDraft): Promise<MemoryWriteResult & Record<string, unknown>>;
   writeSessionWrapup(draft: RemoteWrapupDraft): Promise<RemoteWrapupWriteResult & Record<string, unknown>>;
 }
@@ -181,10 +170,7 @@ export function createRemoteMemoryTransport(options: RemoteMemoryTransportOption
 
   async function boundedRequest(path: string, body: Record<string, unknown>, kind: "recall" | "expansion", execution: ExecutionOptions = {}): Promise<unknown> {
     return execute(execution, false, async signal => {
-    if (kind === "recall") {
-      resolveTemporalQuery(body.temporal as TemporalQuery | undefined);
-      if (body.readOnly === true) await assertReadOnlySupport(signal);
-    }
+    if (kind === "recall") resolveTemporalQuery(body.temporal as TemporalQuery | undefined);
     const maxBytes = validatePacketMaxBytes(body.maxBytes as number | undefined);
     const unsupported = () => new RemoteMemoryError(502, "unsupported_bounded_read",
       `Remote server returned an unsupported ${kind} response. Upgrade the server; no full-document fallback was attempted.`);
@@ -210,14 +196,6 @@ export function createRemoteMemoryTransport(options: RemoteMemoryTransportOption
     if (kind === "recall" && body.readOnly === true && !(packet as CompactRecallPacket).retrieval.warnings.includes("read_only_index")) throw unsupported();
     return packet;
     });
-  }
-
-  async function assertReadOnlySupport(signal: AbortSignal): Promise<void> {
-    // Status is observational even on older servers. Do not send an ignored
-    // strict flag to a legacy read endpoint that can create locks/cache/schema.
-    const status = await requestInScope(HTTP_MEMORY_ROUTES.status, {}, signal);
-    if (status.readOnlyRetrieval !== "lexical-immutable-v1") throw new RemoteMemoryError(502, "unsupported_read_only",
-      "Remote server does not advertise strict read-only retrieval. Upgrade the server; no retrieval or mutation was attempted.");
   }
 
   return {
@@ -275,7 +253,6 @@ export function createRemoteMemoryTransport(options: RemoteMemoryTransportOption
       if (searchOptions.readOnly !== undefined && typeof searchOptions.readOnly !== "boolean") throw new Error("readOnly must be boolean.");
       resolveTemporalQuery(searchOptions.temporal);
       const recognition = normalizeRecognitionOptions(searchOptions.recognition);
-      if (searchOptions.readOnly === true) await assertReadOnlySupport(signal);
       const mode = searchOptions.mode ?? "search";
       const body = { ...(recognition ? { recognition } : {}), ...(searchOptions.readOnly === true ? { readOnly: true } : {}), ...(searchOptions.temporal ? { temporal: searchOptions.temporal } : {}), ...(mode === "recall"
         ? { topic: query, limit, depth: searchOptions.depth ?? "normal" }
@@ -308,45 +285,26 @@ export function createRemoteMemoryTransport(options: RemoteMemoryTransportOption
       body: JSON.stringify({ content, ...(updateOptions.actor ? { actor: updateOptions.actor } : {}) }),
     }).then(packet => receipt(packet, validDocumentUpdate(packet, id, updateOptions.ifMatch))) as Promise<MemoryDocumentUpdateResult & Record<string, unknown>>,
     checkDreamSources: async (sourceRequest) => {
-      try {
-        const packet = await request(HTTP_MEMORY_ROUTES.dreamSources, { method: "POST", body: JSON.stringify(sourceRequest) });
-        if (!packet.page || typeof packet.checkedAt !== "string" || !Array.isArray(packet.sources) || !["complete", "partial"].includes(String(packet.coverage))) throw new Error("Remote server returned an unsupported source-check response. Upgrade the server; no check was recorded.");
-        return packet as unknown as import("../../core/dream/source-references.js").SourceCheckResult;
-      } catch (error) {
-        if (error instanceof RemoteMemoryError && [404, 405].includes(error.status) && error.code !== "missing_id") throw new Error("Remote server does not support source checks. Upgrade the server; no check was recorded.", { cause: error });
-        throw error;
+      const body = JSON.stringify(sourceRequest);
+      const packet = await request(HTTP_MEMORY_ROUTES.dreamSources, { method: "POST", body });
+      if (!packet.page || typeof packet.checkedAt !== "string" || !Array.isArray(packet.sources)
+        || !["complete", "partial"].includes(String(packet.coverage))) {
+        throw new Error("Remote server returned an unsupported source-check response. "
+          + "Upgrade the server; no check was recorded.");
       }
+      return packet as unknown as import("../../core/dream/source-references.js").SourceCheckResult;
     },
     getDreamWindow: async (windowRequest = {}) => {
       const params = new URLSearchParams();
       for (const [key, value] of Object.entries(windowRequest)) {
         if (value !== undefined) params.set(key, String(value));
       }
-      try {
-        const packet = await request(`${HTTP_MEMORY_ROUTES.dreamWindow}?${params}`);
-        if (!packet.window || !Array.isArray(packet.files) || !Array.isArray(packet.instructions)) throw new Error("Remote server returned an unsupported dream window response. Upgrade the server; no legacy batch was created.");
-        return packet as unknown as DreamWindow;
-      } catch (error) {
-        if (error instanceof RemoteMemoryError && [404, 405].includes(error.status)) {
-          throw new Error("Remote server does not support stateless dream windows. Upgrade the server; no legacy batch was created.", { cause: error });
-        }
-        throw error;
+      const packet = await request(`${HTTP_MEMORY_ROUTES.dreamWindow}?${params}`);
+      if (!packet.window || !Array.isArray(packet.files) || !Array.isArray(packet.instructions)) {
+        throw new Error("Remote server returned an unsupported dream window response. Upgrade the server.");
       }
+      return packet as unknown as DreamWindow;
     },
-    getDreamStatus: () => request(HTTP_MEMORY_ROUTES.dreamStatus) as Promise<DreamStatus & Record<string, unknown>>,
-    createDreamBatch: (dreamRequest = {}) => request(HTTP_MEMORY_ROUTES.dreamBatches, {
-      method: "POST",
-      body: JSON.stringify(dreamRequest),
-    }) as Promise<DreamBatch & Record<string, unknown>>,
-    getDreamBatch: (batchId) => request(memoryDreamBatchPath(batchId)) as Promise<DreamBatch & Record<string, unknown>>,
-    completeDreamBatch: (completeRequest) => request(memoryDreamBatchCompletePath(completeRequest.batchId), {
-      method: "POST",
-      body: JSON.stringify(completeRequest),
-    }) as Promise<DreamCompleteResult & Record<string, unknown>>,
-    abandonDreamBatch: (batchId, summary) => request(memoryDreamBatchAbandonPath(batchId), {
-      method: "POST",
-      body: JSON.stringify(summary ? { summary } : {}),
-    }) as Promise<DreamAbandonResult & Record<string, unknown>>,
     rememberMemory: async (memoryOptions) => {
       normalizeEvidenceDate(memoryOptions.date);
       return request(HTTP_MEMORY_ROUTES.notes, {

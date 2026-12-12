@@ -143,7 +143,7 @@ Request disconnects (unfinished response close/body abort) propagate cancellatio
 
 Append-only notes/wrapups preserve old fields and add `saved:true`, canonical `id`/`file`, `indexed:false`, and `indexing.status: pending | failed` (hosted indexing is deferred). Post-save derived-index bookkeeping or replay-record persistence failure returns the saved identity with safe diagnostics and HTTP success, never a misleading creation failure. `creation_replay_failed` warns that repeating creation/reusing its key may not be safe. Canonical errors and pre-save replay lookup errors still fail; this does not make Markdown and replay storage a transaction or resolve abrupt crash/lost-response uncertainty.
 
-Rich search/recall and compact recall accept optional boolean `readOnly`. Authenticated status advertises `readOnlyRetrieval: "lexical-immutable-v1"`; supported clients preflight it before querying, within their existing deadline. Strict retrieval never acquires/reaps locks, initializes schema/cache, recovers publication or runs models. It uses pinned QMD lexical APIs with immutable read-only SQLite and refuses any nonempty WAL, lock, pending marker, missing/mismatched/corrupt or changed generation. This is change detection, not a snapshot. Successful warnings include `read_only_index` and semantic omission when applicable; no ordinary fallback. Safe `read_only_busy`/`read_only_changed` errors use 503, other prerequisite errors 409.
+Rich search/recall and compact recall accept optional boolean `readOnly`. Strict retrieval never acquires/reaps locks, initializes schema/cache, recovers publication or runs models. It uses pinned QMD lexical APIs with immutable read-only SQLite and refuses any nonempty WAL, lock, pending marker, missing/mismatched/corrupt or changed generation. This is change detection, not a snapshot. Successful warnings include `read_only_index` and semantic omission when applicable; no ordinary fallback. Safe `read_only_busy`/`read_only_changed` errors use 503, other prerequisite errors 409.
 
 Unconstrained successful empty discovery may use at most two meaningful singleton lexical queries in spare slots of the existing eight-call budget; partial `keyword_query_relaxed` reports topic relaxation, never full-answer completeness. Strict matches/constraints/depth/root/temporal policy remain intact; token-only temporal backfill is suppressed for constrained queries.
 
@@ -288,7 +288,7 @@ Response:
 
 ### `GET /memories/all/overview`
 
-Authenticated memory overview for CLI `tree`/`overview` rendering. `GET /memories/all/tree` is an alias.
+Authenticated memory overview for CLI `tree`/`overview` rendering.
 
 Query parameters:
 
@@ -652,17 +652,9 @@ Create outputs via the normal notes endpoint (`type: "page"`, boolean `dream: tr
 
 Servers without this endpoint fail clearly in new clients. There is no automatic fallback to batch creation or other support-state writes.
 
-### Legacy dream batch compatibility
+### Removed dream batch routes
 
-Legacy runtime/HTTP APIs remain available for existing callers, with unchanged metadata-only state under `.jumpybrain/remote/`:
-
-- `GET /memories/all/dream/status`
-- `POST /memories/all/dream/batches` with optional `maxFiles`, `bytesPerFile`, `maxTotalBytes`, and `force`
-- `GET /memories/all/dream/batches/:batchId`
-- `POST /memories/all/dream/batches/:batchId/complete`
-- `POST /memories/all/dream/batches/:batchId/abandon`
-
-These retain open-batch/cursor semantics: retrieval does not advance the cursor, completion advances the batch high-water cursor, and abandonment does not. Batch/status responses use remote-safe roots and relative files; stored metadata never includes full bodies. Window reads ignore and leave all legacy state untouched.
+The legacy HTTP dream batch routes (`/memories/all/dream/status` and `/memories/all/dream/batches/...`) were removed; they now return 404. Existing metadata-only state under `.jumpybrain/remote/` is left untouched and ignored.
 
 The new CLI no longer invokes these workflows: `--status`, `--complete`, `--abandon`, `--force`, and `--apply-manifest` fail with deprecation guidance. Use window reads and explicit create/update/index commands instead.
 

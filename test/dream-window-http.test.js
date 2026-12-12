@@ -147,48 +147,6 @@ test("window route never enters the write queue or consults corrupt legacy state
   assert.deepEqual(await snapshot(root), before);
 });
 
-test("legacy remote batch create/read/abandon remains available alongside stateless windows", async (t) => {
-  const root = await rootFixture(t);
-  const { remote } = await serve(t, root);
-  await document(root, "notes/legacy.md", { id: "mem_70000000-0000-4000-8000-000000000001", date: "2020-01-01" });
-  await utimes(path.join(root, "notes/legacy.md"), new Date(), new Date());
-  const batch = await remote.createDreamBatch({ maxFiles: 1 });
-  assertRemoteSafe(batch, root);
-  assert.match(batch.batchId, /^dream_/);
-  const read = await remote.getDreamBatch(batch.batchId);
-  assert.equal(read.batchId, batch.batchId);
-  const before = await snapshot(root);
-  assert.deepEqual((await remote.getDreamWindow({ from: "2024-02-29", days: 1 })).files, []);
-  assert.deepEqual(await snapshot(root), before);
-  const status = await remote.getDreamStatus();
-  assert.equal(status.openBatch.batchId, batch.batchId);
-  const abandoned = await remote.abandonDreamBatch(batch.batchId, "Synthetic compatibility check");
-  assert.equal(abandoned.batchId, batch.batchId);
-  assert.equal((await remote.getDreamStatus()).openBatch, undefined);
-});
-
-for (const status of [404, 405]) {
-  test(`remote window HTTP ${status} asks for an upgrade with no legacy POST fallback`, async () => {
-    const calls = [];
-    const remote = createRemoteMemoryTransport({ url: "https://synthetic.invalid", apiKey: "synthetic-secret", fetchImpl: async (url, init) => {
-      calls.push({ url, init });
-      return new Response(status === 404 ? "Old server HTML" : JSON.stringify({ error: { code: "method_not_allowed", message: "Use POST" } }), { status });
-    } });
-    await assert.rejects(remote.getDreamWindow({ from: "2024-02-29", days: 3, offset: 0 }), (error) => {
-      assert.match(error.message, /upgrade.*server/i);
-      assert.match(error.message, /no legacy batch was created/i);
-      assert.equal(error.cause.status, status);
-      return true;
-    });
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].url.pathname, windowPath);
-    assert.equal(calls[0].url.searchParams.get("offset"), "0");
-    assert.equal(calls[0].init.method ?? "GET", "GET");
-    assert.equal(calls[0].init.body, undefined);
-    assert.equal(calls[0].init.headers.get("Authorization"), "Bearer synthetic-secret");
-  });
-}
-
 test("remote window rejects unsupported packets and preserves non-upgrade HTTP errors", async () => {
   for (const packet of [{}, { batchId: "legacy", files: [], instructions: [] }, { window: {}, files: "invalid", instructions: [] }, { window: {}, files: [], instructions: "invalid" }]) {
     let calls = 0;

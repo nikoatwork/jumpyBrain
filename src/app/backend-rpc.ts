@@ -40,11 +40,6 @@ const handlers: BackendHandlers = {
   migrateLogseq: (context, source, options) => migration.migrateLogseq(source, context.root, options),
   migrateObsidian: (context, source, options) => migration.migrateObsidian(source, context.root, options),
   getDreamWindow: (context, request) => dream.getDreamWindow({ root: context.root, request }),
-  getDreamStatus: context => dream.getDreamStatus({ root: context.root }),
-  createDreamBatch: (context, request) => dream.createDreamBatch({ root: context.root, request }),
-  getDreamBatch: (context, batchId) => dream.getDreamBatch({ root: context.root, batchId }),
-  completeDreamBatch: (context, request) => dream.completeDreamBatch({ root: context.root, request }),
-  abandonDreamBatch: (context, batchId, summary) => dream.abandonDreamBatch({ root: context.root, batchId, summary }),
 };
 
 export function callBackend(root: string, method: string, args: unknown[], signal?: AbortSignal, version?: string, qmdBinary?: string | null): Promise<unknown> {

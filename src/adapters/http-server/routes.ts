@@ -12,10 +12,10 @@ import type { TemporalQuery } from "../../types.js";
 import { MemoryExecutionError } from "../../app/server-memory/index.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { HTTP_MEMORY_ROUTES, decodeMemoryDocumentPath, decodeMemoryDreamBatchPath, isMemoryRoute } from "../http-protocol.js";
+import { HTTP_MEMORY_ROUTES, decodeMemoryDocumentPath, isMemoryRoute } from "../http-protocol.js";
 import type { FileLogger } from "../logging/index.js";
 import { packageVersion } from "../package-info/index.js";
-import { backlinksServerMemory, getDreamWindow, abandonDreamBatch, completeDreamBatch, createDreamBatch, getDreamBatch, getDreamStatus, graphServerMemory, indexServerMemory, overviewServerMemory, previewServerMemoryDeletion, deleteServerMemoryDocument, readServerMemoryDocument, recentServerMemory, resolveServerMemoryTitle, searchServerMemory, serverMemoryStatus, updateServerMemoryDocument, writeServerMemoryWithIdempotency } from "../../app/server-memory/index.js";
+import { backlinksServerMemory, getDreamWindow, graphServerMemory, indexServerMemory, overviewServerMemory, previewServerMemoryDeletion, deleteServerMemoryDocument, readServerMemoryDocument, recentServerMemory, resolveServerMemoryTitle, searchServerMemory, serverMemoryStatus, updateServerMemoryDocument, writeServerMemoryWithIdempotency } from "../../app/server-memory/index.js";
 import { attentionServerMemory, patchServerMemoryAttention } from "../../app/server-memory/attention.js";
 import { listServerMemoryFiles } from "../../app/server-memory/folder-explorer.js";
 import { ensureServerMemoryTitle, isSafeReferencePageTitle } from "../../app/server-memory/index.js";
@@ -366,103 +366,6 @@ export async function routeRequest(context: { principal?: Principal; collaborati
     return;
   }
 
-  if (request.method === "GET" && url.pathname === HTTP_MEMORY_ROUTES.dreamStatus) {
-    try {
-      const packet = await getDreamStatus({ root });
-      logger.info("remote_dream_status_success", { path: url.pathname, status: 200, open_batch: packet.openBatch?.batchId, file_count: packet.openBatch?.fileCount });
-      writeJson(response, 200, packet);
-    } catch (error) {
-      const mapped = dreamErrorResponse(error, "Remote dream status failed.");
-      logger.warn("remote_dream_status_failure", { path: url.pathname, status: mapped.statusCode, error_code: mapped.body.error.code });
-      writeJson(response, mapped.statusCode, mapped.body);
-    }
-    return;
-  }
-
-  if (request.method === "POST" && url.pathname === HTTP_MEMORY_ROUTES.dreamBatches) {
-    const parsedBody = await parseJsonBody(request, { allowEmpty: true });
-    if (isJsonError(parsedBody)) {
-      writeJson(response, parsedBody.statusCode, parsedBody.body);
-      return;
-    }
-    try {
-      const packet = await enqueueWrite(() => createDreamBatch({ root, request: dreamCreateRequest(parsedBody) }));
-      logger.info("remote_dream_batch_create_success", { path: url.pathname, status: 200, batch_id: packet.batchId, file_count: packet.files.length, has_more: packet.hasMore, resumed: packet.resumed });
-      writeJson(response, 200, packet);
-    } catch (error) {
-      const mapped = dreamErrorResponse(error, "Remote dream batch creation failed.");
-      logger.warn("remote_dream_batch_create_failure", { path: url.pathname, status: mapped.statusCode, error_code: mapped.body.error.code });
-      writeJson(response, mapped.statusCode, mapped.body);
-    }
-    return;
-  }
-
-  if (url.pathname === HTTP_MEMORY_ROUTES.dreamStatus || url.pathname === HTTP_MEMORY_ROUTES.dreamBatches) {
-    writeJson(response, 405, errorResponse("method_not_allowed", `Use ${url.pathname === HTTP_MEMORY_ROUTES.dreamStatus ? "GET" : "POST"} for ${url.pathname}.`));
-    return;
-  }
-
-  if (url.pathname.startsWith(HTTP_MEMORY_ROUTES.dreamBatchesPrefix)) {
-    const decoded = decodeMemoryDreamBatchPath(url.pathname);
-    if (decoded instanceof Error) {
-      writeJson(response, 400, errorResponse("invalid_batch_id", decoded.message));
-      return;
-    }
-
-    if (!decoded.action && request.method === "GET") {
-      try {
-        const packet = await getDreamBatch({ root, batchId: decoded.batchId });
-        logger.info("remote_dream_batch_read_success", { path: url.pathname, status: 200, batch_id: packet.batchId, file_count: packet.files.length, has_more: packet.hasMore });
-        writeJson(response, 200, packet);
-      } catch (error) {
-        const mapped = dreamErrorResponse(error, "Remote dream batch read failed.");
-        logger.warn("remote_dream_batch_read_failure", { path: url.pathname, status: mapped.statusCode, batch_id: decoded.batchId, error_code: mapped.body.error.code });
-        writeJson(response, mapped.statusCode, mapped.body);
-      }
-      return;
-    }
-
-    if (decoded.action === "complete" && request.method === "POST") {
-      const parsedBody = await parseJsonBody(request, { allowEmpty: true });
-      if (isJsonError(parsedBody)) {
-        writeJson(response, parsedBody.statusCode, parsedBody.body);
-        return;
-      }
-      try {
-        const packet = await enqueueWrite(() => completeDreamBatch({ root, request: { ...dreamCompleteRequest(parsedBody), batchId: decoded.batchId } }));
-        logger.info("remote_dream_batch_complete_success", { path: url.pathname, status: 200, batch_id: packet.batchId, updated_count: packet.updatedDocumentIds.length, skipped_count: packet.skippedDocumentIds.length });
-        writeJson(response, 200, packet);
-      } catch (error) {
-        const mapped = dreamErrorResponse(error, "Remote dream batch completion failed.");
-        logger.warn("remote_dream_batch_complete_failure", { path: url.pathname, status: mapped.statusCode, batch_id: decoded.batchId, error_code: mapped.body.error.code });
-        writeJson(response, mapped.statusCode, mapped.body);
-      }
-      return;
-    }
-
-    if (decoded.action === "abandon" && request.method === "POST") {
-      const parsedBody = await parseJsonBody(request, { allowEmpty: true });
-      if (isJsonError(parsedBody)) {
-        writeJson(response, parsedBody.statusCode, parsedBody.body);
-        return;
-      }
-      try {
-        const packet = await enqueueWrite(() => abandonDreamBatch({ root, batchId: decoded.batchId, summary: stringField(parsedBody, "summary") || undefined }));
-        logger.info("remote_dream_batch_abandon_success", { path: url.pathname, status: 200, batch_id: packet.batchId });
-        writeJson(response, 200, packet);
-      } catch (error) {
-        const mapped = dreamErrorResponse(error, "Remote dream batch abandonment failed.");
-        logger.warn("remote_dream_batch_abandon_failure", { path: url.pathname, status: mapped.statusCode, batch_id: decoded.batchId, error_code: mapped.body.error.code });
-        writeJson(response, mapped.statusCode, mapped.body);
-      }
-      return;
-    }
-
-    const usage = decoded.action ? `Use POST for ${url.pathname}.` : `Use GET for ${url.pathname}.`;
-    writeJson(response, 405, errorResponse("method_not_allowed", usage));
-    return;
-  }
-
   if (url.pathname.startsWith(HTTP_MEMORY_ROUTES.documentsPrefix)) {
     const id = decodeMemoryDocumentPath(url.pathname);
     if (id instanceof Error) {
@@ -640,7 +543,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
     return;
   }
 
-  if (request.method === "GET" && (url.pathname === HTTP_MEMORY_ROUTES.overview || url.pathname === HTTP_MEMORY_ROUTES.tree)) {
+  if (request.method === "GET" && url.pathname === HTTP_MEMORY_ROUTES.overview) {
     const limit = optionalPositiveIntegerSearchParam(url, "limit") ?? 10;
     if (limit instanceof Error) {
       writeJson(response, 400, errorResponse("bad_request", limit.message));
@@ -650,7 +553,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
       writeJson(response, 200, await overviewServerMemory({
         root,
         overview: {
-          showFiles: booleanSearchParam(url, "showFiles") || booleanSearchParam(url, "show-files"),
+          showFiles: booleanSearchParam(url, "showFiles"),
           connections: booleanSearchParam(url, "connections"),
           limit,
         },
@@ -661,7 +564,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
     return;
   }
 
-  if (url.pathname === HTTP_MEMORY_ROUTES.overview || url.pathname === HTTP_MEMORY_ROUTES.tree) {
+  if (url.pathname === HTTP_MEMORY_ROUTES.overview) {
     writeJson(response, 405, errorResponse("method_not_allowed", `Use GET for ${url.pathname}.`));
     return;
   }
@@ -898,15 +801,9 @@ export function isJsonError(value: unknown): value is JsonBodyError {
 }
 
 function dreamErrorResponse(error: unknown, fallback: string): { statusCode: number; body: JsonError } {
-  const publicCodes = new Set(["missing_batch", "invalid_batch_id", "invalid_file", "validation_failed", "invalid_state", "corrupt_batch"]);
-  if (error && typeof error === "object" && publicCodes.has(String((error as { code?: unknown }).code)) && typeof (error as { message?: unknown }).message === "string") {
-    const code = (error as { code: string }).code;
-    const statusCode = code === "missing_batch" ? 404
-      : code === "invalid_batch_id" || code === "invalid_file" || code === "validation_failed" ? 400
-        : code === "invalid_state" ? 409
-          : code === "corrupt_batch" ? 422
-            : 500;
-    return { statusCode, body: errorResponse(code, (error as { message: string }).message, safeErrorDetails((error as { details?: Record<string, unknown> }).details)) };
+  const candidate = error as { code?: unknown; message?: unknown } | null;
+  if (candidate?.code === "validation_failed" && typeof candidate.message === "string") {
+    return { statusCode: 400, body: errorResponse("validation_failed", candidate.message) };
   }
   return { statusCode: 500, body: errorResponse("dream_failed", fallback) };
 }
@@ -1049,33 +946,6 @@ function optionalPositiveIntegerSearchParam(url: URL, key: string): number | und
   return parsed;
 }
 
-function dreamCreateRequest(body: Record<string, unknown>) {
-  return {
-    maxFiles: optionalPositiveIntegerField(body, "maxFiles") ?? optionalPositiveIntegerField(body, "max_files"),
-    bytesPerFile: optionalPositiveIntegerField(body, "bytesPerFile") ?? optionalPositiveIntegerField(body, "bytes_per_file"),
-    maxTotalBytes: optionalPositiveIntegerField(body, "maxTotalBytes") ?? optionalPositiveIntegerField(body, "max_total_bytes"),
-    force: booleanField(body, "force"),
-  };
-}
-
-function dreamCompleteRequest(body: Record<string, unknown>) {
-  return {
-    batchId: stringField(body, "batchId"),
-    summary: stringField(body, "summary") || undefined,
-    updatedDocumentIds: stringListField(body, "updatedDocumentIds"),
-    skippedDocumentIds: stringListField(body, "skippedDocumentIds"),
-    operatorNotes: stringField(body, "operatorNotes") || undefined,
-  };
-}
-
-function optionalPositiveIntegerField(body: Record<string, unknown>, key: string): number | undefined {
-  const value = body[key];
-  if (value === undefined) return undefined;
-  const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
-  if (!Number.isInteger(parsed) || parsed <= 0) throw { code: "validation_failed", message: `${key} must be a positive integer.` };
-  return parsed;
-}
-
 function dreamWindowRequest(url: URL): DreamWindowRequest {
   const allowed = new Set(["from", "days", "dateBasis", "offset", "maxFiles", "bytesPerFile", "maxTotalBytes"]);
   const request: Record<string, string | number> = {};
@@ -1091,12 +961,6 @@ function optionalBooleanField(body: Record<string, unknown>, key: string): boole
   if (body[key] === undefined) return undefined;
   if (typeof body[key] !== "boolean") throw new Error(`${key} must be a boolean.`);
   return body[key];
-}
-
-function booleanField(body: Record<string, unknown>, key: string): boolean {
-  const value = body[key];
-  if (value === true || value === "true" || value === "1" || value === 1) return true;
-  return false;
 }
 
 function stringListField(body: Record<string, unknown>, key: string): string[] {

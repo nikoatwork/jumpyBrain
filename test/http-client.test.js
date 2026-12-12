@@ -146,43 +146,6 @@ test("remote HTTP client keeps auth status and code for CLI key diagnostics, nev
   }
 });
 
-test("remote HTTP client uses documented dream routes and JSON bodies", async () => {
-  const { createRemoteMemoryTransport } = await loadClientModule();
-  const calls = [];
-  const transport = createRemoteMemoryTransport({
-    url: "https://memory.example/",
-    apiKey: "secret",
-    fetchImpl: async (url, init = {}) => {
-      calls.push({ url: String(url), init });
-      const pathname = new URL(String(url)).pathname;
-      if (pathname.endsWith("/dream/status")) return jsonResponse({ memory: "all", target: "remote", root: "remote:all", available: true, defaults: {}, caps: {}, warnings: [] });
-      if (pathname.endsWith("/dream/batches") && init.method === "POST") return jsonResponse({ memory: "all", target: "remote", root: "remote:all", batchId: "dream_93000000-0000-4000-8000-000000000001", status: "open", createdAt: "now", expiresAt: "later", files: [], hasMore: false, instructions: [], limits: {}, warnings: [] });
-      if (pathname.endsWith("/complete")) return jsonResponse({ memory: "all", target: "remote", root: "remote:all", batchId: "dream_93000000-0000-4000-8000-000000000001", status: "completed", lastCompletedAt: "now", updatedDocumentIds: [], skippedDocumentIds: [], warnings: [] });
-      if (pathname.endsWith("/abandon")) return jsonResponse({ memory: "all", target: "remote", root: "remote:all", batchId: "dream_93000000-0000-4000-8000-000000000001", status: "abandoned", abandonedAt: "now", warnings: [] });
-      return jsonResponse({ memory: "all", target: "remote", root: "remote:all", batchId: "dream_93000000-0000-4000-8000-000000000001", status: "open", createdAt: "now", expiresAt: "later", files: [], hasMore: false, instructions: [], limits: {}, warnings: [] });
-    },
-  });
-
-  await transport.getDreamStatus();
-  await transport.createDreamBatch({ maxFiles: 3, force: true });
-  await transport.getDreamBatch("dream_93000000-0000-4000-8000-000000000001");
-  await transport.completeDreamBatch({ batchId: "dream_93000000-0000-4000-8000-000000000001", summary: "done" });
-  await transport.abandonDreamBatch("dream_93000000-0000-4000-8000-000000000001", "skip");
-
-  assert.deepEqual(calls.map((call) => new URL(call.url).pathname), [
-    "/memories/all/dream/status",
-    "/memories/all/dream/batches",
-    "/memories/all/dream/batches/dream_93000000-0000-4000-8000-000000000001",
-    "/memories/all/dream/batches/dream_93000000-0000-4000-8000-000000000001/complete",
-    "/memories/all/dream/batches/dream_93000000-0000-4000-8000-000000000001/abandon",
-  ]);
-  assert.equal(calls.every((call) => call.init.headers.get("Authorization") === "Bearer secret"), true);
-  assert.deepEqual(JSON.parse(calls[1].init.body), { maxFiles: 3, force: true });
-  assert.deepEqual(JSON.parse(calls[3].init.body), { batchId: "dream_93000000-0000-4000-8000-000000000001", summary: "done" });
-  assert.deepEqual(JSON.parse(calls[4].init.body), { summary: "skip" });
-});
-
-
 test("HTTP client sends rebuild only and preserves readiness/retrieval across index, status and recall", async () => {
   const { createRemoteMemoryTransport } = await loadClientModule();
   const calls = [];
@@ -224,15 +187,14 @@ function deadlineClock(t) {
   } };
 }
 
-for (const readOnly of [false, true]) test(`rich retrieval owns one custom deadline including preflight=${readOnly}`, async t => {
+for (const readOnly of [false, true]) test(`rich retrieval owns one custom deadline: readOnly=${readOnly}`, async t => {
   const { createRemoteMemoryTransport } = await loadClientModule();
   const clock = deadlineClock(t);
   const signals = [];
   const transport = createRemoteMemoryTransport({ url: "https://memory.example", apiKey: "secret",
-    fetchImpl: async (url, { signal }) => {
+    fetchImpl: async (_url, { signal }) => {
       signals.push(signal);
-      clock.advance(readOnly && signals.length === 1 ? 60_000 : 75_000);
-      if (String(url).endsWith("/status")) return jsonResponse({ readOnlyRetrieval: "lexical-immutable-v1" });
+      clock.advance(75_000);
       assert.equal(signal.aborted, false, "the nested default must not cap the caller deadline");
       return jsonResponse({ results: [], retrieval: { warnings: ["read_only_index"] } });
     },
@@ -264,28 +226,6 @@ for (const abort of [false, true]) test(`retrieval keeps deadline and caller can
   assert.equal(clock.active.size, 0);
   assert.equal(added.mock.callCount(), 1);
   assert.equal(removed.mock.callCount(), 1);
-});
-
-test("compact read-only preflight shares the retrieval deadline and signal", async t => {
-  const { createRemoteMemoryTransport } = await loadClientModule();
-  const clock = deadlineClock(t);
-  const signals = [];
-  const transport = createRemoteMemoryTransport({ url: "https://memory.example", apiKey: "secret",
-    fetchImpl: async (url, { signal }) => {
-      signals.push(signal);
-      if (String(url).endsWith("/status")) {
-        clock.advance(75_000);
-        return jsonResponse({ readOnlyRetrieval: "lexical-immutable-v1" });
-      }
-      clock.advance(45_000);
-      throw signal.reason;
-    },
-  });
-  await assert.rejects(transport.compactSearchMemory("query", 5, { timeoutMs: 120_000, readOnly: true }), error => error.code === "execution_timeout");
-  assert.equal(signals.length, 2);
-  assert.equal(new Set(signals).size, 1);
-  assert.deepEqual(clock.delays, [120_000]);
-  assert.equal(clock.active.size, 0);
 });
 
 test("index and legacy reads retain their single default deadlines", async t => {

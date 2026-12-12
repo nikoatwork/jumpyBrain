@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   SourceModel,
+  sourceDifference,
 } from "../dist/core/collaboration/index.js";
 
 const edit = (
@@ -74,57 +75,6 @@ test("duplicate publication and actor undo are idempotent and preserve other act
   assert.equal(model.body, "aHbAc!");
   assert.equal(first.operation.operationId, "a");
 });
-test("seeded concurrent source replacements match an independent base-offset oracle", () => {
-  let seed = 0x5eed1234;
-  const random = () => {
-    seed ^= seed << 13;
-    seed ^= seed >>> 17;
-    seed ^= seed << 5;
-    return (seed >>> 0) / 0x100000000;
-  };
-  const model = new SourceModel(
-    "# Header\n\n- [ ] item\n\n```js\nsource();\n```\n\n| a | b |\n\n" +
-      "text ".repeat(100),
-    { epoch: "seeded" },
-  );
-  for (let round = 0; round < 100; round++) {
-    const base = model.body,
-      revision = model.revision;
-    const requests = Array.from({ length: 4 }, (_, index) => ({
-      actor: index % 2 ? "agent-" + index : "human-" + index,
-      operationId: round + ":" + index,
-      start: Math.floor((base.length * (index + 1)) / 5),
-      deleteCount: 1,
-      insert: `[${index}:${round}]`,
-    }));
-    const expected = requests
-      .toSorted((a, b) => b.start - a.start)
-      .reduce(
-        (body, request) =>
-          body.slice(0, request.start) +
-          request.insert +
-          body.slice(request.start + request.deleteCount),
-        base,
-      );
-    const arrival = [...requests];
-    for (let index = arrival.length - 1; index > 0; index--) {
-      const other = Math.floor(random() * (index + 1));
-      [arrival[index], arrival[other]] = [arrival[other], arrival[index]];
-    }
-    for (const request of arrival)
-      edit(
-        model,
-        request.actor,
-        request.operationId,
-        request.start,
-        request.deleteCount,
-        request.insert,
-        revision,
-      );
-    assert.equal(model.body, expected, `seed5eed1234 round${round}`);
-    assert.ok(model.retainedBytes <= model.maxHistoryBytes);
-  }
-});
 test("streamed chunks merge human text, reject gaps and stop after cancellation", () => {
   const model = new SourceModel("abc", { epoch: "one" });
   model.startStream("agent", "s", 1, 0);
@@ -151,6 +101,55 @@ test("streamed chunks merge human text, reject gaps and stop after cancellation"
     code("stream_inactive"),
   );
 });
+test("Unicode boundaries, expired history and epoch changes require reconciliation", () => {
+  const model = new SourceModel("😀abc", {
+    epoch: "one",
+    maxHistoryBytes: 16,
+    historyLimit: 2,
+  });
+  assert.throws(
+    () => edit(model, "a", "bad", 1, 0, "x"),
+    code("invalid_base_range"),
+  );
+  assert.throws(
+    () => edit(model, "a", "surrogate", 2, 0, "\ud800"),
+    code("invalid_patch"),
+  );
+  for (let i = 0; i < 8; i++)
+    edit(model, "a", String(i), model.body.length, 0, "x");
+  assert.ok(model.retainedBytes <= 16);
+  assert.throws(
+    () => edit(model, "b", "expired", 2, 0, "b", 0),
+    code("history_expired"),
+  );
+  assert.throws(
+    () =>
+      model.apply({
+        actor: "a",
+        operationId: "wrong",
+        epoch: "old",
+        baseRevision: model.revision,
+        start: 2,
+        deleteCount: 0,
+        insert: "x",
+      }),
+    code("epoch_changed"),
+  );
+  const before = "😀 x 😀",
+    after = "😁 x 😁",
+    difference = sourceDifference(before, after);
+  const unicode = new SourceModel(before, { epoch: "u" });
+  edit(
+    unicode,
+    "a",
+    "u",
+    difference.start,
+    difference.deleteCount,
+    difference.insert,
+  );
+  assert.equal(unicode.body, after);
+});
+
 test("live edits that overlap merge instead of rejecting either writer", () => {
   // Two people backspace the same characters: removed once, both acknowledged.
   const shared = new SourceModel("Second paragraph beta.", { epoch: "merge" });

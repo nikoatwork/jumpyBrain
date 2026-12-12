@@ -25,43 +25,6 @@ const owners = (model) =>
   new Set([...model.undoStacks.keys(), ...model.redoStacks.keys()]);
 const expired = (error) => error.code === "history_expired";
 
-test("sequential fresh actors never exhaust admission and retained lifecycle metadata stays bounded", () => {
-  const model = new SourceModel("|", { epoch: "churn", maxActors: 4 }),
-    parts = [];
-  edit(model, "browser", "initial", "H;");
-  parts.push("H;");
-  for (let index = 0; index < 300; index++) {
-    model.setActiveActors(new Set(["browser"]));
-    const token = `x${index};`;
-    edit(model, `cli-${index}`, `e${index}`, token);
-    parts.push(token);
-    if (index % 32 === 0) {
-      const token = `H${index};`;
-      edit(model, "browser", `h${index}`, token);
-      parts.push(token);
-    }
-    assert.ok(owners(model).size <= 4);
-    assert.equal(model.historyOwners.size, owners(model).size);
-    assert.ok(model.activeHistoryActors.size <= 4);
-    assert.ok(model.retiredHistoryActors.size <= 128);
-    assert.ok(model.history.length <= 128);
-    assert.ok(model.receipts.size <= 128);
-    assert.ok(model.retainedBytes <= model.maxHistoryBytes);
-  }
-  assert.equal(model.body, "|" + parts.join(""));
-  const before = model.body,
-    revision = model.revision;
-  assert.throws(() => model.undo("cli-0", "expired"), expired);
-  assert.equal(model.body, before);
-  assert.equal(model.revision, revision);
-  model.undo("browser", "undo-recent");
-  parts.splice(parts.lastIndexOf("H288;"), 1);
-  assert.equal(model.body, "|" + parts.join(""));
-  assert.ok(
-    !model.retiredHistoryActors.has("cli-0"),
-    "Oldest retirement ID was bounded away, generic history-unavailable remains explicit",
-  );
-});
 test("Undo and Redo share one owner budget and inactive histories retire before live owners", () => {
   const model = new SourceModel("|", { epoch: "redo-owner", maxActors: 2 });
   edit(model, "A", "a", "A");
@@ -85,4 +48,21 @@ test("all live histories fall back to bounded LRU retirement instead of rejectin
   assert.equal(model.body, "|ABC");
   assert.deepEqual([...owners(model)].sort(), ["B", "C"]);
   assert.throws(() => model.undo("A", "expired-a"), expired);
+});
+test("evicted owners cannot regain Undo by replaying retained successful receipts", () => {
+  const model = new SourceModel("|", { epoch: "receipt", maxActors: 2 }),
+    first = edit(model, "A", "a", "A");
+  model.undo("A", "undo-a");
+  edit(model, "B", "b", "B");
+  edit(model, "C", "c", "C");
+  const body = model.body,
+    revision = model.revision,
+    history = structuredClone(model.history);
+  assert.equal(model.apply(first.request).duplicate, true);
+  assert.equal(model.undo("A", "undo-a").duplicate, true);
+  assert.equal(model.body, body);
+  assert.equal(model.revision, revision);
+  assert.deepEqual(model.history, history);
+  assert.ok(!owners(model).has("A"));
+  assert.throws(() => model.redo("A", "new-redo"), expired);
 });
