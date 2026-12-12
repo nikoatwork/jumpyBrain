@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installToast } from "../dist/adapters/http-server/browser-toast.js";
+import { installSystemMessages as installToast } from "../dist/adapters/http-server/browser-system-messages.js";
 
 function harness(t) {
   let now = 0, next = 0, scope = "first";

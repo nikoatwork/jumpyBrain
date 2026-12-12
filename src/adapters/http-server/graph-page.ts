@@ -432,14 +432,6 @@ function readGraphDocument(documentId, options) {
   return graphJson(documentUrl(documentId), options);
 }
 
-function writeGraphDocument(documentId, content, contentHash) {
-  return graphJson(documentUrl(documentId), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", "If-Match": contentHash },
-    body: JSON.stringify({ content, actor: browserActor }),
-  });
-}
-
 function setStatus(text, isError, errorText) {
   const status = $("status");
   status.textContent = text === "loading" ? "Loading map…" : text;

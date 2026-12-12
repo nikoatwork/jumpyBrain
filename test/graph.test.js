@@ -1,4 +1,3 @@
-import { memoryDocumentPath } from "../dist/adapters/http-protocol.js";
 import { createMapController, graphNodeTone } from "../dist/adapters/http-server/map-controller.js";
 import { extractShellFunction as extractFunction } from "./browser-shell-helpers.js";
 import * as documentController from "../dist/adapters/http-server/document-controller.js";
@@ -577,39 +576,23 @@ test("graph page previews unresolved topics and guards missing-ID documents", as
   assert.equal(ctx.state.selected, "node");
 });
 
-test("graph document transport centralizes optional Bearer auth and PUT preconditions", async () => {
+test("graph document transport sends optional Bearer auth", async () => {
   const script = pageScript();
   const requests = [];
   const ctx = {
     feedbackDiagnostics: createFeedbackDiagnostics(),
-    browserActor: { kind: "human", id: "browser:fixture" },
     activeApiKey: "secret", credentialRevision: 0, connectionStatus: "checking",
     renderConnection: () => {},
     fetch: async (url, options) => {
       requests.push({ url, options });
-      return { ok: true, status: 200, json: async () => ({ newContentHash: "sha256:new" }) };
+      return { ok: true, status: 200, json: async () => ({}) };
     },
   };
-  ctx.memoryDocumentPath = memoryDocumentPath;
   ctx.appBasePath = "";
   vm.createContext(ctx);
-  vm.runInContext([
-    extractFunction(script, "appUrl"),
-    extractFunction(script, "graphFetch"),
-    extractFunction(script, "graphJson"),
-    extractFunction(script, "documentUrl"),
-    extractFunction(script, "writeGraphDocument"),
-  ].join("\n"), ctx);
-
-  const documentId = "mem_a0000000-0000-4000-8000-000000000001";
-  await ctx.writeGraphDocument(documentId, "# Changed\n", "sha256:old");
-  assert.equal(requests[0].url, `/memories/all/documents/${documentId}`);
-  assert.equal(requests[0].options.method, "PUT");
+  vm.runInContext([extractFunction(script, "appUrl"), extractFunction(script, "graphFetch")].join("\n"), ctx);
+  await ctx.graphFetch("/memories/all/graph.json");
   assert.equal(requests[0].options.headers.Authorization, "Bearer secret");
-  assert.equal(requests[0].options.headers["Content-Type"], "application/json");
-  assert.equal(requests[0].options.headers["If-Match"], "sha256:old");
-  assert.deepEqual(JSON.parse(requests[0].options.body), { content: "# Changed\n", actor: { kind: "human", id: "browser:fixture" } });
-
   ctx.activeApiKey = "";
   await ctx.graphFetch("/memories/all/graph.json");
   assert.equal("Authorization" in requests[1].options.headers, false);
