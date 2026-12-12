@@ -672,6 +672,7 @@ test("CLI show and update edit local documents by ID with content-hash precondit
   assert.equal(shownJson.content, originalContent);
   assert.match(shownJson.contentHash, /^sha256:[0-9a-f]{64}$/);
   assert.equal(shownJson.frontmatter.source, "manual");
+  assert.ok(shownJson.content.endsWith(shownJson.body) && !shownJson.body.startsWith("---"));
 
   const humanShow = runCli(["show", "--root", tempRoot, "--id", id]);
   assert.equal(humanShow.stdout, [
@@ -726,6 +727,8 @@ test("CLI show and update edit local documents by ID with content-hash precondit
   const stale = runCliFailure(["update", "--root", tempRoot, "--id", id, "--if-match", shownJson.contentHash], { input: revisedContent });
   assert.match(stale.stderr, /content hash is stale/i);
   assert.match(stale.stderr, /Re-run `jumpybrain show --id/);
+  runCli(["index", "--root", tempRoot]);
+  assert.match(runCli(["recall", "--root", tempRoot, "--topic", "revised silver-coyote token", "--json"]).stdout, /notes\/editable\.md/);
 });
 
 test("CLI remember writes editable Markdown memory and updates the index", async t => {
