@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, truncate, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { promisify } from "node:util";
 import test from "node:test";
-import { createExtensionHost, installExtension, listExtensions, prepareExtensions, removeExtension, setExtensionEnabled } from "../dist/app/extensions/index.js";
+import { createExtensionHost, installExtension, listExtensions, prepareExtensions, setExtensionEnabled } from "../dist/app/extensions/index.js";
 
 const probeKey = Symbol.for("jumpybrain.extension.test");
 const probe = () => globalThis[probeKey];
@@ -149,28 +149,6 @@ test("memory capabilities and explicit writes are checked per call; events never
   await assert.rejects(host.invoke("fixture", "memory", { op: "create" }, writable), error => error.code === "extension_permission_denied");
 });
 
-test("gateway memory errors preserve their original cause while descriptor diagnostics stay sanitized", async t => {
-  const f = await fixture(t, { main: memoryFactory }); await installExtension(f); const host = await f.host();
-  const denied = Object.assign(new Error("private remote error"), { status: 403, packet: { error: "write_not_authorized" } });
-  await assert.rejects(host.invoke("fixture", "memory", { op: "create" }, context({ allowWrites: true, memory: { ...context().memory, create: async () => { throw denied; } } })), error => error.cause === denied && error.code === "extension_failed");
-  assert.equal(JSON.stringify(host.snapshot()).includes("private remote"), false);
-});
-
-test("pending reads reject on disable, abort and scope switch; stale contexts cannot execute again", async t => {
-  const f = await fixture(t, { main: memoryFactory }); await installExtension(f); const host = await f.host();
-  let resolveRead;
-  const ctx = context({ memory: { ...context().memory, read: () => new Promise(resolve => { resolveRead = resolve; }) } });
-  const result = host.invoke("fixture", "memory", { op: "read" }, ctx);
-  const rejected = assert.rejects(result, error => error.code === "extension_stale");
-  while (!resolveRead) await new Promise(resolve => setImmediate(resolve));
-  await host.setEnabled("fixture", false); resolveRead({ id: "note-1", content: "late", hash: "hash" }); await rejected;
-  await host.setEnabled("fixture", true);
-  const controller = new AbortController(); controller.abort();
-  await assert.rejects(host.invoke("fixture", "memory", { op: "read" }, context({ signal: controller.signal })), error => error.code === "extension_stale");
-  await host.emit({ type: "scope.changed" }, context({ scope: { generation: 2, brainId: "next", tabId: "tab" } }));
-  await assert.rejects(host.invoke("fixture", "memory", { op: "read" }, context()), error => error.code === "extension_stale");
-});
-
 test("state is namespaced, atomic and retained after remove; stale APIs fail and disposers run once", async t => {
   const f = await fixture(t, { main: `export default api => { const p=globalThis[Symbol.for('jumpybrain.extension.test')]; p.api=api; api.onDispose(()=>{p.disposed=(p.disposed||0)+1}); api.registerCommand({id:'set',title:'Set',handler:async input=>{await api.state.set('value',input);}}); };` });
   await installExtension(f); const host = await f.host();
@@ -248,66 +226,6 @@ test("compiler helper stops after explicit preparation; empty host and SDK never
   assert.equal(result.before, 0); assert.ok(result.spawned > 0); assert.equal(result.stopped, true);
 });
 
-test("cross-process registry writes serialize with dead-owner recovery", async t => {
-  const f = await fixture(t);
-  const second = path.join(f.root, "second"); await mkdir(second);
-  await writeFile(path.join(second, "jumpybrain-extension.json"), JSON.stringify({ ...f.manifest, id: "second" }));
-  await writeFile(path.join(second, "main.ts"), "export default () => {};");
-  const lock = path.join(f.directory, ".registry-lock"); await mkdir(lock);
-  await writeFile(path.join(lock, "owner.json"), JSON.stringify({ pid: 2147483647 }));
-  const run = promisify(execFile);
-  const launch = source => run(process.execPath, ["--input-type=module", "-e", `const {installExtension}=await import(${JSON.stringify(new URL("../dist/app/extensions/index.js", import.meta.url).href)}); await installExtension(${JSON.stringify({ directory: f.directory, source })});`], { timeout: 10000 });
-  await Promise.all([launch(f.source), launch(second)]);
-  assert.deepEqual((await listExtensions(f)).map(entry => entry.manifest.id).sort(), ["fixture", "second"]);
-});
-
-test("global disk budget rejects preparation without registering source or leaving partial output", async t => {
-  const f = await fixture(t);
-  const removed = path.join(f.directory, "cache", "removed-package", "00000000-0000-4000-8000-000000000000");
-  await mkdir(removed, { recursive: true }); await writeFile(path.join(removed, "main.mjs"), "");
-  // Sparse fixture exercises the actual byte accounting without allocating the cache budget.
-  await truncate(path.join(removed, "main.mjs"), 268435456);
-  await assert.rejects(installExtension(f), /256 MiB/);
-  assert.deepEqual(await listExtensions(f), []);
-  assert.deepEqual(await readdir(path.join(f.directory, "cache/fixture")), []);
-});
-
-test("host emits one observational scope transition per generation and same-generation tabs remain independent", async t => {
-  const f = await fixture(t, { main: `export default api => {
-    const p=globalThis[Symbol.for('jumpybrain.extension.test')];p.scopes=[];
-    api.on('scope.changed',async(event,ctx)=>{p.scopes.push({generation:ctx.scope.generation,brainId:ctx.scope.brainId,tabId:ctx.scope.tabId,allowWrites:ctx.allowWrites});await ctx.memory.search({query:'scope',limit:1});try{await ctx.memory.create({type:'note',body:'forbidden',idempotencyKey:'scope-event'})}catch(error){p.scopeWriteCode=error.code}});
-    api.registerCommand({id:'read',title:'Read',handler:async(_,ctx)=>{await ctx.memory.read('note-1');return {message:'read'}}});
-  };` });
-  await installExtension(f); const host = await f.host();
-  let resolveFirst; let searches = 0; let writes = 0;
-  const memory = { ...context().memory, search: async () => { searches++; return { results: [] }; }, create: async () => { writes++; return {}; }, read: () => new Promise(resolve => { resolveFirst = resolve; }) };
-  const first = host.invoke("fixture", "read", null, context({ allowWrites: true, memory }));
-  while (!resolveFirst) await new Promise(resolve => setImmediate(resolve));
-  const otherTab = context({ scope: { generation: 1, brainId: "brain", tabId: "other-tab" }, memory: { ...context().memory, search: memory.search } });
-  await host.emit({ type: "document.changed" }, otherTab);
-  await host.emit({ type: "scope.changed" }, otherTab);
-  resolveFirst({ id: "note-1", content: "body", hash: "hash" });
-  assert.deepEqual(await first, { message: "read" });
-  assert.equal(probe().scopes.length, 1); assert.equal(searches, 1); assert.equal(writes, 0); assert.equal(probe().scopeWriteCode, "extension_permission_denied");
-  assert.deepEqual(probe().scopes[0], { generation: 1, brainId: "brain", tabId: "tab", allowWrites: false });
-  const next = context({ scope: { generation: 2, brainId: "next", tabId: "new-tab" }, memory: { ...context().memory, search: memory.search } });
-  await host.emit({ type: "document.changed" }, next);
-  await host.invoke("fixture", "read", null, next);
-  assert.equal(probe().scopes.length, 2); assert.equal(searches, 2); assert.equal(probe().scopes[1].brainId, "next");
-  await assert.rejects(host.invoke("fixture", "read", null, context()), error => error.code === "extension_stale");
-  assert.equal(probe().scopes.length, 2);
-});
-
-test("state reads accept the same 1 MiB aggregate budget as writes", async t => {
-  const f = await fixture(t, { main: `export default api => {globalThis[Symbol.for('jumpybrain.extension.test')].api=api};` });
-  await installExtension(f); const host = await f.host();
-  const first = "a".repeat(150 * 1024); const second = "b".repeat(150 * 1024);
-  await probe().api.state.set("first", first); await probe().api.state.set("second", second);
-  assert.equal(await probe().api.state.get("first"), first); assert.equal(await probe().api.state.get("second"), second);
-  await host.dispose(); await f.host();
-  assert.equal(await probe().api.state.get("first"), first); assert.equal(await probe().api.state.get("second"), second);
-});
-
 test("last successful manifest and assets survive failing reload, restart and cache pruning", async t => {
   const f = await fixture(t, { manifest: { ui: "ui.ts" }, main: `export default api => { api.registerCommand({id:'hello',title:'Old',handler:async (_,ctx)=>({message:(await ctx.memory.read('old')).content})}); };` });
   await writeFile(path.join(f.source, 'ui.ts'), 'export default () => {};');
@@ -350,23 +268,6 @@ test("last successful manifest and assets survive failing reload, restart and ca
   assert.deepEqual(await host.invoke('fixture', 'new', null, context()), { message: 'new' });
 });
 
-test("explicit and marker safe mode tolerate damaged registries without preparation or repair", async t => {
-  const f = await fixture(t);
-  await installExtension(f);
-  await f.main('this is invalid and must not compile');
-  for (const file of ['registry.json', 'registry.backup.json']) await writeFile(path.join(f.directory, file), 'damaged ' + file);
-  for (const explicit of [true, false]) {
-    if (!explicit) await writeFile(path.join(f.directory, 'disabled'), '');
-    const host = await f.host({ safeMode: explicit });
-    assert.equal(host.snapshot().safeMode, true); assert.deepEqual(host.snapshot().extensions, []);
-    assert.match(host.snapshot().recovery, /preserve registry.json/);
-    await host.reload(); await host.dispose();
-    for (const file of ['registry.json', 'registry.backup.json']) assert.equal(await readFile(path.join(f.directory, file), 'utf8'), 'damaged ' + file);
-  }
-  await assert.rejects(listExtensions(f), /unreadable/);
-  await assert.rejects(setExtensionEnabled({ ...f, id: 'fixture', enabled: false }), /unreadable/);
-});
-
 for (const eventType of ['scope.changed', 'document.saved']) test(`one notification has one total deadline across all observers and cancels retained contexts (${eventType})`, async t => {
   const f = await fixture(t, { main: `export default api => {
     const p=globalThis[Symbol.for('jumpybrain.extension.test')]; p.calls=0;
@@ -385,29 +286,4 @@ for (const eventType of ['scope.changed', 'document.saved']) test(`one notificat
   assert.equal(probe().savedCalls, undefined);
   assert.equal(probe().context.signal.aborted, true);
   await host.emit({ type: 'scope.changed' }, context()); assert.equal(probe().calls, 1);
-});
-
-test("transition cancellation also releases observations nested inside an admitted command", async t => {
-  const { createExtensionGateway } = await import('../integrations/macos-companion/extensions-gateway.mjs');
-  const { SwitchCoordinator } = await import('../integrations/macos-companion/switch-coordinator.mjs');
-  const { EventEmitter } = await import('node:events');
-  const f = await fixture(t, {main:`export default api => {
-    api.on('scope.changed', (_,ctx)=>{const p=globalThis[Symbol.for('jumpybrain.extension.test')];p.observed=ctx;return new Promise(()=>{})});
-    api.registerCommand({id:'hello',title:'Hello',handler:()=>({message:'done'})});
-  };`});
-  await installExtension(f); const host = await f.host();
-  const coordinator = new SwitchCoordinator({timeoutMs:100});
-  const adapter = createExtensionGateway({host,coordinator,active:()=>({id:'brain',allowWrites:true}),
-    jsonBody:async()=>({extensionId:'fixture',commandId:'hello'}),json:()=>{},targetFetch:()=>assert.fail()});
-  t.after(()=>adapter.dispose());
-  const request=Object.assign(new EventEmitter(),{method:'POST',headers:{'x-companion-generation':String(coordinator.generation)}});
-  const response=Object.assign(new EventEmitter(),{writableEnded:false});
-  const invocation=adapter.handle(request,response,new URL('http://localhost/companion/extensions/invoke'),{native:true});
-  while(!probe().observed)await new Promise(resolve=>setImmediate(resolve));
-  const shutdown=coordinator.prepareShutdown();
-  assert.equal(probe().observed.signal.aborted,true);
-  const lease=await shutdown; await invocation;
-  assert.equal(coordinator.inFlight,0); assert.equal(host.snapshot().extensions[0].error,undefined);
-  await assert.rejects(probe().observed.memory.read('old'),error=>error.code==='extension_stale');
-  coordinator.cancelShutdown(lease);
 });

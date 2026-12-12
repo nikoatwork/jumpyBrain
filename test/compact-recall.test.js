@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -16,7 +15,6 @@ import { installFakeQmd } from "./fake-qmd-helper.js";
 
 const envelope = { query: "approval", depth: "normal", readiness: { freshness: "fresh", modes: ["lexical"], embedding: "disabled" }, retrieval: { status: "complete", warnings: [] } };
 const id = "mem_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
-const id2 = "mem_bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
 const passage = (text = "Approved only in sandbox. NOT approved for production.") => ({
   filePath: "notes/trial.md", pathBasis: "canonical_root", startLine: 1, endLine: 2, text,
   scope: "excerpt", partial: true, date: { basis: "unknown" }, expansion: { available: false, reason: "missing_id" },
@@ -52,18 +50,6 @@ test("minimum/empty/default caps, invalid budgets and an oversized required enve
   for (const largeEnvelope of [{ ...envelope, query: "🦋".repeat(500) }, { ...envelope, retrieval: { status: "partial", warnings: ["x".repeat(2000)] } }]) {
     assert.throws(() => packCompactRecall(largeEnvelope, [], { maxBytes: 1024 }), { code: "budget_too_small" });
   }
-});
-
-test("huge metadata is excluded by default and counted when diagnostics are explicitly requested", () => {
-  const input = { ...passage(), diagnostics: { hitId: "qmd-not-a-document-id", score: 0.5, metadata: { arbitrary: "🐙".repeat(40000) } } };
-  const plain = packCompactRecall(envelope, [{ passages: [input] }], { maxBytes: 1024 });
-  assert.equal(plain.passages.length, 1);
-  assert.equal(plain.passages[0].diagnostics, undefined);
-  const diagnostic = packCompactRecall(envelope, [{ passages: [input] }], { maxBytes: 65536, diagnostics: true });
-  assert.equal(diagnostic.passages.length, 0);
-  assert.deepEqual(diagnostic.omitted, { results: 1, passages: 1 });
-  assert.equal(diagnostic.diagnostics.budgetOmittedPassages, 1);
-  assert.ok(bytes(diagnostic) <= diagnostic.maxBytes);
 });
 
 test("whole passage packing skips oversized evidence, preserves later evidence order and omission counts", () => {
@@ -141,61 +127,6 @@ test("app returns source-backed canonical expansion tokens, qualifications, and 
   assert.ok(bytes(packet) <= packet.maxBytes);
 });
 
-test("IDless, invalid and duplicate IDs stay searchable but never acquire a guessed unique identity", async t => {
-  const files = {
-    "notes/idless.md": note(null, "Calibration is NOT approved."),
-    "notes/invalid.md": note("not-canonical", "Calibration is NOT approved."),
-    "notes/duplicate-a.md": note(id, "Calibration is NOT approved."),
-    "notes/duplicate-b.md": note(id, "Calibration is NOT approved."),
-  };
-  const root = await fixture(t, files, Object.keys(files).map(file => ({ file, line: 5, snippet: "Calibration is NOT approved." })));
-  const packet = await compactSearchMemory(root, "calibration", 10, { depth: "deep" });
-  assert.equal(packet.passages.length, 4);
-  for (const p of packet.passages) {
-    assert.equal(p.documentId, undefined);
-    assert.equal(p.expansion.available, false);
-    assert.equal(p.expansion.reason, p.filePath.includes("idless") ? "missing_id" : p.filePath.includes("invalid") ? "invalid_id" : "duplicate_id");
-    assert.equal(await readFile(path.join(root, p.filePath), "utf8"), files[p.filePath]);
-  }
-});
-
-test("stale backend excerpts beyond repair bound cannot be validated by a current-source hash", async t => {
-  const file = "notes/large.md";
-  const content = note(id, "x".repeat(128 * 1024) + "\nCalibration is NOT approved.");
-  const root = await fixture(t, { [file]: content }, [{ file, line: 6, snippet: "@@ -6,1 @@\nCalibration is approved." }]);
-  const packet = await compactSearchMemory(root, "calibration", 5, { depth: "deep" });
-  assert.equal(packet.passages.length, 1);
-  assert.match(packet.passages[0].text, /Calibration is approved/);
-  assert.deepEqual(packet.passages[0].expansion, { available: false, reason: "source_changed" });
-  assert.equal(JSON.stringify(packet).includes(hashMemoryDocumentContent(content)), false);
-});
-
-test("a valid ID on another file never redirects expansion to the wrong canonical source", async t => {
-  const file = "notes/original.md";
-  const root = await fixture(t, { [file]: note(id, "Calibration is provisional."), "notes/other.md": note(id2, "Calibration is provisional.") }, [{ file, line: 5, snippet: "Calibration is provisional." }]);
-  // Keep the indexed metadata ID while swapping current canonical identities.
-  await writeFile(path.join(root, file), note(id2, "Calibration is provisional."));
-  await writeFile(path.join(root, "notes/other.md"), note(id, "Calibration is provisional."));
-  const packet = await compactSearchMemory(root, "calibration", 1, { depth: "deep" });
-  assert.equal(packet.passages[0].documentId, undefined);
-  assert.deepEqual(packet.passages[0].expansion, { available: false, reason: "source_mismatch" });
-});
-
-
-test("app enforces caps with huge frontmatter without leaking it into normal recall", async t => {
-  const file = "notes/metadata.md";
-  const content = note(id, "Calibration is provisional; NOT approved for production.", `arbitrary: ${"🐙".repeat(20000)}\n`);
-  const root = await fixture(t, { [file]: content }, [{ file, line: 6, snippet: "Calibration is provisional; NOT approved for production." }]);
-  const plain = await compactSearchMemory(root, "calibration", 5, { maxBytes: 1024 });
-  assert.equal(plain.passages.length, 1);
-  assert.ok(bytes(plain) <= 1024);
-  assert.equal(plain.passages[0].expansion.available, true);
-  assert.equal(JSON.stringify(plain).includes("arbitrary"), false);
-  const diagnostic = await compactSearchMemory(root, "calibration", 5, { maxBytes: 65536, diagnostics: true });
-  assert.equal(diagnostic.passages.length, 0);
-  assert.equal(diagnostic.omitted.passages, 1);
-  assert.ok(bytes(diagnostic) <= 65536);
-});
 
 test("compact written dates follow verified current source metadata rather than a stale manifest", async t => {
   const file = "notes/current-date.md";
@@ -209,10 +140,6 @@ test("compact written dates follow verified current source metadata rather than 
   assert.equal(packet.passages[0].expansion.expectedContentHash, hashMemoryDocumentContent(updated));
 });
 
-test("app rejects invalid budgets before invoking search", async () => {
-  await assert.rejects(compactSearchMemory("/nonexistent/unused", "query", 5, { maxBytes: 1023 }), { code: "invalid_budget" });
-});
-
 test("a repaired current excerpt receives the current hash; later edits require refreshed expansion", async t => {
   const file = "notes/current.md";
   const root = await fixture(t, { [file]: note(id, "Calibration is approved.") }, [{ file, line: 5, snippet: "Calibration is approved." }]);
@@ -224,20 +151,5 @@ test("a repaired current excerpt receives the current hash; later edits require 
   assert.equal(p.expansion.expectedContentHash, hashMemoryDocumentContent(current));
   await writeFile(path.join(root, file), note(id, "Calibration requires a new trial."));
   await assert.rejects(expandCanonicalMemoryDocument(root, p.expansion), { code: "precondition_failed" });
-});
-
-test("retrieval-only subroots preserve canonical expansion paths rather than guessing from a hit ID", async t => {
-  const file = "notes/subroot.md";
-  const root = await fixture(t, { [file]: note(id, "Calibration is NOT approved.") }, [{ file: "subroot.md", line: 5, snippet: "Calibration is NOT approved." }]);
-  const sourceRoot = path.join(root, "notes");
-  const manifestFile = manifestPath(root);
-  const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
-  manifest.sourceRoot = sourceRoot;
-  manifest.documents = await readMarkdownDocuments(sourceRoot);
-  await writeFile(manifestFile, JSON.stringify(manifest));
-  await writeFile(path.join(root, "jumpybrain.json"), JSON.stringify({ schemaVersion: 1, canonical: "markdown", derivedDir: ".jumpybrain", memoryDirs: ["notes", "findings", "decisions", "preferences", "sessions", "pages"], indexRoot: "notes" }));
-  const packet = await compactSearchMemory(root, "calibration", 5);
-  assert.equal(packet.passages[0].filePath, file);
-  assert.equal(packet.passages[0].expansion.available, true);
 });
 

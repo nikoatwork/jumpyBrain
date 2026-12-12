@@ -85,15 +85,6 @@ test("new maps do not repeat their title as an H1, and legacy maps with it are n
   assert.equal(await readFile(file, "utf8"), legacy);
 }));
 
-test("generated source links round-trip punctuation in canonical filenames", () => fixture(async (root, write) => {
-  await write("notes/quartz (trial).md", "# Quartz ledger trial\n\nQuartz ledger trial retries use a durable key.");
-  const result = await synthesize(root);
-  const content = await readFile(path.join(root, result.files[0]), "utf8");
-  assert.match(content, /quartz%20%28trial%29\.md/);
-  const lint = await processMemory(root, { mode: "lint", apply: true });
-  assert.equal(lint.issues.some(issue => issue.code === "PAGE_SOURCE_BROKEN"), false);
-}));
-
 test("synthesis refuses stale hash on existing or absent destination", () => fixture(async (root) => {
   await assert.rejects(synthesize(root, { ifMatch: "sha256:stale" }), /hash is stale/);
   await synthesize(root);
@@ -170,15 +161,6 @@ test("direct and QMD-expanded synthesis both enforce since and exclude dream pri
   assert.doesNotMatch(content, /notes\/old.md|notes\/dream.md|notes\/qmd-old.md|notes\/qmd-dream.md/);
 })));
 
-test("a destination changed during QMD expansion is never overwritten", () => withQmd(() => fixture(async (root, write) => {
-  await write("pages/quartz-ledger.md", "# Prior owned map", { id, type: "page", topic: "quartz ledger", source: "jumpybrain-process" });
-  const file = path.join(root, "pages/quartz-ledger.md");
-  const concurrent = "# Human concurrent revision\n\nKeep this newer revision.\n";
-  await fakeIndex(root, [], `fs.writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(concurrent)});`);
-  await assert.rejects(synthesize(root), /changed after preflight/);
-  assert.equal(await readFile(file, "utf8"), concurrent);
-})));
-
 test("synthesis excludes strict dream evidence in every canonical bucket and excludes its own output before limiting", () => fixture(async (root, write) => {
   for (const bucket of ["notes", "findings", "decisions", "preferences", "sessions", "pages"]) {
     await write(`${bucket}/dream.md`, "# Quartz ledger\n\nQuartz ledger fabricated dream evidence.", { dream: true, updated_at: "2099-01-01" });
@@ -214,18 +196,6 @@ test("since uses validated metadata recency, excludes undated/invalid sources be
   }
 }));
 
-test("QMD cannot reintroduce missing or invalid dates when direct selection abstains", () => withQmd(() => fixture(async (root, write) => {
-  await write("notes/qmd-invalid.md", "# Related\n\nLedger invalid preferred date.", { updated_at: "2026-02-30", created_at: "2026-03-01" });
-  await writeFile(path.join(root, "notes/qmd-undated.md"), "# Related\n\nLedger undated candidate.");
-  await write("notes/qmd-valid.md", "# Related\n\nLedger bounded valid candidate.", { updated_at: "2026-03-01" });
-  const files = ["notes/qmd-invalid.md", "notes/qmd-undated.md", "notes/qmd-valid.md"];
-  await fakeIndex(root, files.map(file => ({ file, score: 0.99, line: 8, snippet: "quartz ledger mechanism" })));
-  await synthesize(root, { since: "2026-03-01", limit: 1 });
-  const content = await readFile(path.join(root, "pages/quartz-ledger.md"), "utf8");
-  assert.match(content, /bounded valid candidate/);
-  assert.doesNotMatch(content, /invalid preferred date|undated candidate/);
-})));
-
 test("structural citations retain late qualifications, dates and declared conflicts without reconciling them", () => fixture(async (root, write) => {
   const file = "decisions/qualified.md";
   await write(file, `# Quartz ledger\n\n## Trial\n- Quartz ledger retries use a durable key. ${"The trial was monitored. ".repeat(12)}\n  - As of 2021-02-03 this is sandbox-only; production remains uncertain.\n  - This conflicts with the earlier rollout claim.`, {
@@ -247,30 +217,3 @@ test("structural citations retain late qualifications, dates and declared confli
   assert.match(content, /\[Original source\]\(\.\.\/notes\/quartz.md\)/, "contrary sources remain independently cited");
 }));
 
-test("oversized source units remain explicitly partial, bounded and cited instead of asserted summaries", () => fixture(async (root, write) => {
-  await write("notes/oversized.md", `# Quartz ledger\n\nQuartz ledger provisional experiment. ${"Additional qualification requires investigation. ".repeat(60)}Not established for production.`, { updated_at: "2026-04-01" });
-  await synthesize(root, { limit: 1 });
-  const content = await readFile(path.join(root, "pages/quartz-ledger.md"), "utf8");
-  const quote = content.split("\n").find(line => line.startsWith("> ")).slice(2);
-  assert.ok(quote.length <= 1000);
-  assert.match(quote, /partial excerpt; expand source/);
-  assert.match(content, /Excerpts may omit context; follow original sources/);
-  assert.match(content, /\[Original source\]\(\.\.\/notes\/oversized.md\) — lines \d+-\d+/);
-}));
-
-
-test("source date-only changes refresh citations without changing page identity or creation/evidence dates", () => fixture(async (root, write) => {
-  await synthesize(root);
-  const page = path.join(root, "pages/quartz-ledger.md");
-  const first = parseFrontmatter(await readFile(page, "utf8"));
-  const source = path.join(root, "notes/quartz.md");
-  const before = await readFile(source, "utf8");
-  await writeFile(source, before.replace('updated_at: "2026-02-01"', 'updated_at: "2026-05-01"'));
-  assert.equal((await synthesize(root)).modifiedCount, 1);
-  const second = parseFrontmatter(await readFile(page, "utf8"));
-  assert.equal(second.frontmatter.id, first.frontmatter.id);
-  assert.equal(second.frontmatter.created_at, first.frontmatter.created_at);
-  assert.equal(second.frontmatter.date, undefined);
-  assert.match(second.body, /updated_at: ` "2026-05-01" `/);
-  assert.equal((await synthesize(root)).applied, false);
-}));

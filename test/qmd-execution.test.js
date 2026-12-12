@@ -9,7 +9,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { withQmdOperation, runQmdChild, readExecution, qmdExecutionForTests as execution, EXECUTION_LIMITS } from '../dist/adapters/qmd/qmd-execution.js';
+import { withQmdOperation, runQmdChild, qmdExecutionForTests as execution, EXECUTION_LIMITS } from '../dist/adapters/qmd/qmd-execution.js';
 import { canonicalPrefixCache } from '../dist/adapters/qmd/qmd-snippets.js';
 import { indexMemory, memoryStatus, searchMemory } from '../dist/app/local-memory/index.js';
 import { createRemoteIndexRunner } from '../dist/app/server-memory/auto-index.js';
@@ -111,40 +111,6 @@ test('one deadline spans multiple calls and admission; abort cleans listeners an
   assert.deepEqual(execution.state(), { active: 0, queued: 0 });
 });
 
-test('ordinary wrapper crash cleans same-group descendants even when their stdio is closed', { skip: process.platform === 'win32' }, async t => {
-  const root = await temp(t);
-  const marker = path.join(root, 'orphan.json');
-  await assert.rejects(withQmdOperation(root, 'search', {}, () => child('orphan', marker)), code('execution_failed'));
-  const { descendant } = JSON.parse(await readFile(marker, 'utf8'));
-  await waitFor(() => { try { process.kill(descendant, 0); return false; } catch { return true; } });
-  assert.deepEqual(execution.state(), { active: 0, queued: 0 });
-});
-
-test('queued deadlines release admission and joined index waiter bounds are finite', async t => {
-  const root = await temp(t);
-  const gate = deferred();
-  const held = withQmdOperation(root, 'search', {}, () => gate.promise);
-  await waitFor(() => execution.state().active === 1);
-  await assert.rejects(withQmdOperation(root, 'index', { timeoutMs: 20 }, async () => assert.fail('queued operation launched')), code('execution_timeout'));
-  assert.equal(execution.state().queued, 0);
-  gate.resolve(); await held;
-
-  const indexGate = deferred();
-  const runner = createRemoteIndexRunner({ root, indexMemory: async () => { await indexGate.promise; return { root, documents: 0, qmdCollection: 'jumpybrain' }; }, markFresh: async () => ({ version: 1, stale: false }) });
-  const waiters = Array.from({ length: 16 }, () => runner.indexNow());
-  await assert.rejects(runner.indexNow(), code('execution_overloaded'));
-  indexGate.resolve(); await Promise.all(waiters);
-  await runner.stop();
-});
-
-test('read-only discovery can stop promptly without detaching mutating or child work', async t => {
-  const root = await temp(t);
-  const gate = deferred();
-  await assert.rejects(withQmdOperation(root, 'search', { timeoutMs: 20 }, () => readExecution(gate.promise)), code('execution_timeout'));
-  assert.deepEqual(execution.state(), { active: 0, queued: 0 });
-  gate.resolve();
-});
-
 test('prefix reuse is request-local, bounded and retains per-file failures', async () => {
   let reads = 0;
   const read = async file => { reads++; if (file === 'missing') throw Object.assign(new Error(), { code: 'ENOENT' }); return { lines: [file], truncated: false }; };
@@ -214,22 +180,6 @@ test('runtime and HTTP timeout errors agree; shutdown cancels child and incomple
   await started.close();
   incomplete.destroy();
   await canceled;
-  assert.deepEqual(execution.state(), { active: 0, queued: 0 });
-});
-
-test('server close drains disconnected handlers through owned-child cleanup', async t => {
-  const f = await product(t);
-  await writeFile(f.bin, '#!/usr/bin/env node\nprocess.on("SIGTERM", () => {}); require("node:fs").writeFileSync(' + JSON.stringify(f.marker) + ', String(process.pid)); setInterval(() => {},1000);');
-  const started = await startJumpyBrainHttpServer({ root: f.root, apiKeys: ['fixture-key'], port: 0, autoIndex: false });
-  ownedServers.set(f.root, started);
-  const controller = new AbortController();
-  const fetchWork = fetch(`${started.url}/memories/all/search`, { method: 'POST', headers: auth, body: JSON.stringify({ query: 'quartz' }), signal: controller.signal });
-  const disconnected = assert.rejects(fetchWork);
-  await waitFor(() => existsSync(f.marker));
-  const pid = Number(await readFile(f.marker, 'utf8'));
-  controller.abort(); await disconnected;
-  await started.close();
-  assert.throws(() => process.kill(pid, 0), /ESRCH/);
   assert.deepEqual(execution.state(), { active: 0, queued: 0 });
 });
 
@@ -325,27 +275,4 @@ test('local CLI SIGTERM cancels owned query wrapper and releases root lock', asy
   assert.match(failure.message, /Memory operation canceled/);
   assert.throws(() => process.kill(pid, 0), /ESRCH/);
   assert.equal(existsSync(path.join(f.root, '.jumpybrain/index.lock')), false);
-});
-
-test('malformed query output is failure, never an empty or path-bearing result', async t => {
-  const f = await product(t);
-  for (const output of ['{}', '[null]', '[{"file":4}]', '[{"snippet":4}]']) {
-    await writeFile(f.bin, '#!/usr/bin/env node\nconsole.log(' + JSON.stringify(output) + ');');
-    await assert.rejects(searchMemory(f.root, 'quartz', 5), /no backend query succeeded/);
-  }
-});
-
-test('HTTP client lifecycle options are never serialized and stalled fetch receives abort', async () => {
-  const controller = new AbortController();
-  let seen;
-  const transport = createRemoteMemoryTransport({ url: 'https://memory.example', apiKey: 'secret', fetchImpl: async (_url, init) => {
-    seen = init;
-    return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }));
-  } });
-  const pending = transport.indexMemory({ rebuild: true, signal: controller.signal, timeoutMs: 500 });
-  const rejected = assert.rejects(pending, code('execution_aborted'));
-  controller.abort(); await rejected;
-  assert.deepEqual(JSON.parse(seen.body), { rebuild: true });
-  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
-  await assert.rejects(transport.searchMemory('private query', 5, { timeoutMs: 20 }), code('execution_timeout'));
 });

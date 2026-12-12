@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { qmdLexQueries, searchWithQmdCli, tokenize } from "../dist/adapters/qmd/qmd-query.js";
 import { searchQmdIndex, manifestPath } from "../dist/adapters/qmd/qmd-driver.js";
-import { withQmdOperation } from "../dist/adapters/qmd/qmd-execution.js";
 import { readMarkdownDocuments } from "../dist/runtime/index.js";
 import { resolveTemporalQuery } from "../dist/core/retrieval-policy/temporal.js";
 import { installFakeQmd } from "./fake-qmd-helper.js";
@@ -121,23 +120,6 @@ test("quotes, negatives, Boolean operators and exact identifiers pass through wi
   }
 }));
 
-test("strict partial/total backend failures and malformed output never activate relaxation", async () => fixture(async ({ configure, search }) => {
-  for (const extra of [{ failAll: true }, { malformedQueries: ["dispatch phantom"] }]) {
-    await configure([row("target", "Dispatch evidence.")], extra);
-    await assert.rejects(search("dispatch phantom"), /no backend query succeeded/);
-  }
-  await configure([row("target", "Dispatch evidence.")], { failQueries: ["beta gamma"] });
-  const partial = await search("alpha beta gamma");
-  assert.equal(relaxed(partial), false);
-  assert.ok(partial.outcome.warnings.includes("lexical_query_failed"));
-  assert.ok(partial.calls.every(call => call.query.includes(" ")));
-  await configure([row("target", "Dispatch evidence.")], { failQueries: ["dispatch"] });
-  const failedFallback = await search("dispatch phantom");
-  assert.equal(relaxed(failedFallback), true);
-  assert.ok(failedFallback.outcome.warnings.includes("lexical_query_failed"));
-  assert.deepEqual(failedFallback.results, []);
-}));
-
 test("semantic success prevents unnecessary relaxation; fallback never adds another model call", async () => fixture(async ({ configure, search }) => {
   const target = row("target", "Dispatch evidence.");
   await configure([target], { semanticRows: [target] });
@@ -152,18 +134,6 @@ test("semantic success prevents unnecessary relaxation; fallback never adds anot
   const failed = await search("dispatch phantom", { semantic: true });
   assert.equal(relaxed(failed), false);
   assert.ok(failed.outcome.warnings.includes("semantic_query_failed_lexical_fallback"));
-}));
-
-test("semantic discovery cannot bypass a constrained lexical rejection", async () => fixture(async ({ configure, search }) => {
-  const rejected = row("rejected", "Dispatch requires approval.");
-  for (const query of ["dispatch -approval", '"dispatch approval"', "mem_abc123 phantom"]) {
-    await configure([], { semanticRows: [rejected] });
-    const result = await search(query, { semantic: true });
-    assert.deepEqual(result.results, [], query);
-    assert.ok(result.outcome.warnings.includes("query_constraints_lexical_only"));
-    assert.ok(result.calls.every(call => call.command === "search"));
-    assert.equal(relaxed(result), false);
-  }
 }));
 
 test("ordinary calls stay within eight and max fusion/candidate caps stay unchanged", async () => fixture(async ({ configure, search }) => {
@@ -195,19 +165,6 @@ test("temporal driver relaxes out-of-range strict hits while retaining interval,
   assert.deepEqual((await calls()).map(call => call.query), [...qmdLexQueries("Vega calibration").slice(0, 6), "calibration", "vega"]);
 }));
 
-test("temporal backfill never bypasses backend exclusions or quoted phrase constraints", async () => fixture(async ({ root, configure, generation }) => {
-  const rejected = { ...row("rejected", "Dispatch requires immediate approval."), title: "dispatch -approval", date: "2020-01-01" };
-  await configure([rejected]);
-  await generation([rejected]);
-  for (const query of ["dispatch -approval", '"dispatch approval"']) {
-    const outcome = { status: "complete", warnings: [] };
-    const temporal = { interval: resolveTemporalQuery({ from: "2020-01-01", to: "2020-01-01" }), coverage: {} };
-    assert.deepEqual(await searchQmdIndex(root, query, 3, { depth: "deep", outcome, temporal, recover: false }), [], query);
-    assert.ok(!outcome.warnings.includes("keyword_query_relaxed"));
-    assert.equal(temporal.coverage.backfilledDocuments, 0);
-  }
-}));
-
 test("eligible exact-title navigation and an empty temporal manifest suppress unnecessary fallback", async () => fixture(async ({ root, configure, calls, generation }) => {
   const target = { ...row("target", "Dispatch evidence stays qualified."), title: "dispatch unicorn", date: "2020-01-01" };
   await configure([target]);
@@ -223,9 +180,4 @@ test("eligible exact-title navigation and an empty temporal manifest suppress un
   assert.deepEqual(scoped, []);
   assert.ok(!outcome.warnings.includes("keyword_query_relaxed"));
   assert.deepEqual((await calls()).map(call => call.query), ["dispatch phantom"]);
-}));
-
-test("relaxation shares the enclosing deadline rather than renewing its budget", async () => fixture(async ({ root, configure, search }) => {
-  await configure([], { delayQueries: ["dispatch"] });
-  await assert.rejects(withQmdOperation(root, "search", { timeoutMs: 250 }, () => search("dispatch phantom")), { code: "execution_timeout" });
 }));

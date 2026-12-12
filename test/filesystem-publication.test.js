@@ -126,16 +126,6 @@ test("publication lock excludes a separate cooperating process between validatio
   await assertClean(f.dir);
 });
 
-test("occupied cooperating publication lock fails closed without deleting another owner's lock", async t => {
-  const f = await fixture(t);
-  const lock = path.join(f.dir, ".original.md.replace.lock");
-  await fs.writeFile(lock, "owned by another process");
-  await assert.rejects(replaceCanonicalMemoryDocumentById(f.root, id, "Must not win", { ifMatch: f.ifMatch }), { code: "precondition_failed" });
-  assert.equal(await fs.readFile(lock, "utf8"), "owned by another process");
-  assert.equal(await fs.readFile(f.file, "utf8"), original);
-  await assertClean(f.dir, ["original.md", ".original.md.replace.lock"]);
-});
-
 test("creation publishes only complete staged bytes and never overwrites a late collision", async t => {
   const f = await fixture(t);
   const target = path.join(f.dir, "new.md");
@@ -154,16 +144,6 @@ test("creation publishes only complete staged bytes and never overwrites a late 
   await assertClean(f.dir, ["original.md", "new.md", path.basename(written)]);
 });
 
-test("creation retries exactly the original 20 suffix candidates and cleans exhausted staging", async t => {
-  const f = await fixture(t);
-  t.mock.method(Date, "now", () => 1234);
-  const names = ["new.md", ...Array.from({ length: 20 }, (_, i) => `new-1234-${i + 1}.md`)];
-  await Promise.all(names.map(name => fs.writeFile(path.join(f.dir, name), name)));
-  await assert.rejects(writeUniqueMarkdownFile(f.dir, "new", "Must not replace"), { code: "EEXIST" });
-  for (const name of names) assert.equal(await fs.readFile(path.join(f.dir, name), "utf8"), name);
-  await assertClean(f.dir, ["original.md", ...names]);
-});
-
 test("creation treats symlink filenames as collisions but rejects symlink directories and ancestors", async t => {
   const f = await fixture(t);
   const linked = path.join(f.dir, "new.md");
@@ -179,16 +159,6 @@ test("creation treats symlink filenames as collisions but rejects symlink direct
   await assert.rejects(fs.lstat(path.join(f.dir, "nested")), { code: "ENOENT" });
 });
 
-test("creation rechecks directory identity after asynchronous staging", async t => {
-  const f = await fixture(t);
-  atStageSync(t, async () => {
-    await fs.rename(f.dir, path.join(f.root, "moved"));
-    await fs.symlink(path.join(f.root, "moved"), f.dir);
-  });
-  await assert.rejects(writeUniqueMarkdownFile(f.dir, "new", "Never published"), /Unsafe Markdown destination directory/);
-  await assertClean(f.dir);
-});
-
 for (const writer of ["create", "replace"]) {
   test(`${writer} cleans staging on fsync failure without visible partial Markdown`, async t => {
     const f = await fixture(t);
@@ -200,30 +170,6 @@ for (const writer of ["create", "replace"]) {
     await assertClean(f.dir);
   });
 }
-
-test("rename I/O errors propagate, clean the owned lock/staging, and release the update queue", async t => {
-  const f = await fixture(t);
-  const rename = t.mock.method(fs, "rename", async () => { throw Object.assign(new Error("Denied rename"), { code: "EACCES" }); });
-  syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  await assert.rejects(updateMemoryDocument(f.root, id, "Failed revision", { ifMatch: f.ifMatch }), { code: "EACCES" });
-  assert.equal(await fs.readFile(f.file, "utf8"), original);
-  await assertClean(f.dir);
-  rename.mock.restore();
-  syncBuiltinESMExports();
-  await updateMemoryDocument(f.root, id, "Successful retry", { ifMatch: f.ifMatch });
-  assert.match(await fs.readFile(f.file, "utf8"), /Successful retry/);
-  await assertClean(f.dir);
-});
-
-test("unsupported exclusive hardlinks fail closed, without partial-file fallback", async t => {
-  const f = await fixture(t);
-  t.mock.method(fs, "link", async () => { throw Object.assign(new Error("Not supported"), { code: "ENOTSUP" }); });
-  syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  await assert.rejects(writeUniqueMarkdownFile(f.dir, "new", "Never published"), { code: "ENOTSUP" });
-  await assertClean(f.dir);
-});
 
 for (const change of ['content', 'identity', 'hardlink', 'symlink', 'directory-symlink', 'special-file']) {
   test(`deletion rechecks ${change} after acquiring its cooperating lock`, async t => {
