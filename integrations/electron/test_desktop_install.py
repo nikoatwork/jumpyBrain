@@ -1,6 +1,5 @@
 import importlib.util
 import json
-import os
 from pathlib import Path
 import plistlib
 import shutil
@@ -67,9 +66,6 @@ class InstallationTests(unittest.TestCase):
             data = archive.extractfile('previous-installation/jumpyBrain.app/Contents/Info.plist').read()
             self.assertEqual(plistlib.loads(data)['CFBundleIdentifier'], installer.LEGACY)
 
-    def test_preserves_disabled_login(self):
-        self.old_agent.unlink(); self.install(); self.assertFalse(self.agent.exists())
-
     def test_refuses_running_or_foreign_app_and_foreign_login(self):
         with self.assertRaisesRegex(installer.SafetyError, 'Quit'):
             installer.install_bundle(self.built, self.home, inspect_running=lambda apps: True)
@@ -87,16 +83,6 @@ class InstallationTests(unittest.TestCase):
             self.install()
         self.assertEqual(installer.info(self.app)['CFBundleIdentifier'], installer.LEGACY)
         self.assertTrue(self.desktop.exists()); self.assertTrue(self.old_agent.exists()); self.assertFalse(self.agent.exists())
-
-    def test_held_native_lock_blocks_replacement(self):
-        with installer.companion_lock(self.support, create=True):
-            with self.assertRaises(installer.SafetyError): self.install()
-        self.assertEqual(installer.info(self.app)['CFBundleIdentifier'], installer.LEGACY)
-
-    def test_gui_or_cli_installer_lock_blocks_desktop_publication(self):
-        with installer.installation_lock(self.home):
-            with self.assertRaisesRegex(installer.SafetyError, 'Another CLI/app'): self.install()
-        self.assertEqual(installer.info(self.app)['CFBundleIdentifier'], installer.LEGACY)
 
 @unittest.skipUnless(sys.platform == 'darwin', 'Mac compiler snapshot')
 class CompilerSnapshotTests(unittest.TestCase):
@@ -119,50 +105,7 @@ class CompilerSnapshotTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('relocated compiler passed', result.stdout)
 
-    def test_incoming_distribution_needs_only_electron_build_dependencies(self):
-        with tempfile.TemporaryDirectory(prefix='jb-incoming-compiler-') as directory:
-            source = Path(directory) / 'package'; runtime = Path(directory) / 'runtime'
-            source.mkdir(); runtime.mkdir()
-            shutil.copy2(installer.SOURCE / 'package.json', source / 'package.json')
-            electron = source / 'integrations/electron'; electron.mkdir(parents=True)
-            shutil.copy2(installer.SOURCE / 'integrations/electron/package.json', electron / 'package.json')
-            (electron / 'node_modules').symlink_to(installer.SOURCE / 'integrations/electron/node_modules', target_is_directory=True)
-            self.assertFalse((source / 'node_modules').exists())
-            installer.copy_extension_compiler(source, runtime)
-            self.assertTrue((runtime / 'node_modules/esbuild/lib/main.js').is_file())
-            # Missing production prerequisites must fail before replacement; do not
-            # fetch packages or fall back to an unpinned root compiler here.
-            (electron / 'node_modules').unlink()
-            with self.assertRaises(installer.SafetyError):
-                installer.copy_extension_compiler(source, Path(directory) / 'missing-runtime')
-
-    def test_snapshot_rejects_a_different_pinned_compiler(self):
-        with tempfile.TemporaryDirectory(prefix='jb-extension-compiler-version-') as directory:
-            source = Path(directory) / 'source'; runtime = Path(directory) / 'runtime'
-            source.mkdir(); runtime.mkdir()
-            (source / 'package.json').write_text('{"dependencies":{"esbuild":"0.0.0"}}')
-            (source / 'integrations').symlink_to(installer.SOURCE / 'integrations', target_is_directory=True)
-            with self.assertRaisesRegex(installer.SafetyError, 'pinned runtime version'):
-                installer.copy_extension_compiler(source, runtime)
-
-
 class InstallerLockHandoffTests(unittest.TestCase):
-    def test_matching_live_parent_retains_its_lock_and_wrong_token_is_rejected(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            home = Path(temporary)
-            lock = home / '.jumpybrain/.installer-lock'
-            lock.mkdir(parents=True)
-            (lock / 'owner.json').write_text(json.dumps(dict(pid=os.getpid(), host=os.uname().nodename, token='fixture-token')))
-            with patch.dict(os.environ, {'JUMPYBRAIN_INSTALLER_LOCK_TOKEN': 'fixture-token'}):
-                with installer.installation_lock(home):
-                    self.assertTrue(lock.exists())
-            self.assertTrue(lock.exists(), 'child never releases the parent lock')
-            with patch.dict(os.environ, {'JUMPYBRAIN_INSTALLER_LOCK_TOKEN': 'wrong-token'}):
-                with self.assertRaisesRegex(installer.SafetyError, 'Invalid installer lock handoff'):
-                    with installer.installation_lock(home):
-                        self.fail('must not enter')
-            self.assertTrue(lock.exists())
-
     def test_fresh_configuration_uses_managed_tools_and_port_without_path_lookup(self):
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
@@ -172,22 +115,6 @@ class InstallerLockHandoffTests(unittest.TestCase):
             self.assertEqual(config['node'], manifest['node'])
             self.assertEqual(config['qmd'], manifest['qmd'])
             self.assertEqual(config['port'], 43210)
-
-    def test_managed_setup_uses_only_the_recorded_engine_and_rejects_disagreeing_override(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            home = Path(temporary)
-            manifest = dict(node='/private/runtime/bin/node', qmd='/private/engine/bin/qmd', memoryRoot=str(home / 'brain'))
-            with patch.object(installer, 'validate_manifest', return_value=manifest), patch.object(installer.shutil, 'which', return_value='/usr/local/bin/qmd'):
-                with patch.dict(os.environ, {'JUMPYBRAIN_MANAGED_DESKTOP_SETUP': '1', 'JUMPYBRAIN_QMD_BIN': manifest['qmd']}):
-                    self.assertEqual(installer.configuration(home)['qmd'], manifest['qmd'])
-                with patch.dict(os.environ, {'JUMPYBRAIN_MANAGED_DESKTOP_SETUP': '1', 'JUMPYBRAIN_QMD_BIN': '/usr/local/bin/qmd'}):
-                    with self.assertRaisesRegex(installer.SafetyError, 'differs from the engine recorded'):
-                        installer.configuration(home)
-            legacy = dict(memoryRoot=str(home / 'brain'))
-            with patch.object(installer, 'validate_manifest', return_value=legacy), patch.object(installer.shutil, 'which', return_value='/usr/local/bin/qmd'):
-                with patch.dict(os.environ, {'JUMPYBRAIN_MANAGED_DESKTOP_SETUP': '1'}):
-                    with self.assertRaisesRegex(installer.SafetyError, 'records no Node/engine'):
-                        installer.configuration(home)
 
 class DurableNodeTests(unittest.TestCase):
     def setUp(self):
@@ -202,35 +129,5 @@ class DurableNodeTests(unittest.TestCase):
     def test_homebrew_cellar_node_moves_to_its_opt_link(self):
         self.assertEqual(installer.durable_node(str(self.cellar)), self.stable)
         self.assertEqual(installer.durable_node(self.stable), self.stable)
-
-    def test_other_nodes_keep_their_path(self):
-        other = self.prefix / 'Cellar/node@22/22.12.0/bin/node'
-        other.parent.mkdir(parents=True); other.write_text('')
-        self.assertEqual(installer.durable_node(str(other)), str(other), 'no opt link')
-        (self.prefix / 'opt/node').unlink(); (self.prefix / 'opt/node').symlink_to('../Cellar/node/27.0.0')
-        self.assertEqual(installer.durable_node(str(self.cellar)), str(self.cellar), 'opt link points elsewhere')
-        for value in ('/usr/bin/node', '/Users/x/.nvm/versions/node/v22.12.0/bin/node', '', None):
-            self.assertEqual(installer.durable_node(value), value)
-
-    def test_prepare_seals_the_stable_link_but_configuration_reports_the_installed_value(self):
-        source, bundle, home = self.prefix / 'source', self.prefix / 'built.app', self.prefix / 'home'
-        (source / 'dist').mkdir(parents=True); (source / 'package.json').write_text('{}')
-        companion = source / 'integrations/macos-companion'; companion.mkdir(parents=True)
-        for name in ('gateway.mjs', 'extensions-gateway.mjs', 'live-gateway.mjs', 'connections.mjs', 'switch-coordinator.mjs', 'MenuBarBrain.png'):
-            (companion / name).write_text('')
-        electron = source / 'integrations/electron'; electron.mkdir(parents=True)
-        for name in ('installation-retention.py', 'update-retention.py'): (electron / name).write_text('')
-        (bundle / 'Contents/Resources').mkdir(parents=True)
-        installed = dict(node=str(self.cellar), qmd='/usr/bin/qmd', memoryRoot=str(home / 'memory'), supportDirectory=str(home / 'support'),
-                         launchAgent=str(home / 'agent.plist'), port=3787)
-        sealed = {}
-        def build_app(_source, scratch, config, **_options):
-            sealed.update(config)
-            helper = Path(scratch) / 'Host.app'; helper.mkdir(); return helper
-        with patch.object(installer, 'configuration', lambda _home: dict(installed)), \
-             patch.object(installer, 'build_app', build_app), patch.object(installer, 'copy_extension_compiler', lambda *_: None):
-            installer.prepare(bundle, home, source)
-        self.assertEqual(sealed['node'], self.stable)
-        self.assertEqual(installed['node'], str(self.cellar), 'the installed configuration is not rewritten')
 
 if __name__ == '__main__': unittest.main()

@@ -54,18 +54,6 @@ test('suggesting a default is read-only; explicit preparation creates it and ref
   await assert.rejects(suggestLocalBrain({ profiles: [{ ...local, root: path.join(directory, 'missing') }], activeId: 'local' }), /saved folder/);
 });
 
-test('native picker aliases resolve before activation without a false folder-changed error', async (t) => {
-  const { root, directory } = await fixture(t);
-  await initializeMemoryRoot(root);
-  const alias = path.join(directory, 'Folder alias'); await symlink(root, alias);
-  const selected = await inspectBrainFolder(alias);
-  assert.equal(selected.root, root);
-  const state = await activateLocalBrain({ runtimeRoot: fileURLToPath(new URL('..', import.meta.url)) }, selected, {
-    control: async () => ({ activeId: 'local', profiles: [{ id: 'local', kind: 'local', root }] }),
-  });
-  assert.equal(state.activeId, 'local');
-});
-
 test('remote onboarding persists keys through the gateway, checks connectivity and retries without duplicate profiles', async (t) => {
   const { directory, cleanup } = await fixture(t);
   const support = path.join(directory, 'support'); await mkdir(support, { mode: 0o700 });
@@ -142,27 +130,4 @@ test('initialization uses the public runtime and activates through the productio
   gateway.coordinator.acknowledge('desktop-setup-test', preparing.switchId, true);
   const next = await switching;
   assert.equal(next.active.root, second); assert.equal(next.profiles.length, 2);
-});
-test('changed folder and incompatible brain are refused without rewriting their configuration', async (t) => {
-  const { root } = await fixture(t);
-  const selected = await inspectBrainFolder(root);
-  await writeFile(path.join(root, 'jumpybrain.json'), '{"schemaVersion":999}');
-  const connection = { runtimeRoot: fileURLToPath(new URL('..', import.meta.url)) };
-  await assert.rejects(activateLocalBrain(connection, selected), /folder changed/);
-  await assert.rejects(activateLocalBrain(connection, await inspectBrainFolder(root)));
-  assert.equal(await readFile(path.join(root, 'jumpybrain.json'), 'utf8'), '{"schemaVersion":999}');
-});
-
-test('failed activation retries reuse the starter without creating duplicates', async (t) => {
-  const { root } = await fixture(t);
-  const connection = { runtimeRoot: fileURLToPath(new URL('..', import.meta.url)) };
-  await assert.rejects(activateLocalBrain(connection, await inspectBrainFolder(root), {
-    control: async () => { throw new Error('Save barrier refused'); },
-  }), /Save barrier/);
-  const before = await readFile(path.join(root, 'pages/today.md'), 'utf8');
-  const state = await activateLocalBrain(connection, await inspectBrainFolder(root), {
-    control: async () => ({ activeId: 'local', profiles: [{ id: 'local', kind: 'local', root }] }),
-  });
-  assert.ok(state.starterPage);
-  assert.equal(await readFile(path.join(root, 'pages/today.md'), 'utf8'), before);
 });

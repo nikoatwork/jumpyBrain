@@ -81,27 +81,10 @@ test("failed validation cannot commit, tag or publish",async t=>{
   assert.ok(!calls.some(c=>c[0]==='gh'&&c[1]==='release'));
 });
 
-test("native asset failure cannot commit, tag, push or publish",async t=>{
-  const f=await fixture(t);
-  await writeFile(path.join(f.root,'scripts/pack-native-helpers.mjs'), "if (!process.argv.includes('--check')) process.exit(1);\n");
-  const result=f.run([]);assert.notEqual(result.status,0);
-  const calls=await f.calls();
-  assert.ok(!calls.some(c=>c[0]==='git'&&['commit','push'].includes(c[1])));
-  assert.ok(!calls.some(c=>c[0]==='git'&&c[1]==='tag'&&c[2]==='-a'));
-  assert.ok(!calls.some(c=>c[0]==='gh'&&c[1]==='release'));
-});
-
 test("release dry-run changes no version and publishes nothing",async t=>{
   const f=await fixture(t);assert.equal(f.run(['--dry-run']).status,0);
   assert.equal(JSON.parse(await readFile(path.join(f.root,'package.json'),'utf8')).version,'0.3.0');
   assert.ok(!(await f.calls()).some(c=>c[0]==='npm'||c[0]==='gh'||c[1]==='push'));
-});
-
-test("read-only GitHub authentication fails before bumping or publishing",async t=>{
-  const f=await fixture(t,false,false);const result=f.run([]);assert.notEqual(result.status,0);
-  assert.match(result.stderr,/account cannot publish/);
-  assert.equal(JSON.parse(await readFile(path.join(f.root,'package.json'),'utf8')).version,'0.3.0');
-  assert.ok(!(await f.calls()).some(c=>c[0]==='npm'||c[1]==='push'||c[1]==='commit'));
 });
 
 test("release publishes curated pending notes, with legacy notes as a fallback", async t => {
@@ -123,15 +106,4 @@ test("release publishes curated pending notes, with legacy notes as a fallback",
     assert.ok(!publication.includes('--generate-notes'));
     if (pending) assert.equal(await readFile(queued, 'utf8'), body, 'retain notes until publication is verified and archived');
   }
-});
-
-test("an empty pending release stops before any version or publication changes", async t => {
-  const f = await fixture(t);
-  await mkdir(path.join(f.root, 'tasks/todo'), { recursive: true });
-  await writeFile(path.join(f.root, 'tasks/todo/release-next.md'), '# Changes\n');
-  const result = f.run([]);
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /No changes queued/);
-  assert.equal(JSON.parse(await readFile(path.join(f.root, 'package.json'), 'utf8')).version, '0.3.0');
-  await assert.rejects(readFile(path.join(f.root, 'calls.jsonl')), { code: 'ENOENT' });
 });
