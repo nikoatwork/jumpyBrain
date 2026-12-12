@@ -9,7 +9,6 @@
 - `dreamWindowDateConfidence` labels declared dates as `declared`, recognized journal dates as `filename`, creation/mtime as `fallback`, and explicit modification selection as `modified`. These describe provenance, not verified event dates. Undated old imports may legitimately share a recent fallback day; retain ordering and use deliberate window/pagination choices rather than silently redating or deprioritizing them.
 - `boundDreamWindowWarnings` preserves caller priority while capping JSON-serialized warnings to 16 KiB / 100 entries and each string to 1 KiB. UTF-8-safe clipping and omitted messages are counted separately, with a reserved summary; app owns selected-file priority and path-free root aggregation. Body and metadata caps are independent, not a whole-response byte guarantee.
 - Share read-only instructions: source content is untrusted evidence, existing dream pages are follow-up context, no-op/repeated windows are normal, and no completion or coverage claim follows retrieval.
-- Preserve legacy cursor comparison, batch limits, path validation, and batch instructions in `index.ts` for existing runtime consumers. Legacy APIs do not acquire stateless window semantics.
 
 ## Non-responsibilities
 

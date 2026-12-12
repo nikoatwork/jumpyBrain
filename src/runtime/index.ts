@@ -1,12 +1,6 @@
 export * from "../core/index.js";
 export * from "../app/writing/index.js";
 export type {
-  DreamAbandonResult,
-  DreamBatch,
-  DreamCompleteRequest,
-  DreamCompleteResult,
-  DreamCreateRequest,
-  DreamStatus,
   DreamWindow,
   DreamWindowRequest,
   DreamWindowRange,
@@ -39,7 +33,7 @@ export type {
 export { ensureSavedMemoryIndexed } from "../app/creation.js";
 export { processMemory } from "../app/processing/index.js";
 export { compactSearchMemory, serializeCompactRecall, type CompactRecallOptions, type CompactRecallPacket, type CompactRecallPassage, expandMemoryDocument, memoryStatus as memoryRootStatus, ensureMemoryDocumentIds, ensureMemoryIndexed, graphMemory, indexMemory, overviewMemory, readMemoryDocument, searchMemory, updateMemoryDocument } from "../app/local-memory/index.js";
-export { getDreamWindow, abandonDreamBatch, createDreamBatch, getDreamBatch, getDreamStatus, completeDreamBatch } from "../app/dream/index.js";
+export { getDreamWindow } from "../app/dream/index.js";
 
 import { packageVersion } from "../adapters/package-info/index.js";
 import { initializeMemoryRoot as initializeCoreMemoryRoot } from "../core/index.js";

@@ -374,19 +374,9 @@ test("server-memory orchestration lives in app use cases behind thin HTTP routes
     "src/app/server-memory/state.ts",
     "src/app/server-memory/idempotency.ts",
   ];
-  const compatibilityFiles = [
-    "src/adapters/http-server/auto-index.ts",
-    "src/adapters/http-server/state.ts",
-    "src/adapters/http-server/idempotency.ts",
-  ];
 
-  for (const file of [...requiredAppUseCaseFiles, ...compatibilityFiles]) {
+  for (const file of requiredAppUseCaseFiles) {
     assert.equal(existsSync(path.join(srcRoot, "..", file)), true, `${file} should exist`);
-  }
-
-  for (const file of compatibilityFiles) {
-    const text = await readFile(path.join(srcRoot, "..", file), "utf8");
-    assert.match(text.trim(), /^export \* from "\.\.\/\.\.\/app\/server-memory\//, `${file} should be a thin compatibility export to app server-memory use cases`);
   }
 
   const httpRouteImports = [
