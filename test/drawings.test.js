@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, symlink, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, symlink, rm, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { initializeMemoryRoot, listDrawings, readDrawing, createDrawing, saveDrawing, renameDrawing, deleteDrawing,
   isDrawingName, drawingNameFromReference, rewriteDrawingMentions } from '../dist/runtime/index.js';
 import { startJumpyBrainHttpServer } from '../dist/server/index.js';
@@ -104,6 +105,18 @@ test('unsupported, linked and corrupt drawing files are refused without repair',
   assert.equal(await readFile(path.join(directory, 'Broken.excalidraw'), 'utf8'), '{nope', 'corrupt files are never reset');
 });
 
+test('a crashed writer does not block later saves, while a live writer does', async t => {
+  const root = await fixture(t);
+  const created = await createDrawing(root, 'Plan');
+  const lock = path.join(root, 'drawings', '.write.lock');
+  await writeFile(lock, JSON.stringify({ pid: 2 ** 22 + 12345 }) + '\n');
+  const saved = await saveDrawing(root, 'Plan', scene([rectangle('a')]), created.contentHash);
+  await writeFile(lock, JSON.stringify({ pid: process.pid }) + '\n');
+  await assert.rejects(saveDrawing(root, 'Plan', scene(), saved.contentHash), e => e.code === 'drawing_busy');
+  await rm(lock);
+  assert.equal((await readDrawing(root, 'Plan')).contentHash, saved.contentHash);
+});
+
 test('drawing mention rewrites touch only exact body mentions outside code', () => {
   const source = [
     '---', 'id: mem_00000000-0000-4000-8000-0000000000b1', 'related: "[[Plan.excalidraw]]"', '---', '',
@@ -203,6 +216,24 @@ test('the drawing editor is a public, content-free frame served apart from the n
   for (const route of traversals) {
     assert.equal(drawingStaticResponse('GET', new URL(route, 'http://x').pathname).status, 404, route);
     assert.equal(drawingStaticResponse('GET', route).status, 404, route);
+  }
+});
+
+test('the lazy drawing bundle stays within its reviewed weight and never ships CJK or CDN fonts', async () => {
+  const base = new URL('../dist/adapters/http-server/drawing-app/', import.meta.url);
+  let bytes = 0;
+  const names = await readdir(base, { recursive: true });
+  for (const name of names) { const info = await stat(new URL(name, base)); if (info.isFile()) bytes += info.size; }
+  // Measured 3.95 MB; see docs/build-footprint.md before raising.
+  assert.ok(bytes < 4_200_000, 'review the drawing editor if its files exceed 4.2 MB');
+  assert.ok(gzipSync(await readFile(new URL('drawing.js', base))).length < 245_000, 'review the drawing entry beyond 245 KB gzip');
+  assert.equal(names.some(name => /Xiaolai/.test(name)), false);
+  assert.equal(names.some(name => /locales/.test(name)), false);
+  assert.match(await readFile(new URL('LICENSES.txt', base), 'utf8'), /node_modules\/@excalidraw\/excalidraw[\s\S]*MIT License/);
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  for (const name of ['@excalidraw/excalidraw', 'react', 'react-dom']) {
+    assert.match(pkg.devDependencies[name], /^\d+\.\d+\.\d+$/, name + ' is pinned and bundled at build time');
+    assert.equal(name in pkg.dependencies, false);
   }
 });
 
