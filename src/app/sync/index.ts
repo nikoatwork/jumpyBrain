@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { compareInventories, planRemoteMigration, type InventoryDrawing, type MemoryInventory, type MigrationAction, type MigrationPlan, type SyncReport } from "../../core/sync/compare.js";
+import { compareInventories, type InventoryDrawing, type MemoryInventory, type MigrationAction, type MigrationPlan, type SyncReport } from "../../core/sync/compare.js";
 import type { DrawingList, DrawingRecord } from "../../core/drawings/model.js";
 import { listServerMemoryFiles } from "../server-memory/folder-explorer.js";
 import { listDrawingFiles, readDrawingFile } from "../../core/drawings/store.js";
