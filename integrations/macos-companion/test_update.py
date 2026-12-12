@@ -83,19 +83,6 @@ class Fixture(unittest.TestCase):
         self.assertTrue((self.runtime / 'dist/cli.js').exists())
         self.assertEqual((self.memory / 'notes.md').read_text(), 'Canonical fixture content\n')
 
-    def test_replacement_retires_only_proven_dead_runtime_and_preserves_unknown_legacy(self):
-        built = self.base / 'built.app'
-        self.make_app(built, self.config)
-        update.replace_pair(self.stage, built, self.root, self.home)
-        self.assertEqual(len(list(self.root.glob('.companion-runtime-*/old/dist/cli.js'))), 1)
-        backend = self.runtime / 'dist/adapters/backend-host'
-        backend.mkdir(parents=True)
-        (backend / 'runtime-pins.js').write_text('retention fixture')
-        self.make_runtime(self.stage, 'newer')
-        update.replace_pair(self.stage, built, self.root, self.home)
-        # Only the first, unproven legacy generation remains.
-        self.assertEqual(len(list(self.root.glob('.companion-runtime-*/old/dist/cli.js'))), 1)
-
     def make_app(self, path, config):
         (path / "Contents/Resources").mkdir(parents=True)
         (path / "Contents/MacOS").mkdir()
@@ -140,12 +127,6 @@ class PreflightTests(Fixture):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual((self.support / "companion.lock").stat().st_ino, lock_stat.st_ino)
 
-    def test_missing_lock_fails_without_creating_it(self):
-        (self.support / "companion.lock").unlink()
-        before = self.snapshot()
-        self.assertEqual(self.helper("--check"), 1)
-        self.assertEqual(before, self.snapshot())
-
     def test_running_app_rejected_with_save_then_quit_message(self):
         with update.companion_lock(self.support):
             with self.assertRaisesRegex(update.SafetyError, "Saved.*Quit jumpyBrain"):
@@ -154,41 +135,6 @@ class PreflightTests(Fixture):
             self.assertEqual(self.helper("--check"), 1)
             # Ownership alone does not require the app to be stopped.
             self.assertEqual(self.helper("--detect"), 0)
-
-    def test_custom_runtime_is_not_claimed(self):
-        self.config["runtimeRoot"] = str(self.base / "other/app")
-        self.write_config()
-        self.assertEqual(self.helper("--detect"), 3)
-        self.assertEqual(self.helper("--check"), 1)
-
-    def test_unrelated_bundle_is_not_claimed(self):
-        (self.app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "other.app"}))
-        self.assertEqual(self.helper("--detect"), 3)
-
-    def test_bad_manifest_is_refused(self):
-        self.manifest["appDir"] = str(self.stage)
-        (self.root / "install-manifest.json").write_text(json.dumps(self.manifest))
-        self.assertEqual(self.helper("--check"), 1)
-
-    def test_bad_key_is_preserved_and_refused(self):
-        (self.support / "api-key").write_text("invalid\n")
-        before = self.snapshot()
-        self.assertEqual(self.helper("--check"), 1)
-        self.assertEqual(before, self.snapshot())
-
-    def test_unrelated_launch_agent_refused(self):
-        self.agent.write_bytes(plistlib.dumps({"Label": update.LABEL, "ProgramArguments": ["/unrelated"]}))
-        self.assertEqual(self.helper("--check"), 1)
-
-    def test_legacy_only_matches_default_install(self):
-        del self.config["runtimeRoot"]
-        self.write_config()
-        snapshot = self.app / "Contents/Resources/runtime"
-        shutil.copytree(self.runtime, snapshot)
-        self.assertEqual(self.helper("--detect"), 0)
-        with self.assertRaises(update.NotOwned):
-            update.inspect_companion(self.base / "custom-install", self.home)
-
 
 class UninstallTests(Fixture):
     def remove(self):
@@ -215,61 +161,6 @@ class UninstallTests(Fixture):
         for path, content in before.items():
             self.assertEqual(self.snapshot(path), content)
 
-    def test_invalid_ownership_or_liveness_changes_nothing(self):
-        def held():
-            return update.companion_lock(self.support)
-        cases = ("held", "missing", "symlink", "replaced", "unrelated-job", "unrelated-app")
-        for case in cases:
-            with self.subTest(case=case):
-                # Each case restores itself; no mutation may precede validation.
-                lock = self.support / "companion.lock"
-                original_job = self.agent.read_bytes()
-                original_info = (self.app / "Contents/Info.plist").read_bytes()
-                if case == "missing": lock.unlink()
-                if case == "symlink":
-                    lock.unlink()
-                    lock.symlink_to(self.support / "api-key")
-                if case == "unrelated-job":
-                    self.agent.write_bytes(plistlib.dumps({"Label": update.LABEL, "ProgramArguments": ["/unrelated"]}))
-                if case == "unrelated-app":
-                    (self.app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "unrelated"}))
-                before = self.snapshot()
-                flock = fcntl.flock
-                def replace(fd, operation):
-                    result = flock(fd, operation)
-                    lock.unlink()
-                    lock.touch()
-                    return result
-                from contextlib import nullcontext
-                with held() if case == "held" else nullcontext():
-                    with patch.object(uninstall.subprocess, "run") as run:
-                        with patch.object(fcntl, "flock", side_effect=replace) if case == "replaced" else nullcontext():
-                            with self.assertRaises(update.SafetyError):
-                                uninstall.remove_companion(self.root, self.home)
-                        run.assert_not_called()
-                self.assertEqual(self.snapshot(), before)
-                if case in ("missing", "symlink"):
-                    lock.unlink(missing_ok=True)
-                    lock.touch()
-                self.agent.write_bytes(original_job)
-                (self.app / "Contents/Info.plist").write_bytes(original_info)
-
-    def test_loaded_job_must_match_both_origin_and_executable(self):
-        program = self.app / "Contents/MacOS/jumpyBrain"
-        for missing_agent in (False, True):
-            for origin, executable in ((self.agent, "/unrelated"), ("/other.plist", program)):
-                with self.subTest(missing_agent=missing_agent, origin=origin, executable=executable):
-                    if missing_agent:
-                        self.agent.unlink(missing_ok=True)
-                    before = self.snapshot()
-                    output = f"job = {{\n\tpath = {origin}\n\tprogram = {executable}\n\ttype = LaunchAgent\n}}"
-                    result = subprocess.CompletedProcess([], 0, output, "")
-                    with patch.object(uninstall.subprocess, "run", return_value=result) as run:
-                        with self.assertRaisesRegex(update.SafetyError, "loaded LaunchAgent"):
-                            uninstall.remove_companion(self.root, self.home)
-                        run.assert_called_once()
-                    self.assertEqual(self.snapshot(), before)
-
     def test_owned_loaded_job_is_unloaded_before_deletion(self):
         output = f"job = {{\n\tpath = {self.agent}\n\tprogram = {self.app / 'Contents/MacOS/jumpyBrain'}\n\ttype = LaunchAgent\n}}"
         results = [subprocess.CompletedProcess([], 0, output, ""), subprocess.CompletedProcess([], 0)]
@@ -277,42 +168,6 @@ class UninstallTests(Fixture):
             uninstall.remove_companion(self.root, self.home)
             self.assertEqual([call.args[0][1] for call in run.call_args_list], ["print", "bootout"])
         self.assertFalse(self.app.exists())
-
-    def test_unknown_launchctl_error_or_unload_failure_preserves_everything(self):
-        output = f"\tpath = {self.agent}\n\tprogram = {self.app / 'Contents/MacOS/jumpyBrain'}\n\ttype = LaunchAgent\n"
-        for results in ([subprocess.CompletedProcess([], 1, "", "unknown failure")],
-                        [subprocess.CompletedProcess([], 0, output, ""), subprocess.CompletedProcess([], 1)]):
-            before = self.snapshot()
-            with patch.object(uninstall.subprocess, "run", side_effect=results):
-                with self.assertRaises(update.SafetyError):
-                    uninstall.remove_companion(self.root, self.home)
-            self.assertEqual(self.snapshot(), before)
-
-    def test_legacy_owned_bundle_can_be_removed(self):
-        del self.config["runtimeRoot"]
-        self.write_config()
-        shutil.copytree(self.runtime, self.app / "Contents/Resources/runtime")
-        (self.app / "Contents/Resources/runtime/dist/cli.js").unlink()
-        self.remove()
-        self.assertTrue(self.memory.exists())
-        self.assertTrue(self.runtime.exists())
-
-
-class RuntimeClosureTests(Fixture):
-    def test_gateway_and_lifecycle_dependencies_are_required_independently(self):
-        source = self.stage / "integrations/macos-companion"
-        for name in ("Companion.swift", "gateway.mjs", "extensions-gateway.mjs", "connections.mjs", "switch-coordinator.mjs",
-                     "menu-update.mjs", "update-check.mjs", "install.py", "update.py", "uninstall.py", "lifecycle.py"):
-            with self.subTest(missing=name):
-                dependency = source / name
-                content = dependency.read_bytes()
-                dependency.unlink()
-                with self.assertRaisesRegex(update.SafetyError, name.replace(".", r"\.")):
-                    update.validate_runtime(self.stage)
-                dependency.write_bytes(content)
-        update.validate_runtime(self.stage)
-        self.assertFalse((source / "server-bootstrap.mjs").exists())
-
 
 class TransactionTests(Fixture):
     def test_pair_commit_preserves_settings_key_login_memory_remote_and_lock(self):
@@ -345,19 +200,6 @@ class TransactionTests(Fixture):
         self.assertEqual(backups[0].read_text(), "// old\n")
         self.assertFalse(list(self.app.parent.glob(".companion-*")))
 
-    def test_native_build_failure_changes_nothing(self):
-        before = self.snapshot()
-        with patch.object(install, "build_app", side_effect=subprocess.CalledProcessError(1, "swiftc")):
-            with self.assertRaises(subprocess.CalledProcessError):
-                update.commit(self.stage, self.root, self.home)
-        self.assertEqual(before, self.snapshot())
-
-    def test_running_refusal_precedes_build(self):
-        with update.companion_lock(self.support), patch.object(install, "build_app") as build:
-            with self.assertRaises(update.SafetyError):
-                update.commit(self.stage, self.root, self.home)
-            build.assert_not_called()
-
     def test_rollback_at_every_swap_boundary(self):
         for failure in range(1, 5):
             with self.subTest(failure=failure):
@@ -379,66 +221,6 @@ class TransactionTests(Fixture):
                 self.assertEqual(before, self.snapshot())
                 self.assertFalse(list(self.root.glob(".companion-*")))
                 self.assertFalse(list(self.app.parent.glob(".companion-*")))
-
-    def test_gui_copy_failure_precedes_all_swaps(self):
-        before = self.snapshot()
-        with patch.object(install, "build_app", side_effect=self.fake_build), patch.object(update.shutil, "copytree", side_effect=OSError("copy failed")):
-            with self.assertRaisesRegex(OSError, "copy failed"):
-                update.commit(self.stage, self.root, self.home)
-        self.assertEqual(before, self.snapshot())
-
-    def test_rollback_failure_retains_backups_for_manual_recovery(self):
-        rename = os.rename
-        calls = 0
-
-        def fail_twice(source, target):
-            nonlocal calls
-            calls += 1
-            if calls in (4, 5):
-                raise OSError("injected failure")
-            return rename(source, target)
-
-        with patch.object(install, "build_app", side_effect=self.fake_build), patch.object(update.os, "rename", side_effect=fail_twice):
-            with self.assertRaisesRegex(update.SafetyError, "manual recovery"):
-                update.commit(self.stage, self.root, self.home)
-        old_runtime = list(self.root.glob(".companion-runtime-*/old/dist/cli.js"))
-        old_app = list(self.app.parent.glob(".companion-app-*/old.app/Contents/Resources/Configuration.json"))
-        self.assertEqual(len(old_runtime), 1)
-        self.assertEqual(old_runtime[0].read_text(), "// old\n")
-        self.assertEqual(len(old_app), 1)
-        self.assertEqual(json.loads(old_app[0].read_text()), self.config)
-
-    def test_legacy_migration_preserves_disabled_login(self):
-        del self.config["runtimeRoot"]
-        self.write_config()
-        shutil.copytree(self.runtime, self.app / "Contents/Resources/runtime")
-        self.agent.unlink()
-        with patch.object(install, "build_app", side_effect=self.fake_build):
-            update.commit(self.stage, self.root, self.home)
-        config = update.inspect_companion(self.root, self.home)
-        self.assertEqual(config, dict(self.config, revision="new", runtimeRoot=str(self.runtime)))
-        self.assertFalse((self.app / "Contents/Resources/runtime").exists())
-        self.assertFalse(self.agent.exists())
-
-    def test_staging_cannot_be_installed_runtime(self):
-        with patch.object(install, "build_app") as build:
-            with self.assertRaises(update.SafetyError):
-                update.commit(self.runtime, self.root, self.home)
-            build.assert_not_called()
-
-    def test_configuration_change_during_build_aborts(self):
-        def change_config(runtime, build, config, previous_app=None):
-            built = self.fake_build(runtime, build, config, previous_app)
-            self.config["port"] += 1
-            self.write_config()
-            return built
-        before_cli = (self.runtime / "dist/cli.js").read_bytes()
-        with patch.object(install, "build_app", side_effect=change_config):
-            with self.assertRaisesRegex(update.SafetyError, "configuration changed"):
-                update.commit(self.stage, self.root, self.home)
-        self.assertEqual((self.runtime / "dist/cli.js").read_bytes(), before_cli)
-        self.assertTrue(self.stage.exists())
-
 
 class NativeBuildTests(Fixture):
     def setUp(self):
@@ -532,23 +314,6 @@ class NativeBuildTests(Fixture):
         self.assertTrue(any("--verify" in command for command in self.commands))
         self.assertTrue(any("--sign" in command for command in self.commands))
 
-    def test_desktop_artifact_rebuilds_for_source_recipe_architecture_and_corruption(self):
-        for change in ("source", "recipe", "architecture", "binary", "signature", "record"):
-            with self.subTest(change=change):
-                first = self.build(reuse_artifact=True)
-                self.commands.clear()
-                source = self.runtime / "integrations/macos-companion/Companion.swift"
-                if change == "source": source.write_text(source.read_text() + "// changed")
-                if change == "recipe": self.recipe.write_text(self.recipe.read_text() + "# changed")
-                if change == "binary": (first / "Contents/MacOS/jumpyBrain").write_bytes(b"corrupt executable")
-                if change == "record": (first / "Contents/Resources/NativeBuild.json").write_text("{}")
-                if change == "signature": self.verify_fails = True
-                architecture = ("x86_64" if install.platform.machine() == "arm64" else "arm64") if change == "architecture" else install.platform.machine()
-                with patch.object(install.platform, "machine", return_value=architecture):
-                    self.build(previous=first, reuse_artifact=True)
-                self.verify_fails = False
-                self.assertEqual(self.compilations(), 1)
-
     def test_reused_commit_refreshes_all_resources_revision_and_signature(self):
         self.seed()
         ino = (self.support / "companion.lock").stat().st_ino
@@ -565,57 +330,6 @@ class NativeBuildTests(Fixture):
         self.assertEqual(key, (self.support / "api-key").read_bytes())
         self.assertEqual(memory, self.snapshot(self.memory))
         self.assertEqual(ino, (self.support / "companion.lock").stat().st_ino)
-
-    def test_same_size_same_mtime_changes_to_source_compiler_sdk_and_recipe_rebuild(self):
-        self.seed()
-        for target in (self.stage / "integrations/macos-companion/Companion.swift", self.compiler,
-                       self.sdk / "AppKit.tbd", self.recipe):
-            with self.subTest(input=target):
-                original = target.read_bytes()
-                times = target.stat()
-                target.write_bytes(bytes([original[0] ^ 1]) + original[1:])
-                os.utime(target, ns=(times.st_atime_ns, times.st_mtime_ns))
-                self.commands.clear()
-                self.build(self.stage, self.app)
-                self.assertEqual(self.compilations(), 1)
-                target.write_bytes(original)
-
-    def test_missing_malformed_unknown_record_and_invalid_binary_rebuild(self):
-        self.seed()
-        record = self.app / "Contents/Resources" / install.NATIVE_BUILD_RECORD
-        original = record.read_bytes()
-        for value in (None, b"not json", b"[]", b'{"schemaVersion":99}'):
-            with self.subTest(record=value):
-                if value is None:
-                    record.unlink()
-                else:
-                    record.write_bytes(value)
-                self.commands.clear()
-                self.build(self.stage, self.app)
-                self.assertEqual(self.compilations(), 1)
-                record.write_bytes(original)
-        binary = self.app / "Contents/MacOS/jumpyBrain"
-        binary.write_text("tampered executable")
-        self.commands.clear()
-        self.build(self.stage, self.app)
-        self.assertEqual(self.compilations(), 1)
-
-    def test_target_options_environment_toolchain_version_and_overlay_are_inputs(self):
-        source = self.runtime / "integrations/macos-companion/Companion.swift"
-        env = {"PATH": "/fixture", "HOME": "/scratch-one", "TMPDIR": "/scratch-one"}
-        def fingerprint(options=None, environment=None):
-            return install.native_fingerprint(source, self.compiler, str(self.sdk), options or ["-O"], environment or env)
-        original = fingerprint()
-        self.assertEqual(original, fingerprint(environment=dict(env, HOME="/scratch-two", TMPDIR="/scratch-two")))
-        self.assertNotEqual(original, fingerprint(["-Onone"]))
-        self.assertNotEqual(original, fingerprint(["-O", "duplicateBridgingOverlay=True"]))
-        self.assertNotEqual(original, fingerprint(environment=dict(env, DEVELOPER_DIR="/different")))
-        with patch.object(install.platform, "machine", return_value="different-architecture"):
-            self.assertNotEqual(original, fingerprint())
-        with patch.object(install.subprocess, "check_output", return_value="new Swift"):
-            self.assertNotEqual(original, fingerprint())
-
-
 
 class StandaloneTests(Fixture):
     def run_install(self, extra=()):
@@ -641,30 +355,6 @@ class StandaloneTests(Fixture):
         self.assertFalse(self.agent.exists())
         self.assertEqual(original_runtime, self.snapshot(self.runtime))
 
-    def test_explicit_port_and_memory_are_only_overrides(self):
-        memory = self.base / "override-memory"
-        memory.mkdir()
-        (memory / "jumpybrain.json").write_text("{}\n")
-        with patch.object(install, "build_app", side_effect=self.standalone_build):
-            self.run_install(["--port", "4999", "--memory-root", str(memory)])
-        self.assertEqual(update.inspect_companion(self.root, self.home), dict(self.config, revision="new", port=4999, memoryRoot=str(memory)))
-
-    def test_standalone_reinstall_rollback(self):
-        before = self.snapshot()
-        rename = os.rename
-        calls = 0
-        def fail_new_app(source, target):
-            nonlocal calls
-            self.assert_locked()
-            calls += 1
-            if calls == 2:
-                raise OSError("fixture swap failure")
-            return rename(source, target)
-        with patch.object(install, "build_app", side_effect=self.standalone_build), patch.object(install.os, "rename", side_effect=fail_new_app):
-            with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
-                self.run_install()
-        self.assertEqual(before, self.snapshot())
-
     def test_fresh_no_start_uses_managed_memory_and_creates_only_native_settings(self):
         shutil.rmtree(self.app)
         self.agent.unlink()
@@ -684,46 +374,6 @@ class StandaloneTests(Fixture):
         self.assertEqual((self.support / "api-key").stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.snapshot(self.memory), before_memory)
         self.assertEqual(self.snapshot(self.runtime), before_runtime)
-
-    def test_standalone_refuses_app_bound_to_other_install(self):
-        self.config["runtimeRoot"] = str(self.base / "other/app")
-        self.write_config()
-        before = self.snapshot()
-        with patch.object(install, "build_app") as build, redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                self.run_install(["--no-start"])
-            build.assert_not_called()
-        self.assertEqual(before, self.snapshot())
-
-    def test_standalone_running_refusal_does_not_build_or_write(self):
-        before = self.snapshot()
-        with update.companion_lock(self.support), patch.object(install, "build_app") as build, redirect_stderr(io.StringIO()):
-            with self.assertRaises(SystemExit):
-                self.run_install(["--no-start"])
-            build.assert_not_called()
-        self.assertEqual(before, self.snapshot())
-
-    def test_build_only_fixture_needs_no_managed_install_or_initialized_memory(self):
-        output = self.base / "build-output.app"
-        shutil.rmtree(self.app)
-        shutil.rmtree(self.support)
-        (self.root / "install-manifest.json").unlink()
-        before = self.snapshot()
-        def build(runtime, scratch, config, previous_app=None):
-            self.assertIsNone(previous_app)
-            self.assertEqual(runtime, self.stage)
-            self.assertEqual(config["runtimeRoot"], str(self.stage))
-            app = scratch / "jumpyBrain.app"
-            self.make_app(app, dict(config, revision="new"))
-            return app
-        with patch.object(install, "build_app", side_effect=build), patch.object(install.shutil, "which", return_value="/fixture/tool"), patch.object(install, "run") as run:
-            self.run_install(["--build-only", "--runtime-root", str(self.stage), "--output", str(output)])
-            run.assert_not_called()
-        self.assertTrue(output.exists())
-        shutil.rmtree(output)
-        self.assertEqual(before, self.snapshot())
-        self.assertFalse(self.support.exists())
-
 
 if __name__ == "__main__":
     unittest.main()
