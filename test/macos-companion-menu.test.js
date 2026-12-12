@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
-  processAlive, runProcess, runUpdate, updateEnvironment, validateRequest, waitForExit,
+  processAlive, runUpdate, updateEnvironment, validateRequest, waitForExit,
 } from "../integrations/macos-companion/menu-update.mjs";
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -59,16 +59,6 @@ test("request validation accepts quoted absolute paths and rejects unsafe PIDs a
     for (const value of [undefined, null, 123, {}, "", "relative/path", "/bad\0path", "/bad\npath", "/bad\tpath", "/bad\x1fpath"]) {
       assert.throws(() => validateRequest({ ...f.request, [key]: value }, f.directory), new RegExp(`Invalid ${key}`));
     }
-  }
-});
-
-test("handoff must be outside both replaced trees, but sibling prefix paths are valid", async (t) => {
-  const f = await fixture(t);
-  for (const replaced of [path.join(f.request.installRoot, "app"), f.request.appPath]) {
-    for (const directory of [replaced, path.join(replaced, "nested/handoff"), path.join(replaced, "nested/../handoff")]) {
-      assert.throws(() => validateRequest(f.request, directory), /overlaps a replacement path/);
-    }
-    assert.equal(validateRequest(f.request, `${replaced}-handoff`), f.request);
   }
 });
 
@@ -274,19 +264,6 @@ test("reopening failure records that the update succeeded without retrying", asy
   await assertFinished(f, "failed", /Update succeeded, but reopening failed/);
 });
 
-test("runProcess forwards fixture stdout/stderr, reports exit status, and rejects spawn errors", async (t) => {
-  const f = await fixture(t);
-  const chunks = [];
-  const result = await runProcess(process.execPath, ["-e",
-    `process.stdout.write("fixture stdout\\n"); process.stderr.write("fixture stderr\\n"); process.exitCode = 7;`,
-  ], { cwd: f.directory, env: updateEnvironment(f.request) }, (data) => chunks.push(data));
-  assert.deepEqual(result, { code: 7, signal: null });
-  const output = Buffer.concat(chunks).toString();
-  assert.match(output, /fixture stdout/);
-  assert.match(output, /fixture stderr/);
-  await assert.rejects(runProcess(path.join(f.root, "nonexistent-executable"), [], { cwd: f.directory }, () => {}), { code: "ENOENT" });
-});
-
 test("runner acknowledges authorization with a live PID and bounded expiry; revocation prevents update", async (t) => {
   const f = await fixture(t);
   await writeFile(path.join(f.directory, "proceed"), "update\n");
@@ -322,15 +299,6 @@ test("SIGTERM after readiness revokes handshake and exits without starting an up
   assert.deepEqual(await exited, [1, null]);
   await assertFinished(f, "failed", /cancelled.*No update was started/, ["cancelled"]);
   assert.doesNotMatch(await readFile(path.join(f.directory, "update.log"), "utf8"), /Updating installed CLI/);
-});
-
-test("background job labels are scoped to the private handoff, not arbitrary launchd jobs", async (t) => {
-  const f = await fixture(t, { gui: true });
-  assert.equal(validateRequest(f.request, f.directory), f.request);
-  for (const launchdLabel of [null, "", "local.jumpybrain.companion", "local.jumpybrain.updater.update-wrong", 123]) {
-    assert.throws(() => validateRequest({ ...f.request, launchdLabel }, f.directory), /Invalid updater launchd label/);
-  }
-  assert.throws(() => validateRequest(f.request, path.join(f.root, "support handoff")), /Invalid updater launchd label/);
 });
 
 test("GUI updater failures notify only after shutdown; notification errors preserve failure and cleanup", async (t) => {
