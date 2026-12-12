@@ -155,11 +155,11 @@ function allowedMemoryRoute(method, pathname) {
   return null;
 }
 
-export async function startCompanionGateway({ runtimeRoot, directory, initialRoot, port = 3787, controlKey, credentials, switchTimeoutMs = 15000, targetTimeoutMs = 70000, indexTargetTimeoutMs, localFactory, fetchImpl = fetch, hostInstance, feedbackSender, safeMode = false, readinessOnly = false, identityFile } = {}) {
+export async function startCompanionGateway({ runtimeRoot, directory, initialRoot, port = 3787, controlKey, credentials, switchTimeoutMs = 15000, targetTimeoutMs = 70000, localFactory, fetchImpl = fetch, hostInstance, feedbackSender, readinessOnly = false, identityFile } = {}) {
   if (!path.isAbsolute(runtimeRoot || '') || !/^[0-9a-f]{64}$/i.test(controlKey || '')) throw new Error('Invalid companion bootstrap.');
-  const { memoryExecutionDeadlineMs, memoryTransportDeadlineMs } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/core/execution-limits.js')).href);
+  const { memoryTransportDeadlineMs } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/core/execution-limits.js')).href);
   const localIndexDeadline = process.env.JUMPYBRAIN_INDEX_TIMEOUT_MS === undefined ? undefined : Number(process.env.JUMPYBRAIN_INDEX_TIMEOUT_MS);
-  const indexTransportDeadline = indexTargetTimeoutMs === undefined ? memoryTransportDeadlineMs('index', localIndexDeadline) : memoryExecutionDeadlineMs('index', indexTargetTimeoutMs);
+  const indexTransportDeadline = memoryTransportDeadlineMs('index', localIndexDeadline);
   // /var is a legitimate macOS alias; the persistence seam itself rejects symlinks.
   directory = await realpath(directory);
   const store = await ConnectionStore.open({ directory, initialRoot, credentials });
@@ -356,7 +356,7 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
     if (capability === 'manage_access') failure('admin_required', 'Managing access keys needs an admin key for this brain. Review access in Settings.', 403);
     failure('read_only', 'Your access key for this brain has ' + access.role + ' access, which cannot make changes. Review access in Settings.', 403);
   };
-  const extensionHost = await createExtensionHost({ directory: path.join(directory, 'extensions'), safeMode: safeMode || readinessOnly });
+  const extensionHost = await createExtensionHost({ directory: path.join(directory, 'extensions'), safeMode: readinessOnly });
   const extensions = createExtensionGateway({ host: extensionHost, coordinator, active, targetFetch, requireCapability, jsonBody, json });
   const testProfile = async (profile) => {
     // Inactive local testing is an observational marker check; never switch/start a second engine.
