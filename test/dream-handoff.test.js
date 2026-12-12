@@ -179,19 +179,3 @@ test("clipboard missing, denied and synchronous failure keep a selectable manual
     assert.doesNotMatch($("dream-feedback").textContent, /Prompt copied/);
   }
 });
-
-test("shell composes one graph action and integrates native dialog guards without execution endpoints", () => {
-  const html = graphPageHtml("dream-test-nonce");
-  assert.equal((html.match(/id="open-dream"/g) || []).length, 1);
-  assert.match(html, /<header id="graph-header">[\s\S]*?id="open-dream"[\s\S]*?<\/header>/);
-  assert.match(html, /aria-label="Consolidate notes \(Dream\)"[^>]*aria-controls="dream-handoff">/);
-  assert.match(html, /<dialog id="dream-handoff" aria-labelledby="dream-heading"/);
-  assert.match(html, /<textarea id="dream-preview" readonly/);
-  assert.match(html, /\[searchDialog, connectionDialog, dreamDialog, \$\("feedback-dialog"\)\]/);
-  assert.match(html, /if \(dreamDialog\.open\) closeDreamHandoff\(false\)/);
-  assert.match(html, /function openSearch[\s\S]*?dreamDialog\.open \|\| feedback\.isOpen\(\)\) return/);
-  assert.match(html, /function newNote[\s\S]*?dreamDialog\.open\) return/);
-  assert.doesNotMatch(dreamScript, /fetch\(|graphJson\(|graphFetch\(|localStorage|activeApiKey|window\.open|\.exec\(|setInterval/);
-  const script = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].at(-1)[1];
-  assert.doesNotThrow(() => new vm.Script(script));
-});

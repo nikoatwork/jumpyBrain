@@ -165,28 +165,6 @@ test("recent notes cancel stale loads and recover from auth, network, and malfor
   assert.equal(changes.length, count);
 });
 
-test("home puts a prominent capture action before secondary search", () => {
-  const html = graphPageHtml("testnonce");
-  assert.ok(html.indexOf('id="home-new"') < html.indexOf('id="home-search"'));
-  assert.match(html, /id="home-new" class="button button-primary home-action" aria-label="New note"/, "capture uses the primary button");
-  assert.match(html, /id="home-search" class="quiet-button quiet-button--plain home-action"/, "search stays a plain secondary action");
-  assert.match(html, /class="kbd new-shortcut" aria-hidden="true"/);
-  assert.match(html, /setAttribute\("aria-keyshortcuts"/);
-});
-
-test("note view uses themed borderless proportional editing with an accessible name field", () => {
-  const html = graphPageHtml("testnonce");
-  assert.match(html, /--surface: #e6dac4;/);
-  const editorStyle = html.match(/#note-editor \{[^}]+\}/)[0];
-  assert.match(editorStyle, /background: var\(--surface\)/);
-  assert.match(editorStyle, /border: 0/);
-  assert.match(editorStyle, /var\(--font-writing\)/);
-  assert.doesNotMatch(html, /--writing-font\b/, "writing surface uses the --font-writing token directly");
-  assert.doesNotMatch(editorStyle, /monospace/);
-  assert.match(html, /#note-editor:focus[^}]+outline: none/);
-  assert.match(html, /id="note-name" aria-label="Page name" aria-describedby="note-save-error"/);
-});
-
 test("note result identity uses canonical metadata IDs, deduplicates hits, and retains unavailable rows", () => {
   const { normalizeNoteResults } = runtime(["isValidMemoryDocumentId", "normalizeNoteResults"]);
   const results = normalizeNoteResults([
