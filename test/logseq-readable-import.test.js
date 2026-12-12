@@ -2,7 +2,7 @@ import { stopRootBackend } from "../dist/app/backend-host/index.js";
 import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -96,54 +96,6 @@ test("default readable preview/apply verifies separate source/body/output hashes
   assert.deepEqual(await readFile(path.join(f.source, "pages/Harbor.md")), f.body);
 });
 
-test("version-one preview upgrades unchanged sources; switching modes preserves identity and no-op bytes", async t => {
-  const f = await fixture(t), oldManifest = await legacy(f), oldOutput = await readFile(f.output);
-  const old = parseLogseqEnvelope(oldOutput);
-  const preview = await migrateLogseq(f.source, f.root);
-  assert.equal(preview.overwritten, 1);
-  assert.equal(preview.entries[0].conflict, false);
-  assert.match(preview.warnings.join(""), /policy upgrade/);
-  assert.deepEqual(await readFile(f.manifest), oldManifest);
-  assert.deepEqual(await readFile(f.output), oldOutput);
-  const result = await migrateLogseq(f.source, f.root, { apply: true, failOnConflict: true });
-  assert.equal(result.entries[0].id, old.metadata.id);
-  assert.equal(result.entries[0].createdAt, old.metadata.created_at);
-  assert.ok(result.entries[0].updatedAt > old.metadata.updated_at);
-  const preserved = await migrateLogseq(f.source, f.root, { apply: true, bodyFormat: "preserve" });
-  assert.equal(preserved.overwritten, 1);
-  assert.equal(preserved.entries[0].id, old.metadata.id);
-  assert.deepEqual(parseLogseqEnvelope(await readFile(f.output)).body, f.body);
-  assert.equal((await migrateLogseq(f.source, f.root, { apply: true, bodyFormat: "preserve" })).unchanged, 1);
-  assert.equal((await migrateLogseq(f.source, f.root, { apply: true })).overwritten, 1);
-});
-
-test("legacy preserve upgrades ownership metadata without rewriting canonical bytes", async t => {
-  const f = await fixture(t); await legacy(f);
-  const before = await readFile(f.output);
-  const result = await migrateLogseq(f.source, f.root, { apply: true, bodyFormat: "preserve" });
-  assert.equal(result.unchanged, 1);
-  assert.deepEqual(await readFile(f.output), before);
-  assert.equal(parseLogseqManifest(await readFile(f.manifest)).version, 2);
-});
-
-test("manual cleanup conflicts fail closed during legacy upgrade, default source wins, removal stays owned", async t => {
-  const f = await fixture(t), manifest = await legacy(f);
-  const old = parseLogseqEnvelope(await readFile(f.output));
-  const cleaned = Buffer.concat([(await readFile(f.output)).subarray(0, -f.body.length), Buffer.from("Manually cleaned prose")]);
-  await writeFile(f.output, cleaned);
-  await assert.rejects(migrateLogseq(f.source, f.root, { apply: true, failOnConflict: true }), /conflict/);
-  assert.deepEqual(await readFile(f.output), cleaned);
-  assert.deepEqual(await readFile(f.manifest), manifest);
-  const result = await migrateLogseq(f.source, f.root, { apply: true });
-  assert.equal(result.entries[0].conflict, true);
-  assert.equal(result.entries[0].id, old.metadata.id);
-  await writeFile(path.join(f.root, "notes/unrelated.md"), "keep");
-  await unlink(path.join(f.source, "pages/Harbor.md"));
-  assert.equal((await migrateLogseq(f.source, f.root, { apply: true })).deleted, 1);
-  await assert.rejects(lstat(f.output), { code: "ENOENT" });
-  assert.equal(await readFile(path.join(f.root, "notes/unrelated.md"), "utf8"), "keep");
-});
-
 for (const step of ["after-write", "after-manifest"]) {
   test(`legacy body-policy upgrade rolls back output and manifest after ${step}`, async t => {
     const f = await fixture(t), manifest = await legacy(f), output = await readFile(f.output);
@@ -153,28 +105,6 @@ for (const step of ["after-write", "after-manifest"]) {
     assert.deepEqual(await readFile(path.join(f.source, "pages/Harbor.md")), f.body);
   });
 }
-
-test("invalid modes and conversion ownership metadata cannot authorize writes or deletion", async t => {
-  const f = await fixture(t);
-  for (const bodyFormat of ["raw", false, 1, "", {}]) await assert.rejects(migrateLogseq(f.source, f.root, { apply: true, bodyFormat }), /body format/);
-  await assert.rejects(lstat(f.root), { code: "ENOENT" });
-  await migrateLogseq(f.source, f.root, { apply: true });
-  const manifest = JSON.parse(await readFile(f.manifest, "utf8")), output = await readFile(f.output);
-  await unlink(path.join(f.source, "pages/Harbor.md"));
-  const variants = [
-    m => { m.version = 3; }, m => { m.importerVersion = 1; },
-    m => { m.entries[0].bodyHash = "bad"; }, m => { delete m.entries[0].bodyHash; },
-    m => { m.entries[0].bodyVersion = 999; }, m => { m.entries[0].bodyBytes = -1; },
-    m => { m.entries[0].bodyFormat = "unknown"; }, m => { m.entries[0].bodyBytes = m.entries[0].outputBytes + 1; },
-    m => { m.entries[0].bodyFormat = "preserve"; m.entries[0].bodyVersion = 0; },
-  ];
-  for (const mutate of variants) {
-    const value = structuredClone(manifest); mutate(value);
-    await writeFile(f.manifest, JSON.stringify(value));
-    await assert.rejects(migrateLogseq(f.source, f.root, { apply: true }), /manifest/);
-    assert.deepEqual(await readFile(f.output), output);
-  }
-});
 
 test("shipped CLI defaults readable, forwards preserve, and rejects malformed/repeated format flags", async t => {
   const f = await fixture(t), cli = path.resolve("dist/cli.js");

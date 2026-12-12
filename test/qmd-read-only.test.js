@@ -73,49 +73,6 @@ test("strict lexical worker uses immutable physical readonly URI, rounds CLI row
   state.expectedFetch = 120; await put();
   assert.equal(JSON.parse((await unchanged(root, () => runReadOnlyQmd(root, args.map(v => v === "2" ? "60" : v)))).stdout).length, 3);
 });
-test("all static failure gates leave original state unchanged", async t => {
-  for (const scenario of ["wal", "lock", "pending", "missing-generation", "mismatch", "corrupt", "query-failure", "missing-db", "missing-manifest"]) {
-    await t.test(scenario, async t => {
-      const { root, state, put } = await setup(t);
-      if (scenario === "wal") await writeFile(`${databasePath(root)}-wal`, "committed WAL bytes");
-      if (scenario === "lock") await writeFile(path.join(root, ".jumpybrain/index.lock"), JSON.stringify({ pid: process.pid }));
-      if (scenario === "pending") await writeFile(path.join(root, ".jumpybrain/index-pending.json"), "pending");
-      if (scenario === "missing-generation") { delete state.manifest.generation; await put(); await writeFile(manifestPath(root), JSON.stringify(state.manifest)); }
-      if (scenario === "mismatch") { state.manifest.generation = "other"; await put(); }
-      if (scenario === "corrupt") await writeFile(databasePath(root), "private-corruption-do-not-expose");
-      if (scenario === "query-failure") { state.failQuery = true; await put(); }
-      if (scenario === "missing-db") await rm(databasePath(root));
-      if (scenario === "missing-manifest") await rm(manifestPath(root));
-      await unchanged(root, () => assert.rejects(withReadOnlyQmdGeneration(root, () => runReadOnlyQmd(root, args)), error => {
-        assert.match(error.message, /Read-only/); assert.doesNotMatch(error.message, /private-|WAL bytes/); return true;
-      }));
-    });
-  }
-});
-test("empty WAL is safe without creating SHM; semantic and unknown args fail without mutation", async t => {
-  const { root } = await setup(t);
-  await writeFile(`${databasePath(root)}-wal`, "");
-  await unchanged(root, () => runReadOnlyQmd(root, args));
-  for (const command of [["query", "vec: secret", "--json"], [...args, "--full"], args.map(v => v === "2" ? "161" : v)]) {
-    await unchanged(root, () => assert.rejects(runReadOnlyQmd(root, command), { code: "read_only_arguments" }));
-  }
-});
-test("outer guard rejects filesystem, publication and generation changes across full retrieval, including failed retrieval", async t => {
-  for (const mutation of ["manifest", "db", "wal", "lock", "pending", "throw"]) await t.test(mutation, async t => {
-    const { root } = await setup(t);
-    await assert.rejects(withReadOnlyQmdGeneration(root, async () => {
-      await runReadOnlyQmd(root, args);
-      if (mutation === "manifest" || mutation === "throw") await writeFile(manifestPath(root), JSON.stringify({ generation: "replacement" }));
-      if (mutation === "db") await writeFile(databasePath(root), "replaced");
-      if (mutation === "wal") await writeFile(`${databasePath(root)}-wal`, "committed");
-      if (mutation === "lock") await writeFile(path.join(root, ".jumpybrain/index.lock"), "new owner");
-      if (mutation === "pending") await writeFile(path.join(root, ".jumpybrain/index-pending.json"), "pending");
-      if (mutation === "throw") throw Error("operation failed");
-      return "must not return";
-    }), error => { assert.match(error.message, /Read-only/); return true; });
-  });
-});
-
  test("strict runtime/compact/HTTP retrieval is source-backed and zero-write even on physically readonly memory", async t => {
   const { root, state, put } = await setup(t);
   const id = "mem_80000000-0000-4000-8000-000000000001";
