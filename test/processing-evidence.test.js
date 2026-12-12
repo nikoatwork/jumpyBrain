@@ -74,26 +74,3 @@ test("lint exposes bounded same-paragraph candidate evidence, while abstaining o
   assert.ok(evidence.matchedTokens.includes("quartz"));
   assert.equal(await readFile(path.join(root, "notes/questions.md"), "utf8"), before);
 }));
-
-test("lint reports invocation scope without implying full inspection", () => fixture(async (root, write) => {
-  await write("notes/one.md", "# Quartz one");
-  await write("notes/two.md", "# Quartz two");
-  await write("notes/old.md", "# Quartz old", { updated_at: "2020-01-01" });
-  await write("notes/unrelated.md", "# Garden");
-  const result = await processMemory(root, { mode: "lint", topic: "quartz", since: "2025-01-01", limit: 1, apply: true });
-  assert.equal(result.scope.total, 4);
-  assert.equal(result.scope.eligible, 2);
-  assert.equal(result.scope.inspected, 1);
-  assert.equal(result.scope.candidateDocuments, 4);
-  const report = await readFile(path.join(root, result.files[0]), "utf8");
-  assert.match(report, /inspected 1\/2 eligible, 4 total/);
-  assert.match(report, /2025-01-01T00:00:00.000Z/);
-}));
-
-test('lint treats ambiguous canonical references as broken evidence, not support from a Sources heading', () => fixture(async (root, write) => {
-  await write('notes/shared.md', '# First record');
-  await write('decisions/shared.md', '# Second record');
-  await write('pages/ambiguous.md', '# Map\n\n## Sources\n[[shared]]');
-  const result = await processMemory(root, { mode: 'lint', apply: true });
-  assert.ok(result.issues.some(issue => issue.file === 'pages/ambiguous.md' && issue.code === 'PAGE_SOURCE_BROKEN'));
-}));

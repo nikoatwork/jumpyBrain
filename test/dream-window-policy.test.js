@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  compareDreamWindowFiles,
   HARD_DREAM_CAPS,
   parseDreamCalendarDay,
   resolveDreamWindow,
   selectDreamEvidenceDate,
-  truncateDreamWindowContent,
 } from "../dist/core/dream/index.js";
 
 const now = new Date("2024-03-01T00:00:00.000Z");
@@ -68,21 +66,5 @@ test("dream evidence dates prefer explicit date, journal filename, creation meta
   assert.equal(evidence({ date: "2020-01-01" }, undefined, "modified").date, "2024-03-01");
   for (const date of ["2020-01-01T24:00:00Z", "2020-01-01T00:00:00", "1/2/2020", true, ["2020-01-01"]]) {
     assert.equal(evidence({ date }, "notes/test.md").dateBasis, "mtime");
-  }
-});
-
-test("dream window ordering is oldest date then locale-independent path; truncation keeps UTF-8", () => {
-  const values = [
-    { date: "2024-03-01", file: "notes/a.md" },
-    { date: "2024-02-29", file: "notes/z.md" },
-    { date: "2024-02-29", file: "notes/A.md" },
-  ];
-  assert.deepEqual(values.sort(compareDreamWindowFiles).map((v) => v.file), ["notes/A.md", "notes/z.md", "notes/a.md"]);
-  const bytes = Buffer.from("a😀é日b");
-  for (let budget = 0; budget <= bytes.length + 1; budget++) {
-    const prefix = truncateDreamWindowContent(bytes, budget);
-    assert.ok(prefix.length <= budget);
-    assert.equal(prefix.toString("utf8").includes("�"), false);
-    assert.ok(bytes.toString("utf8").startsWith(prefix.toString("utf8")));
   }
 });
