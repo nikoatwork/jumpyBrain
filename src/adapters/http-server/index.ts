@@ -95,24 +95,20 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
   let cookieRoot = root; try {cookieRoot = realpathSync(root);} catch {}
   // A prefixed brain's cookie name also carries its prefix: containers on one host may share an internal root path.
   const cookieSuffix = createHash("sha256").update(basePath ? cookieRoot + "\0" + basePath : cookieRoot).digest("hex").slice(0,16);
-  // v3 holds an opaque session secret; v2 (before 2026-11-25) held the raw access key for 24 hours.
-  const cookieName = "jumpybrain_session_v3_" + cookieSuffix, legacyCookieName = "jumpybrain_session_v2_" + cookieSuffix;
+  // v3 holds an opaque session secret.
+  const cookieName = "jumpybrain_session_v3_" + cookieSuffix;
   const readCookie = (request: http.IncomingMessage, name: string) => {
     const raw = request.headers.cookie?.split(";").map(value=>value.trim()).find(value=>value.startsWith(name + "="))?.slice(name.length+1);
     try {return raw ? decodeURIComponent(raw) : undefined;} catch {return undefined;}
   };
-  // The browser credential, tagged by kind. Only cookie paths resolve these values.
-  const browserCredential = (request: http.IncomingMessage) => {
-    const session = readCookie(request, cookieName); if (session) return "s:" + session;
-    const legacy = readCookie(request, legacyCookieName); return legacy ? "k:" + legacy : undefined;
-  };
+  // The browser session secret. Only cookie paths resolve this value.
+  const browserCredential = (request: http.IncomingMessage) => readCookie(request, cookieName);
   const resolveSession = async (secret: string) => {
     const found = await sessions.resolve(secret); if (!found) return undefined;
     const principal = await access.authenticateId(found.session.keyId);
     return principal ? {principal, session: found.session, renew: found.renew} : undefined;
   };
-  const authenticateBrowser = async (value: string) => value.startsWith("s:") ? (await resolveSession(value.slice(2)))?.principal
-    : value.startsWith("k:") ? access.authenticate(value.slice(2)) : undefined;
+  const authenticateBrowser = async (value: string) => (await resolveSession(value))?.principal;
   // Under a prefix the browser only sends this brain's cookie to this brain's paths.
   const cookieAttributes = (request: http.IncomingMessage) => "; HttpOnly; SameSite=Strict; Path=" + (basePath || "/") + ((request.socket as any).encrypted || request.headers["x-forwarded-proto"] === "https" ? "; Secure" : "");
   const setCookies = (response: ServerResponse, cookies: string[]) => {
@@ -129,17 +125,16 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
   /** Start a browser session for an authenticated key, replacing this browser's previous one. */
   const keyActive = (id: string) => access.authenticateId(id).then(Boolean);
   const startBrowserSession = async (request: http.IncomingMessage, response: ServerResponse, principal: Principal) => {
-    const previous = readCookie(request, cookieName), legacy = readCookie(request, legacyCookieName) ? [clearCookie(request, legacyCookieName)] : [];
+    const previous = readCookie(request, cookieName);
     // The same key again (Update key with an unchanged key) keeps this browser's session, so other tabs stay connected.
     const current = previous ? await sessions.resolve(previous) : undefined;
     if (current?.session.keyId === principal.id) {
       // The cookie's lifetime restarts only together with the server's record of use.
       if (current.renew && await sessions.touch(current.session.id)) setCookies(response, [sessionCookie(request, previous!)]);
-      if (legacy.length) setCookies(response, legacy);
       return current.session;
     }
     const started = await sessions.create({keyId: principal.id, role: principal.role, label: browserDeviceLabel(request.headers["user-agent"]), replacing: previous, keyActive});
-    setCookies(response, [sessionCookie(request, started.secret), ...legacy]);
+    setCookies(response, [sessionCookie(request, started.secret)]);
     return started.session;
   };
   const requests = new Set<AbortController>();
@@ -168,7 +163,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         if (!sameOrigin(request)) {writeJson(response,403,errorResponse("untrusted_origin","Use the browser session origin."));return;}
         // Sign out: the server-side session ends, so a copied cookie stops working too.
         const current = readCookie(request, cookieName); if (current) await sessions.end(current);
-        setCookies(response, [clearCookie(request, cookieName), clearCookie(request, legacyCookieName)]); writeJson(response,200,{signedOut:true});return;
+        setCookies(response, [clearCookie(request, cookieName)]); writeJson(response,200,{signedOut:true});return;
       }
       if (url.pathname === "/session/invite") {
         if (request.method !== "POST") {writeJson(response,405,errorResponse("method_not_allowed","Use POST.")); return;}
@@ -178,14 +173,13 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         response.setHeader("cache-control", "no-store");
         const body = await parseJsonBody(request); if (isJsonError(body)) {writeJson(response,body.statusCode,body.body); return;}
         // An invite never replaces a live sign-in: the code stays unused and the browser keeps its identity.
-        // Both cookie kinds are checked on their own: a dead v3 cookie must not hide a live v2 sign-in.
-        const previous = readCookie(request, cookieName), legacyKey = readCookie(request, legacyCookieName);
-        if ((previous && await resolveSession(previous)) || (legacyKey && await access.authenticate(legacyKey))) {writeJson(response,409,errorResponse("already_signed_in","This browser is already signed in. Sign out first to use this invite link.")); return;}
+        const previous = readCookie(request, cookieName);
+        if (previous && await resolveSession(previous)) {writeJson(response,409,errorResponse("already_signed_in","This browser is already signed in. Sign out first to use this invite link.")); return;}
         let redeemed;
         try { redeemed = await sessions.redeemInvite(typeof body.code === "string" ? body.code : "", {label: browserDeviceLabel(request.headers["user-agent"]), replacing: previous, principal: id => access.authenticateId(id), keyActive}); }
         catch (error) { if (sessionLimit(response, error)) return; throw error; }
         if (!redeemed) {writeJson(response,410,errorResponse("invite_invalid","This invite link has expired or was already used. Ask for a new link.")); return;}
-        setCookies(response, [sessionCookie(request, redeemed.secret), ...(readCookie(request, legacyCookieName) ? [clearCookie(request, legacyCookieName)] : [])]);
+        setCookies(response, [sessionCookie(request, redeemed.secret)]);
         writeJson(response,200,{protocol:2,principal:redeemed.principal,session:redeemed.session}); return;
       }
       const publicPath = ["/", "/graph", "/graph/", "/favicon.svg", HTTP_MEMORY_ROUTES.health].includes(url.pathname) || isDrawingStaticPath(url.pathname);
@@ -197,14 +191,14 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         const usesCookie = !bearer || bearer === "browser-session";
         if (usesCookie && browserValue && !["GET","HEAD"].includes(request.method ?? "") && !sameOrigin(request)) {writeJson(response,403,errorResponse("untrusted_origin","Use the browser session origin.")); return;}
         if (!usesCookie) principal = await authenticate(bearer!);
-        else if (browserValue?.startsWith("s:")) {
-          const resolved = await resolveSession(browserValue.slice(2));
+        else if (browserValue) {
+          const resolved = await resolveSession(browserValue);
           principal = resolved?.principal; browserSessionId = resolved?.session.id;
           // Use renews the session: last use is recorded and the 400-day cookie re-issued at most once a day.
-          if (resolved?.renew && await sessions.touch(resolved.session.id)) setCookies(response, [sessionCookie(request, browserValue.slice(2))]);
+          if (resolved?.renew && await sessions.touch(resolved.session.id)) setCookies(response, [sessionCookie(request, browserValue)]);
           // A 401 does not clear the cookie: a late reply for an ended session could otherwise erase
           // the newer session another tab just installed. Sign-in overwrites it; sign-out clears it.
-        } else if (browserValue) principal = await authenticate(browserValue.slice(2));
+        }
         if (!principal) { writeJson(response, 401, errorResponse(header?.startsWith("Bearer ") ? "invalid_api_key" : "auth_required", header?.startsWith("Bearer ") ? "Invalid API key." : MISSING_BEARER)); return; }
         const readPosts = [HTTP_MEMORY_ROUTES.search, HTTP_MEMORY_ROUTES.recall, HTTP_MEMORY_ROUTES.compactRecall, HTTP_MEMORY_ROUTES.expand, HTTP_MEMORY_ROUTES.resolveTitle, HTTP_MEMORY_ROUTES.dreamSources];
         // Roles are fixed capability sets (access-control). Every request is authorized
@@ -222,8 +216,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
       response.setHeader("cache-control", "no-store");
       if (url.pathname === "/session" && request.method === "GET") {
         const bearer = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7).trim() : undefined;
-        // A key entered in Connect, or a v2 key cookie from an earlier version, becomes an opaque session.
-        const exchange = bearer && bearer !== "browser-session" || (!bearer || bearer === "browser-session") && browserCredential(request)?.startsWith("k:");
+        // A key entered in Connect becomes an opaque session.
+        const exchange = bearer && bearer !== "browser-session";
         let session;
         try { session = exchange && principal ? await startBrowserSession(request, response, principal) : undefined; }
         catch (error) { if (sessionLimit(response, error)) return; throw error; }

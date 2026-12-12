@@ -4,8 +4,6 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {once} from 'node:events';
-import {createHash} from 'node:crypto';
-import {realpathSync} from 'node:fs';
 import {WebSocket} from 'ws';
 import {initializeMemoryRoot} from '../dist/runtime/index.js';
 import {startJumpyBrainHttpServer} from '../dist/server/index.js';
@@ -150,31 +148,6 @@ test('invite links are single-use, expire after 7 days, are tied to one key and 
   clock.now+=DAY;
   const renewedSame=await fetch(state.server.url+'/session',{headers:{Authorization:'Bearer '+writer.token,Cookie:first}});
   assert.equal(v3(renewedSame).split(';')[0],first,'the same session, renewed once a day');
-});
-
-test('a v2 key cookie from the previous version is exchanged once for a session',async t=>{
-  const {root,access,state,get}=await fixture(t);
-  const issued=await access.issue({name:'Old tab',role:'writer'});
-  const legacy='jumpybrain_session_v2_'+createHash('sha256').update(realpathSync(root)).digest('hex').slice(0,16)+'='+encodeURIComponent(issued.token);
-  assert.equal((await get('/memories/all/recent',legacy)).status,200,'open tabs keep working until they reload');
-  const grant=await new BrowserSessionStore(root).createInvite(issued.credential.id);
-  const refused=await fetch(state.server.url+'/session/invite',{method:'POST',headers:{Origin:state.server.url,Cookie:legacy,'Content-Type':'application/json'},body:JSON.stringify({code:grant.code})});
-  assert.equal(refused.status,409,'a v2 sign-in is a live sign-in too');
-  const deadV3=legacy.replace('jumpybrain_session_v2_','jumpybrain_session_v3_').split('=')[0]+'=jbs_'+'D'.repeat(43);
-  const both=await fetch(state.server.url+'/session/invite',{method:'POST',headers:{Origin:state.server.url,Cookie:deadV3+'; '+legacy,'Content-Type':'application/json'},body:JSON.stringify({code:grant.code})});
-  assert.equal(both.status,409,'a dead v3 cookie does not hide a live v2 sign-in');
-  assert.ok(await new BrowserSessionStore(root).redeemInvite(grant.code,{label:'x',principal:id=>access.authenticateId(id)}),'the refused code stays usable');
-  const migrated=await get('/session',legacy);assert.equal(migrated.status,200);
-  const cookies=cookieOf(migrated);
-  assert.ok(cookies.some(item=>/^jumpybrain_session_v2_[^=]+=; Max-Age=0/.test(item)),'the key cookie is cleared');
-  const cookie=v3(migrated).split(';')[0];assert.ok(!cookie.includes(issued.token));
-  assert.equal((await get('/session',cookie)).status,200);
-  const socket=new WebSocket(state.server.url.replace(/^http/,'ws')+'/ws',{headers:{Cookie:legacy,Origin:state.server.url}});await once(socket,'open');
-  t.after(()=>socket.terminate());
-  const reply=once(socket,'message');socket.send(JSON.stringify({id:'hello',method:'hello',params:{protocol:2,token:'browser-session'}}));
-  assert.equal(JSON.parse(String((await reply)[0])).ok,true,'a v2 cookie still opens live editing until it expires');
-  await access.revoke(issued.credential.id);
-  assert.equal((await get('/memories/all/recent',legacy)).status,401);assert.equal((await get('/session',cookie)).status,401);
 });
 
 test('ending one browser session closes only its socket; other clients of the key keep their presence',async t=>{
