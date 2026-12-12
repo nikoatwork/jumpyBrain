@@ -123,19 +123,16 @@ npm run build
 # Choose an output path that does not already exist:
 python3 integrations/macos-companion/install.py --build-only \
   --runtime-root "$PWD" --output /tmp/jumpyBrain-test.app
-python3 integrations/macos-companion/smoke.py --app /tmp/jumpyBrain-test.app
 python3 -B integrations/macos-companion/test_update.py
 # macOS native tools + Aqua GUI; no Keychain or login changes:
 python3 -B integrations/macos-companion/test_connections_native.py
 node --test test/macos-companion-*.test.js test/companion-browser.test.js
 npx --package=playwright node scripts/companion-gateway-smoke.mjs
-# GUI session required; background launchd jobs with inert fixture updates:
-python3 -B integrations/macos-companion/smoke_menu_update.py
 ```
 
 The native connection regression compiles an isolated copy of the production Swift source (a cold module cache can take minutes), ad-hoc signs a temporary executable, and checks that no Keychain code remains, that removed get/set/delete frames fail closed, malformed-frame/input/work bounds, and the compact menu structure, action targets/shortcuts, local-folder availability, and remaining control states for local/read-only/authorized/offline/switching/stopping/updating cases. It removes its build in cleanup; it never installs an app, contacts a remote brain, or modifies login state. `--skip-menu` explicitly omits the menu check for constrained environments.
 
-The server smoke uses disposable runtime/memory copies to test health, editor routes, authentication, indexed search, duplicate/busy-port refusal, shutdown, orphan cleanup, and unchanged Markdown. The menu smoke instruments startup in a temporary source copy to invoke the production menu action, then tests a real LaunchAgent → independent updater job handoff, successful fixture-app reopening, failure without reopening, duplicate-runner refusal, cancellation-after-ack without quitting the original app, and failed-launch timeout/job cleanup. Its CLI is inert and failure alerts are replaced by evidence markers; it does not update your installed app or open Terminal. Test menu icons briefly appear. The production gateway/browser smoke below covers real Chromium multi-tab saves/conflicts and local/remote editing with disposable roots and fixture credentials. Physical sleeping-tab behavior, folder-picker interaction/cancellation and actual logout/login remain manual checks; the native fixture does not simulate those OS/browser conditions. A build-local overlay handles duplicate SwiftBridging maps on affected Apple tools without modifying system files.
+The internal host's server lifecycle is exercised by the unified desktop smokes (`integrations/electron/smoke-app.mjs`); the standalone menu-update handoff by `test/macos-companion-menu.test.js`. The production gateway/browser smoke below covers real Chromium multi-tab saves/conflicts and local/remote editing with disposable roots and fixture credentials. Physical sleeping-tab behavior, folder-picker interaction/cancellation and actual logout/login remain manual checks; the native fixture does not simulate those OS/browser conditions. A build-local overlay handles duplicate SwiftBridging maps on affected Apple tools without modifying system files.
 
 The native app launches `gateway.mjs` from the managed runtime; its local dependencies are `connections.mjs`, `switch-coordinator.mjs` and `extensions-gateway.mjs`. The gateway owns child-runtime shutdown/watchdog handling and composes the explicitly installed local extension host. The former private `server-bootstrap.mjs` helper has been removed; it was not a supported CLI or package entrypoint. Native bundles carry only menu/update-check helpers and configuration alongside the executable, while gateway code stays in the managed runtime. Legacy runtime snapshot migration and preservation of recovery scratch directories remain supported.
 

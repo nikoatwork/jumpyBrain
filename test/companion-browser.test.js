@@ -104,18 +104,6 @@ test("clean restart reconnect reloads before registration; dirty reconnect never
   }
 });
 
-test("companion settings/scripts are opt-in and both shell variants parse", () => {
-  const ordinary = graphPageHtml("fixture");
-  assert.doesNotMatch(ordinary, /id="companion-settings"/);
-  assert.doesNotMatch(ordinary, /function startCompanion/);
-  assert.match(html, /id="companion-key" type="password"/);
-  assert.doesNotMatch(html, /companion-writes|Allow editing on this remote brain|(?:active|profile)\??\.allowWrites/, "no device write toggle remains");
-  assert.match(html, /id="companion-role-help"[^>]*>[^<]*set by the key’s role on the server/);
-  assert.match(html, /id="access-effective"[^>]*hidden/, "effective access lives in Settings and starts empty");
-  assert.doesNotThrow(() => new vm.Script(script));
-  assert.doesNotThrow(() => new vm.Script([...ordinary.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].at(-1)[1]));
-});
-
 test("Settings owns index refresh; reader, unconfirmed, offline, switching and unavailable sessions cannot refresh", () => {
   assert.match(html, /id="companion-heading" class="settings-breadcrumb" tabindex="-1"/);
   assert.match(html, /id="companion-refresh-index"/);

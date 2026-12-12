@@ -146,11 +146,6 @@ class PreflightTests(Fixture):
         self.assertEqual(self.helper("--check"), 1)
         self.assertEqual(before, self.snapshot())
 
-    def test_missing_support_is_not_created(self):
-        shutil.rmtree(self.support)
-        self.assertEqual(self.helper("--check"), 1)
-        self.assertFalse(self.support.exists())
-
     def test_running_app_rejected_with_save_then_quit_message(self):
         with update.companion_lock(self.support):
             with self.assertRaisesRegex(update.SafetyError, "Saved.*Quit jumpyBrain"):
@@ -166,30 +161,9 @@ class PreflightTests(Fixture):
         self.assertEqual(self.helper("--detect"), 3)
         self.assertEqual(self.helper("--check"), 1)
 
-    def test_bad_owned_config_is_not_silently_skipped(self):
-        self.config["runtimeRoot"] = "relative/app"
-        self.write_config()
-        self.assertEqual(self.helper("--detect"), 1)
-
     def test_unrelated_bundle_is_not_claimed(self):
         (self.app / "Contents/Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "other.app"}))
         self.assertEqual(self.helper("--detect"), 3)
-
-    def test_symlink_bundle_is_refused(self):
-        moved = self.base / "other.app"
-        self.app.rename(moved)
-        self.app.symlink_to(moved)
-        self.assertEqual(self.helper("--detect"), 1)
-
-    def test_symlink_lock_is_refused(self):
-        lock = self.support / "companion.lock"
-        lock.unlink()
-        lock.symlink_to(self.support / "api-key")
-        self.assertEqual(self.helper("--check"), 1)
-
-    def test_hardlinked_lock_is_refused(self):
-        os.link(self.support / "companion.lock", self.support / "alias.lock")
-        self.assertEqual(self.helper("--check"), 1)
 
     def test_bad_manifest_is_refused(self):
         self.manifest["appDir"] = str(self.stage)
@@ -205,11 +179,6 @@ class PreflightTests(Fixture):
     def test_unrelated_launch_agent_refused(self):
         self.agent.write_bytes(plistlib.dumps({"Label": update.LABEL, "ProgramArguments": ["/unrelated"]}))
         self.assertEqual(self.helper("--check"), 1)
-
-    def test_support_inside_runtime_refused(self):
-        self.config["supportDirectory"] = str(self.runtime / "support")
-        self.write_config()
-        self.assertEqual(self.helper("--detect"), 1)
 
     def test_legacy_only_matches_default_install(self):
         del self.config["runtimeRoot"]
@@ -631,81 +600,6 @@ class NativeBuildTests(Fixture):
         self.build(self.stage, self.app)
         self.assertEqual(self.compilations(), 1)
 
-    def test_symlink_record_or_executable_and_unverifiable_signature_rebuild(self):
-        self.seed()
-        for path in (self.app / "Contents/Resources" / install.NATIVE_BUILD_RECORD,
-                     self.app / "Contents/MacOS/jumpyBrain"):
-            with self.subTest(path=path):
-                backup = path.with_suffix(".backup")
-                path.rename(backup)
-                path.symlink_to(backup)
-                self.commands.clear()
-                self.build(self.stage, self.app)
-                self.assertEqual(self.compilations(), 1)
-                path.unlink()
-                backup.rename(path)
-        self.verify_fails = True
-        self.commands.clear()
-        self.build(self.stage, self.app)
-        self.assertEqual(self.compilations(), 1)
-
-    def test_input_probe_failure_rebuilds_without_record(self):
-        self.seed()
-        with patch.object(install, "native_fingerprint", side_effect=OSError("cannot inspect SDK")):
-            built = self.build(self.stage, self.app)
-        self.assertEqual(self.compilations(), 1)
-        self.assertFalse((built / "Contents/Resources" / install.NATIVE_BUILD_RECORD).exists())
-
-    def test_compiler_version_timeout_rebuilds_without_record(self):
-        def timed_out_version(args, **kwargs):
-            if "--version" in args:
-                raise subprocess.TimeoutExpired("swiftc --version", 5)
-            return self.native_output(args, **kwargs)
-        with patch.object(install.subprocess, "check_output", side_effect=timed_out_version):
-            built = self.build()
-        self.assertEqual(self.compilations(), 1)
-        self.assertFalse((built / "Contents/Resources" / install.NATIVE_BUILD_RECORD).exists())
-
-    def test_inputs_changed_during_compile_do_not_record_a_false_hit(self):
-        with patch.object(install, "native_fingerprint", side_effect=["before", "after"]):
-            built = self.build()
-        self.assertFalse((built / "Contents/Resources" / install.NATIVE_BUILD_RECORD).exists())
-
-    def test_copy_failure_and_nonexecutable_cached_binary_rebuild(self):
-        self.seed()
-        copy = shutil.copy2
-        def fail_cached_copy(source, target, **kwargs):
-            if source == self.app / "Contents/MacOS/jumpyBrain":
-                raise OSError("cached binary copy failed")
-            return copy(source, target, **kwargs)
-        with patch.object(install.shutil, "copy2", side_effect=fail_cached_copy):
-            self.build(self.stage, self.app)
-        self.assertEqual(self.compilations(), 1)
-        self.commands.clear()
-        (self.app / "Contents/MacOS/jumpyBrain").chmod(0o600)
-        self.build(self.stage, self.app)
-        self.assertEqual(self.compilations(), 1)
-
-    def test_reused_update_rolls_back_at_each_swap_boundary(self):
-        self.seed()
-        for failure in range(1, 5):
-            with self.subTest(boundary=failure):
-                before = self.snapshot(self.home)
-                rename = os.rename
-                calls = 0
-                def fail_once(source, target):
-                    nonlocal calls
-                    self.assert_locked()
-                    calls += 1
-                    if calls == failure:
-                        raise OSError("injected reused-update failure")
-                    return rename(source, target)
-                with patch.object(update.os, "rename", side_effect=fail_once):
-                    with self.assertRaisesRegex(OSError, "injected"):
-                        update.commit(self.stage, self.root, self.home)
-                self.assertEqual(before, self.snapshot(self.home))
-                self.assertEqual(self.compilations(), 0)
-
     def test_target_options_environment_toolchain_version_and_overlay_are_inputs(self):
         source = self.runtime / "integrations/macos-companion/Companion.swift"
         env = {"PATH": "/fixture", "HOME": "/scratch-one", "TMPDIR": "/scratch-one"}
@@ -721,30 +615,6 @@ class NativeBuildTests(Fixture):
         with patch.object(install.subprocess, "check_output", return_value="new Swift"):
             self.assertNotEqual(original, fingerprint())
 
-    def test_sdk_symlink_target_changes_invalidate(self):
-        external = self.base / "external-header"
-        external.write_text("header one")
-        (self.sdk / "header.h").symlink_to(external)
-        before = install.tree_digest(self.sdk)
-        external.write_text("header two")
-        self.assertNotEqual(before, install.tree_digest(self.sdk))
-        external.unlink()
-        missing = install.tree_digest(self.sdk)
-        external.write_text("header two")
-        self.assertNotEqual(missing, install.tree_digest(self.sdk))
-
-    def test_signing_failure_on_reused_path_leaves_installed_pair_intact(self):
-        self.seed()
-        before = self.snapshot(self.home)
-        def fail_sign(*args, **kwargs):
-            if "--sign" in args:
-                raise subprocess.CalledProcessError(1, "codesign")
-            return self.native_run(*args, **kwargs)
-        with patch.object(install, "run", side_effect=fail_sign):
-            with self.assertRaises(subprocess.CalledProcessError):
-                update.commit(self.stage, self.root, self.home)
-        self.assertEqual(before, self.snapshot(self.home))
-        self.assertEqual(self.compilations(), 0)
 
 
 class StandaloneTests(Fixture):

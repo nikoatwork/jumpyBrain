@@ -98,7 +98,7 @@ export async function notifyFailure(logPath, options) {
   }
 }
 
-export function releaseLaunchdJob(request) {
+function releaseLaunchdJob(request) {
   if (!request.launchdLabel) return;
   // Run only after results/logs/cleanup are durable. bootout may terminate us;
   // don't await it or tie this cleanup process to our launchd process group.

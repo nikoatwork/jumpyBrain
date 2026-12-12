@@ -44,7 +44,7 @@ export function desktopControl({ origin, key }, route, body, { timeoutMs = 22000
 
 // The native host runs the backend with the Node sealed into its configuration.
 // After a failed start, tell a missing/unloadable Node apart from other faults.
-export async function recordedNodeUnavailable(config, { probeNode } = {}) {
+async function recordedNodeUnavailable(config, { probeNode } = {}) {
   let node;
   try { node = JSON.parse(await readFile(path.join(path.dirname(config.executable), '../Resources/Configuration.json'), 'utf8')).node; }
   catch { return false; }
