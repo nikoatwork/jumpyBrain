@@ -53,60 +53,24 @@ test("canonical Markdown fixtures parse with stable metadata and body locations"
   }
 });
 
-test("writer output remains parseable canonical Markdown", async () => {
+test("remember and wrapup output is parseable canonical Markdown with an ID for every editable type", async () => {
   const root = await fixtureMemoryRoot();
   try {
-    const result = await rememberMemory(root, {
-      type: "finding",
-      title: "Written compatibility finding",
-      body: "Writer output should round-trip through parseFrontmatter.",
-      tags: ["compat", "writer"],
-    });
-    const parsed = parseFrontmatter(await readFile(path.join(root, result.file), "utf8"));
-
-    assert.equal(parsed.frontmatter.type, "finding");
-    assert.equal(parsed.frontmatter.title, "Written compatibility finding");
-    assert.deepEqual(parsed.frontmatter.tags, ["compat", "writer"]);
-    assert.match(parsed.body, /Writer output should round-trip/);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("local remember writes IDs for every editable note type", async () => {
-  const root = await fixtureMemoryRoot();
-  try {
-    for (const type of ["note", "finding", "decision", "preference"]) {
-      const result = await rememberMemory(root, {
-        type,
-        title: `ID compatibility ${type}`,
-        body: `Writer output for ${type} should include a document ID.`,
-      });
+    for (const type of ["note", "finding", "decision", "preference", "session"]) {
+      const title = `Written ${type}`;
+      const result = type === "session"
+        ? await writeSessionWrapup(root, { title, body: validWrapup })
+        : await rememberMemory(root, { type, title, body: `Writer output for ${type}.`, tags: ["compat", type] });
       const parsed = parseFrontmatter(await readFile(path.join(root, result.file), "utf8"));
-
       assert.equal(isValidMemoryDocumentId(result.id), true);
       assert.equal(parsed.frontmatter.id, result.id);
-      assert.equal(isValidMemoryDocumentId(parsed.frontmatter.id), true);
       assert.equal(parsed.frontmatter.type, type);
+      assert.equal(parsed.frontmatter.title, title);
+      if (type !== "session") {
+        assert.deepEqual(parsed.frontmatter.tags, ["compat", type]);
+        assert.match(parsed.body, new RegExp(`Writer output for ${type}`));
+      }
     }
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("local wrapup writes an editable session ID", async () => {
-  const root = await fixtureMemoryRoot();
-  try {
-    const result = await writeSessionWrapup(root, {
-      title: "ID compatibility wrapup",
-      body: validWrapup,
-    });
-    const parsed = parseFrontmatter(await readFile(path.join(root, result.file), "utf8"));
-
-    assert.equal(isValidMemoryDocumentId(result.id), true);
-    assert.equal(parsed.frontmatter.id, result.id);
-    assert.equal(isValidMemoryDocumentId(parsed.frontmatter.id), true);
-    assert.equal(parsed.frontmatter.type, "session");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
