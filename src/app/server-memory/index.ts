@@ -81,7 +81,6 @@ export interface RemoteMemoryStatusPacket {
   semanticSetup?: MemoryRootStatus["semanticSetup"];
   memory: "all";
   canonical: "markdown";
-  readOnlyRetrieval: "lexical-immutable-v1";
   readiness?: MemoryRootStatus["readiness"];
   initialized: boolean;
   compatible: boolean;
@@ -177,7 +176,6 @@ export async function serverMemoryStatus(rootArg: string): Promise<RemoteMemoryS
   return {
     memory: "all",
     canonical: "markdown",
-    readOnlyRetrieval: "lexical-immutable-v1",
     initialized: status.initialized,
     compatible: status.compatible,
     configFile: status.configFile,

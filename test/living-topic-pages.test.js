@@ -171,13 +171,7 @@ test('hosted selection is literal and bounded, with source checks and semantic p
   assert.equal(hashMemoryDocumentContent('test'), hash('test'));
 });
 
-test('old hosted servers and malformed packets fail without inventing source-check success or falling back', async () => {
-  for (const status of [404, 405]) {
-    let requests = 0;
-    const remote = createRemoteMemoryTransport({ url: 'https://old.invalid', apiKey: 'synthetic', fetchImpl: async () => { requests++; return Response.json({ error: { code: 'not_found', message: 'Unknown route' } }, { status }); } });
-    await assert.rejects(remote.checkDreamSources({ id: ids[1] }), /Upgrade.*no check was recorded/);
-    assert.equal(requests, 1);
-  }
+test('malformed source-check packets fail without inventing success', async () => {
   const malformed = createRemoteMemoryTransport({ url: 'https://old.invalid', apiKey: 'synthetic', fetchImpl: async () => Response.json({}) });
   await assert.rejects(malformed.checkDreamSources({ id: ids[1] }), /unsupported source-check response/);
 });

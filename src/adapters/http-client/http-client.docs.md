@@ -35,7 +35,7 @@ Bounded-read error bodies have a separate fixed **8192-byte** stream cap, with c
 
 ## Strict read-only retrieval
 
-Rich/compact request `readOnly:true` first GETs observational status and requires `readOnlyRetrieval: "lexical-immutable-v1"` before any query request, within the same transport deadline/signal. Older servers fail with upgrade guidance without sending an ignored flag to write-capable legacy reads. Responses must acknowledge `read_only_index` in retrieval warnings; otherwise fail with no ordinary/full-document fallback. Static read-only failure guidance asks authorized maintenance to recover/checkpoint/rebuild, never a hidden client mutation. This mode is lexical-only; semantic omission is explicit.
+Rich/compact requests with `readOnly:true` send the flag directly; responses must acknowledge `read_only_index` in retrieval warnings; otherwise fail with no ordinary/full-document fallback. Static read-only failure guidance asks authorized maintenance to recover/checkpoint/rebuild, never a hidden client mutation. This mode is lexical-only; semantic omission is explicit.
 
 ## Execution lifecycle
 

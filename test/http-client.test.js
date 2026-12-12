@@ -187,15 +187,14 @@ function deadlineClock(t) {
   } };
 }
 
-for (const readOnly of [false, true]) test(`rich retrieval owns one custom deadline including preflight=${readOnly}`, async t => {
+for (const readOnly of [false, true]) test(`rich retrieval owns one custom deadline: readOnly=${readOnly}`, async t => {
   const { createRemoteMemoryTransport } = await loadClientModule();
   const clock = deadlineClock(t);
   const signals = [];
   const transport = createRemoteMemoryTransport({ url: "https://memory.example", apiKey: "secret",
-    fetchImpl: async (url, { signal }) => {
+    fetchImpl: async (_url, { signal }) => {
       signals.push(signal);
-      clock.advance(readOnly && signals.length === 1 ? 60_000 : 75_000);
-      if (String(url).endsWith("/status")) return jsonResponse({ readOnlyRetrieval: "lexical-immutable-v1" });
+      clock.advance(75_000);
       assert.equal(signal.aborted, false, "the nested default must not cap the caller deadline");
       return jsonResponse({ results: [], retrieval: { warnings: ["read_only_index"] } });
     },
@@ -227,28 +226,6 @@ for (const abort of [false, true]) test(`retrieval keeps deadline and caller can
   assert.equal(clock.active.size, 0);
   assert.equal(added.mock.callCount(), 1);
   assert.equal(removed.mock.callCount(), 1);
-});
-
-test("compact read-only preflight shares the retrieval deadline and signal", async t => {
-  const { createRemoteMemoryTransport } = await loadClientModule();
-  const clock = deadlineClock(t);
-  const signals = [];
-  const transport = createRemoteMemoryTransport({ url: "https://memory.example", apiKey: "secret",
-    fetchImpl: async (url, { signal }) => {
-      signals.push(signal);
-      if (String(url).endsWith("/status")) {
-        clock.advance(75_000);
-        return jsonResponse({ readOnlyRetrieval: "lexical-immutable-v1" });
-      }
-      clock.advance(45_000);
-      throw signal.reason;
-    },
-  });
-  await assert.rejects(transport.compactSearchMemory("query", 5, { timeoutMs: 120_000, readOnly: true }), error => error.code === "execution_timeout");
-  assert.equal(signals.length, 2);
-  assert.equal(new Set(signals).size, 1);
-  assert.deepEqual(clock.delays, [120_000]);
-  assert.equal(clock.active.size, 0);
 });
 
 test("index and legacy reads retain their single default deadlines", async t => {
