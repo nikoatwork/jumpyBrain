@@ -25,7 +25,7 @@ export function needsUpdate(version, installed) {
 }
 
 const nodeStarts = node => execute(node, ['-e', NODE_READY_PROBE], { timeout: 15000 }).then(() => true, () => false);
-export const UPDATE_NODE_REPAIR = 'The Node.js runtime jumpyBrain uses no longer starts, often after a Homebrew upgrade. Nothing was changed. Quit jumpyBrain and repair the CLI and app together in Terminal: curl -fsSL https://raw.githubusercontent.com/nikoatwork/jumpyBrain/master/install.sh | bash -s -- --with-app';
+const UPDATE_NODE_REPAIR = 'The Node.js runtime jumpyBrain uses no longer starts, often after a Homebrew upgrade. Nothing was changed. Quit jumpyBrain and repair the CLI and app together in Terminal: curl -fsSL https://raw.githubusercontent.com/nikoatwork/jumpyBrain/master/install.sh | bash -s -- --with-app';
 
 // A launcher pinned to a versioned Homebrew Cellar Node breaks on the next
 // `brew upgrade`. Move it to the formula's stable opt link, which resolves to the
