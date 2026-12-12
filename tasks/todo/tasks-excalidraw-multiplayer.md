@@ -73,7 +73,7 @@ Alternatives considered:
 - [ ] 8.0 Tests (follow `docs/testing.md`)
   - [ ] 8.1 Unit: core merge (concurrent move/edit, same-version tie, delete vs edit, re-add after delete, index ordering), parity with `reconcileElements`, room accept/echo suppression/seq, flush debounce, external-change epoch, HTTP/CLI save merging into a room, size and role refusals.
   - [ ] 8.2 Live integration in `test/collaboration-live.test.js` style: two sockets, concurrent updates, reconnect resend, revoked key closes the room subscription; gateway bridge case in `test/companion-live-gateway.test.js`.
-  - [ ] 8.3 One two-browser Chromium smoke (extend `scripts/drawings-smoke.mjs`): two contexts on one hosted drawing draw at the same time; both converge, no dialog, undo still works locally, the canonical file matches after flush. Re-run `scripts/drawings-electron-smoke.mjs` once for the Mac frame.
+  - [ ] 8.3 One two-browser Chromium smoke (new standalone `scripts/drawings-multiplayer-smoke.mjs`; the old single-user `scripts/drawings-smoke.mjs` was removed in the 2026-12-12 code reduction and can be recovered from git history at `bed129d3` as a starting point): two contexts on one hosted drawing draw at the same time; both converge, no dialog, undo still works locally, the canonical file matches after flush. Check the Mac frame once in the desktop app (the old `scripts/drawings-electron-smoke.mjs` is likewise only in history at `bed129d3`).
 - [ ] 9.0 Finalize
   - [ ] 9.1 Update `src/core/drawings/drawings.docs.md`, `src/app/drawings/drawings.docs.md`, `src/adapters/live/live.docs.md`, the gateway "Drawings" section and user docs. Add a pending note to `tasks/todo/release-next.md`. Finalize under `docs/task-workflow.md`.
 
