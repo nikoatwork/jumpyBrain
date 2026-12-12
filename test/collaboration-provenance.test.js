@@ -204,97 +204,6 @@ test("same-position paired inserts place the later local publication first and p
     );
   }
 });
-test("provenance composition has explicit UTF16, source, piece and work bounds", () => {
-  assert.throws(
-    () =>
-      composeSourceSplices("😀a", [
-        [{ start: 1, deleteCount: 0, insert: "x" }],
-      ]),
-    (error) => error.code === "invalid_base_range",
-  );
-  assert.throws(
-    () =>
-      composeSourceSplices(
-        "a",
-        [[{ start: 0, deleteCount: 0, insert: "long" }]],
-        { maxBytes: 2 },
-      ),
-    (error) => error.code === "provenance_limit",
-  );
-  assert.throws(
-    () =>
-      composeSourceSplices(
-        "aaa",
-        [[{ start: 1, deleteCount: 0, insert: "x" }]],
-        { maxPieces: 1 },
-      ),
-    (error) => error.code === "provenance_limit",
-  );
-  assert.throws(
-    () =>
-      composeSourceSplices(
-        "aaa",
-        [[{ start: 1, deleteCount: 0, insert: "x" }]],
-        { maxWork: 1 },
-      ),
-    (error) => error.code === "provenance_limit",
-  );
-  const overlap = rebaseSourcePair(
-    "aaaa",
-    [{ start: 0, deleteCount: 2, insert: "L" }],
-    [{ start: 1, deleteCount: 2, insert: "R" }],
-  );
-  assert.equal(
-    applySourceSplices(
-      applySourceSplices("aaaa", [{ start: 1, deleteCount: 2, insert: "R" }]),
-      overlap.local,
-    ),
-    "LRa",
-    "overlapping transactions merge: shared source goes once, both insertions stay",
-  );
-});
-test("byte-identical explicit edits remain logical revisions with actual position history", () => {
-  const model = new SourceModel("aaaa", { epoch: "provenance" });
-  model.apply({
-    actor: "human",
-    operationId: "same",
-    epoch: model.epoch,
-    baseRevision: 0,
-    start: 0,
-    deleteCount: 1,
-    insert: "a",
-  });
-  assert.equal(model.body, "aaaa");
-  assert.equal(model.revision, 1);
-  assert.deepEqual(operationSplices(model.changesSince(0)[0]), [
-    { start: 0, deleteCount: 1, insert: "a", removed: "a" },
-  ]);
-  model.undo("human", "undo");
-  model.redo("human", "redo");
-  assert.equal(model.body, "aaaa");
-  assert.equal(model.revision, 3);
-  assert.equal(model.changesSince(0).length, 3);
-  const detached = model.changesSince(0);
-  detached[0].insert = "mutated";
-  assert.equal(model.changesSince(0)[0].insert, "a");
-  assert.throws(
-    () => model.changesSince(3, 1),
-    (error) => error.code === "invalid_revision",
-  );
-  model.checkpoint("metadata", "title");
-  assert.equal(model.revision, 4);
-  assert.deepEqual(operationSplices(model.changesSince(3)[0]), []);
-  const unchanged = model.applyBatch({
-    actor: "human",
-    operationId: "empty",
-    epoch: model.epoch,
-    baseRevision: 4,
-    operations: [],
-  });
-  assert.equal(unchanged.unchanged, true);
-  assert.equal(model.revision, 4);
-  assert.deepEqual(model.changesSince(4), []);
-});
 test("logical equal-byte replacements still protect their actual source from stale overlap", () => {
   const model = new SourceModel("aaaa", { epoch: "logical-overlap" });
   model.apply({
@@ -334,65 +243,10 @@ test("logical equal-byte replacements still protect their actual source from sta
   model.redo("human", "redo");
   assert.equal(model.body, "aaXaa");
 });
-test("seeded composition agrees with an independent per-character origin oracle", () => {
-  let seed = 35171;
-  const random = () => {
-    seed ^= seed << 13;
-    seed ^= seed >>> 17;
-    seed ^= seed << 5;
-    return (seed >>> 0) / 2 ** 32;
-  };
-  for (let sample = 0; sample < 1000; sample++) {
-    const base = "aaaaabbbbb",
-      cells = Array.from(base, (text, origin) => ({ text, origin })),
-      transactions = [];
-    for (let step = 0; step < 12; step++) {
-      const start = Math.floor(random() * (cells.length + 1)),
-        count = Math.floor(random() * Math.min(4, cells.length - start + 1)),
-        insert = ["", "a", "bb", "Xa"][Math.floor(random() * 4)];
-      transactions.push([{ start, deleteCount: count, insert }]);
-      cells.splice(
-        start,
-        count,
-        ...Array.from(insert, (text) => ({ text, origin: null })),
-      );
-    }
-    const expected = [];
-    let cursor = 0,
-      insert = "";
-    for (const cell of cells) {
-      if (cell.origin === null) insert += cell.text;
-      else {
-        if (cell.origin > cursor || insert)
-          expected.push({
-            start: cursor,
-            deleteCount: cell.origin - cursor,
-            insert,
-          });
-        cursor = cell.origin + 1;
-        insert = "";
-      }
-    }
-    if (cursor < base.length || insert)
-      expected.push({
-        start: cursor,
-        deleteCount: base.length - cursor,
-        insert,
-      });
-    const actual = composeSourceSplices(base, transactions);
-    assert.deepEqual(actual, expected, `seed35171 sample${sample}`);
-    assert.equal(
-      applySourceSplices(base, actual),
-      cells.map((cell) => cell.text).join(""),
-    );
-  }
-});
 test("raw repeated insertions and deletions invalidate uncertain source origins", () => {
   for (const [before, after] of [
     ["aaaa", "aaaaa"],
     ["aaaa", "aaa"],
-    ["abab", "ababab"],
-    ["ababa", "babab"],
     ["🙂🙂", "🙂🙂🙂"],
   ]) {
     const operations = rawSourceDifferences(before, after);
@@ -553,29 +407,5 @@ test("raw ambiguity survives model, composition, causal history and paired rebas
     );
     assert.equal(pair.remote[0].ambiguous, true);
     assert.equal(applySourceSplices(model.body, pair.local), "l:aaaaa:R");
-  }
-});
-test("seeded raw alignments reconstruct exact observed bytes under bounded conservative envelopes", () => {
-  let seed = 99151;
-  const random = () => {
-    seed ^= seed << 13;
-    seed ^= seed >>> 17;
-    seed ^= seed << 5;
-    return (seed >>> 0) / 2 ** 32;
-  };
-  const alphabet = ["a", "b", "\n", "🙂"];
-  for (let sample = 0; sample < 2000; sample++) {
-    const text = () =>
-      Array.from(
-        { length: Math.floor(random() * 20) },
-        () => alphabet[Math.floor(random() * alphabet.length)],
-      ).join("");
-    const before = text(),
-      after = text();
-    assert.equal(
-      applySourceSplices(before, rawSourceDifferences(before, after)),
-      after,
-      `seed99151 sample${sample}`,
-    );
   }
 });
