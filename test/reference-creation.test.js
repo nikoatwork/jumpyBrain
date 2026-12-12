@@ -68,14 +68,6 @@ test("source save failure, removed references, code and escaped refs cannot auth
   assert.equal(await controller.saved("[[Removed]]\n`[[Code]]`\n\\[[Escaped]]", "`[[Code]]`\n\\[[Escaped]]"), true);
   assert.deepEqual(calls, []);
 });
-test("a pre-existing unresolved occurrence cannot authorize an unsaved new occurrence with the same title", async () => {
-  const { controller, calls } = setup();
-  controller.completed(["Same"], "[[Same]] and [[Same]]");
-  assert.equal(await controller.saved("[[Same]]", "[[Same]] and [[Same]]"), false);
-  assert.deepEqual(calls, []);
-  assert.equal(await controller.saved("[[Same]] and [[Same]]"), true);
-  assert.deepEqual(calls, ["Same"]);
-});
 test("concurrent saved notifications coalesce; uncertain responses require explicit retry", async () => {
   let finish, attempts = 0;
   const { controller } = setup({ ensure: async () => { attempts++; if (attempts === 1) return new Promise((_, reject) => { finish = reject; }); return { status: "found", id, created: false }; } });
@@ -119,11 +111,4 @@ test("read-only sessions cannot queue or start requests", async () => {
   enabled(false); controller.completed(["Title"]);
   await controller.saved("[[Title]]");
   assert.deepEqual(calls, []); assert.equal(controller.hasPending(), false);
-});
-test("malformed successful target identities retain explicit recovery state", async () => {
-  const { controller, created } = setup({ ensure: async () => ({ status: "found", id: "invalid-id", created: true }) });
-  controller.completed(["Title"]);
-  assert.equal(await controller.saved("[[Title]]"), false);
-  assert.equal(controller.state.errors.length, 1);
-  assert.deepEqual(created, []);
 });

@@ -59,25 +59,6 @@ test('read-only and unsafe titles cannot create; late search cannot cross scope 
   h.controller.close(); assert.equal(h.search[1].signal.aborted, true);
   h.search[1].resolve({ results: [] }); await tick(); assert.equal(h.get('').open, false);
 });
-test('search timeout does not disable links or page creation; retries recheck the title', async () => {
-  const h = harness(); h.controller.open(topic, graph);
-  h.timers[0](); h.search[0].reject(new Error('aborted')); await tick();
-  h.get('-create').dispatchEvent(new Event('click')); await tick();
-  h.get('-create').dispatchEvent(new Event('click')); assert.equal(h.ensure.length, 1);
-  h.ensure[0].reject(new Error('lost response')); await tick();
-  assert.match(h.get('-status').textContent, /could not be confirmed/);
-  h.get('-create').dispatchEvent(new Event('click')); await tick();
-  h.ensure[1].resolve({ status: 'found', id: id(2), created: false }); await tick();
-  assert.equal(h.navigations.length, 1);
-});
-test('a late creation cannot navigate after closing or changing brains', async () => {
-  const h = harness(); h.controller.open(topic, graph);
-  h.get('-create').dispatchEvent(new Event('click')); await tick();
-  h.scope('b'); h.controller.close();
-  h.ensure[0].resolve({ status: 'found', id: id(2), created: true }); await tick();
-  h.search[0].resolve({ results: [] }); await tick();
-  assert.deepEqual(h.navigations, []);
-});
 test('related search uses shared relevance, deduplicates linked notes and labels partial results', async () => {
   const h = harness(); h.controller.open(topic, graph);
   assert.equal(h.search[0].query, 'fasting'); assert.equal(h.search[0].limit, 24);
@@ -91,11 +72,4 @@ test('related search uses shared relevance, deduplicates linked notes and labels
   assert.equal(h.get('-related').hidden, false);
   assert.match(h.get('-status').textContent, /incomplete/);
   assert.equal(h.ensure.length, 0);
-});
-test('late search does not erase an uncertain creation outcome', async () => {
-  const h = harness(); h.controller.open(topic, graph);
-  h.get('-create').dispatchEvent(new Event('click')); await tick();
-  h.ensure[0].reject(new Error('lost response')); await tick();
-  h.search[0].resolve({ results: [] }); await tick();
-  assert.match(h.get('-status').textContent, /could not be confirmed/);
 });

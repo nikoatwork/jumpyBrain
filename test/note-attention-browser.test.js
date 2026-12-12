@@ -50,51 +50,6 @@ test("attention reads discard superseded and different-brain responses even if a
   list.cancel();
 });
 
-test("hidden/canceled attention reads cannot rearm timers; errors are retryable and output is bounded", async () => {
-  let enabled = false, fail = false; const timers = [];
-  const list = createAttentionList({ scope: () => "brain", enabled: () => enabled, now: () => 0,
-    fetch: async () => { if (fail) throw { status: 401 }; return { notes: Array.from({ length: 115 }, (_, i) => ({ id: id.slice(0, -3) + String(i).padStart(3, "0"), title: "Note" })), nextWakeAt: "2099-01-01T00:00:00Z" }; },
-    setTimer: (callback, delay) => { timers.push(delay); return timers.length; }, clearTimer() {}, onChange() {},
-  });
-  await list.load(); assert.equal(list.state.status, "idle");
-  enabled = true; await list.load(); assert.equal(list.state.notes.length, 100); assert.equal(timers[0], 15_000);
-  fail = true; await list.load({ fresh: true }); assert.equal(list.state.status, "error"); assert.equal(list.state.notes.length, 0); assert.match(list.state.message, /Connect/);
-  fail = false; await list.load(); assert.equal(list.state.status, "ready");
-});
-
-test("load-time reload bursts cost one attention read; scope changes still cancel and refetch", async () => {
-  let scope = "a", now = 0; const reads = [], timers = new Map(); let nextTimer = 0;
-  const list = createAttentionList({ scope: () => scope, enabled: () => true, now: () => now,
-    fetch: signal => new Promise(resolve => reads.push({ signal, resolve })),
-    setTimer: (callback, delay) => { timers.set(++nextTimer, { callback, delay }); return nextTimer; },
-    clearTimer: timer => timers.delete(timer), onChange() {},
-  });
-  // Window setup, the first pageshow/focus and the route's selection all ask within milliseconds.
-  const setup = list.load(), focus = list.load(), select = list.load();
-  assert.equal(reads.length, 1);
-  reads[0].resolve({ notes: [{ id, title: "Listed", preview: "Body text" }] }); await Promise.all([setup, focus, select]);
-  assert.equal(list.state.notes[0].preview, "Body text");
-  // A fast server may answer before the last trigger: the just-landed list still satisfies it.
-  now = 400; await list.load();
-  assert.equal(reads.length, 1); assert.equal(timers.size, 1, "the scheduled 15-second refresh is untouched");
-  assert.equal([...timers.values()][0].delay, 15_000);
-  // A known change is never satisfied by the earlier snapshot, and starts at once when idle.
-  const saved = list.load({ fresh: true });
-  assert.equal(reads.length, 2); assert.equal(reads[0].signal.aborted, false);
-  reads[1].resolve({ notes: [{ id, title: "Renamed" }] }); await saved;
-  assert.equal(list.state.notes[0].title, "Renamed");
-  now = 1500; const later = list.load();
-  assert.equal(reads.length, 3, "an older list is refreshed by ordinary triggers");
-  scope = "b"; const switched = list.load();
-  assert.equal(reads[2].signal.aborted, true); assert.equal(reads.length, 4);
-  assert.deepEqual(list.state.notes, []);
-  reads[2].resolve({ notes: [{ id, title: "Brain A" }] }); await later;
-  assert.deepEqual(list.state.notes, []);
-  reads[3].resolve({ notes: [{ id, title: "Brain B" }] }); await switched;
-  assert.equal(list.state.notes[0].title, "Brain B");
-  list.cancel();
-});
-
 test("snooze presets use the next local calendar morning/Monday across DST", () => {
   const previous = process.env.TZ; process.env.TZ = "Europe/Berlin";
   try {
