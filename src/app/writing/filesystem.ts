@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
+import { fsyncDirectoryBestEffort } from "../../core/canonical/markdown-store.js";
 
 type DirectoryIdentity = { file: string; dev: number; ino: number };
 
@@ -77,14 +78,3 @@ export async function writeUniqueMarkdownFile(dir: string, baseName: string, mar
   }
 }
 
-async function fsyncDirectoryBestEffort(dir: string): Promise<void> {
-  let handle;
-  try {
-    handle = await open(dir, "r");
-    await handle.sync();
-  } catch {
-    // Directory fsync is unsupported on some platforms; file fsync is required.
-  } finally {
-    if (handle) await handle.close().catch(() => undefined);
-  }
-}
