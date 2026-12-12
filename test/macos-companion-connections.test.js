@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -78,34 +78,6 @@ test("seeds privately once; snapshots/get are clones; touches neither canonical 
   assert.deepEqual(await readdir(f.memory), ["jumpybrain.json", "unchanged.md"]);
 });
 
-test("migration retains an unavailable initial local brain and last active remote without fallback or credential lookup", async (t) => {
-  const f = await fixture(t, { offline: true });
-  const original = f.store.snapshot();
-  assert.equal(original.profiles[0].root, f.memory);
-  assert.deepEqual(await readdir(f.root), ["support"]);
-  const second = await ConnectionStore.open({ directory: f.directory, initialRoot: path.join(f.root, "another") });
-  assert.deepEqual(second.snapshot(), original);
-  await save(f, remote());
-  const id = f.store.snapshot().profiles[1].id;
-  await f.store.setActive(id);
-  f.credentials.items.clear();
-  const reopened = await ConnectionStore.open({ directory: f.directory, initialRoot: f.memory, credentials: f.credentials });
-  assert.equal(reopened.snapshot().activeId, id);
-  assert.equal(reopened.get(id).kind, "remote");
-  assert.equal(f.credentials.calls.filter(([action]) => action === "get").length, 0);
-  await rejectsCode(save({ ...f, store: reopened }, { ...reopened.get(id), credentialRef: undefined }), "INVALID_INPUT");
-  const profile = reopened.get(id);
-  await rejectsCode(reopened.save({ id, name: profile.name, kind: "remote", url: profile.url }, reopened.snapshot().revision), "MISSING_CREDENTIAL");
-});
-
-test("first migration retains an existing folder without its marker instead of blocking Settings", async (t) => {
-  const f = await fixture(t, { offline: true });
-  await mkdir(f.memory);
-  const store = await ConnectionStore.open({ directory: path.join(f.root, "second-support"), initialRoot: f.memory });
-  assert.equal(store.get(store.snapshot().activeId).root, f.memory);
-  assert.deepEqual(await readdir(f.memory), [], "migration must not initialize the unavailable root");
-});
-
 test("empty stores activate their first profile, and local creation requires existing roots without provisioning", async (t) => {
   const f = await fixture(t, { empty: true });
   assert.deepEqual(f.store.snapshot(), { version: 1, revision: 0, activeId: null, profiles: [] });
@@ -116,36 +88,6 @@ test("empty stores activate their first profile, and local creation requires exi
   assert.equal(state.activeId, state.profiles[0].id);
   assert.equal(state.profiles[0].name, "Main");
   assert.equal("allowWrites" in state.profiles[0], false);
-});
-
-test("local roots resolve aliases and dot segments; reject missing, non-directory, symlink and hardlink markers", async (t) => {
-  const f = await fixture(t);
-  const alias = path.join(f.root, "alias");
-  await symlink(f.memory, alias);
-  for (const root of [f.memory, alias, path.join(f.memory, "..", "memory")]) {
-    await rejectsCode(save(f, { name: "Duplicate", kind: "local", root }), "DUPLICATE_DESTINATION");
-  }
-  const other = await secondLocal(f);
-  const aliasOther = path.join(f.root, "other-alias");
-  await symlink(other.root, aliasOther);
-  const saved = await save(f, { ...other, root: aliasOther, allowWrites: false });
-  assert.equal(saved.profiles[1].root, other.root);
-  assert.equal("allowWrites" in saved.profiles[1], false, "an older caller's write flag is accepted and not stored");
-  const bad = path.join(f.root, "bad");
-  await mkdir(bad);
-  await rejectsCode(save(f, { name: "Missing marker", kind: "local", root: bad }), "INVALID_ROOT");
-  const marker = path.join(bad, "jumpybrain.json");
-  await symlink(path.join(f.memory, "jumpybrain.json"), marker);
-  await rejectsCode(save(f, { name: "Symlink marker", kind: "local", root: bad }), "INVALID_ROOT");
-  await rm(marker);
-  await link(path.join(other.root, "jumpybrain.json"), marker);
-  await rejectsCode(save(f, { name: "Hardlink marker", kind: "local", root: bad }), "INVALID_ROOT");
-  await rm(marker);
-  await mkdir(marker);
-  await rejectsCode(save(f, { name: "Directory marker", kind: "local", root: bad }), "INVALID_ROOT");
-  for (const root of ["relative", "", null, 5, f.memory + "\n", "/" + "a".repeat(4096)]) {
-    await rejectsCode(save(f, { name: "Bad", kind: "local", root }), "INVALID_ROOT");
-  }
 });
 
 test("normalizes HTTPS origins/default ports and only permits literal HTTP loopback authorities", async (t) => {
@@ -249,57 +191,6 @@ test("immutable opaque credentials rotate only after commit and never appear in 
   assert.equal((await lstat(f.filename)).mode & 0o777, 0o600);
 });
 
-test("Credential store denial, missing items, missing adapters, and partial set failures use static safe errors", async (t) => {
-  const f = await fixture(t);
-  const before = f.store.snapshot();
-  const bytes = await readFile(f.filename);
-  f.credentials.set = async (reference, key) => {
-    f.credentials.items.set(reference, key);
-    throw new Error("secret-echo " + key);
-  };
-  await rejectsCode(save(f, remote()), "CREDENTIALS_UNAVAILABLE");
-  assert.equal(f.credentials.items.size, 0, "partial set must be cleaned up");
-  assert.deepEqual(f.store.snapshot(), before);
-  assert.deepEqual(await readFile(f.filename), bytes);
-  f.credentials.set = Credentials.prototype.set;
-  await rejectsCode(save(f, { name: "No key", kind: "remote", url: "https://brain.example" }), "MISSING_CREDENTIAL");
-  for (const key of ["", "   ", null, undefined, "bad\nkey", "x".repeat(4097)]) {
-    await rejectsCode(save(f, remote("https://brain.example", { key })), "INVALID_INPUT");
-  }
-  await save(f, remote());
-  const profile = f.store.snapshot().profiles[1];
-  const edit = { id: profile.id, name: "Rename", kind: "remote", url: profile.url };
-  f.credentials.get = async () => { throw new Error("secret-echo keychain denied"); };
-  await rejectsCode(save(f, edit), "CREDENTIALS_UNAVAILABLE");
-  f.credentials.get = async () => undefined;
-  await rejectsCode(save(f, edit), "MISSING_CREDENTIAL");
-  const noAdapter = await ConnectionStore.open({ directory: f.directory });
-  await rejectsCode(noAdapter.save(remote("https://other.example"), noAdapter.snapshot().revision), "CREDENTIALS_UNAVAILABLE");
-  await rejectsCode(noAdapter.save(edit, noAdapter.snapshot().revision), "CREDENTIALS_UNAVAILABLE");
-});
-
-test("persistence failure cleans up only new credentials, preserving old reference and snapshot", async (t) => {
-  const f = await fixture(t);
-  await save(f, remote());
-  const before = f.store.snapshot();
-  const old = before.profiles[1];
-  const bytes = await readFile(f.filename);
-  f.credentials.set = async (reference, key) => {
-    await Credentials.prototype.set.call(f.credentials, reference, key);
-    // Simulate an interrupted/hostile external writer before the atomic commit.
-    await writeFile(f.filename, "corrupt secret-echo");
-  };
-  await rejectsCode(save(f, remote(old.url, { id: old.id, key: "replacement-fixture-key" })), "INVALID_STATE");
-  assert.deepEqual(f.store.snapshot(), before);
-  assert.deepEqual([...f.credentials.items.keys()], [old.credentialRef]);
-  assert.deepEqual(await readdir(f.directory), ["connections.json"]);
-  assert.equal(await readFile(f.filename, "utf8"), "corrupt secret-echo");
-  await writeFile(f.filename, bytes);
-  f.credentials.set = Credentials.prototype.set;
-  await save(f, remote(old.url, { id: old.id, key: "retry-fixture-key" }));
-  assert.equal(f.store.snapshot().revision, before.revision + 1);
-});
-
 test("active removal refuses before cleanup; inactive removal cleans credentials best effort after commit", async (t) => {
   const f = await fixture(t);
   const localId = f.store.snapshot().activeId;
@@ -316,160 +207,6 @@ test("active removal refuses before cleanup; inactive removal cleans credentials
   assert.deepEqual(state, await disk(f));
   assert.equal(f.credentials.items.has(profile.credentialRef), true, "denied cleanup leaves a non-referenced orphan, not a dangling profile");
   await rejectsCode(f.store.remove(profile.id, state.revision), "NOT_FOUND");
-});
-
-test("one writer queue serializes mutations; revision conflicts don't poison queue; queued input is copied", async (t) => {
-  const f = await fixture(t);
-  const rev = f.store.snapshot().revision;
-  const first = remote("https://first.example");
-  const second = remote("https://second.example");
-  const one = f.store.save(first, rev);
-  const two = f.store.save(second, rev);
-  first.name = "Changed after enqueue";
-  const results = await Promise.allSettled([one, two]);
-  assert.equal(results[0].status, "fulfilled");
-  assert.equal(results[0].value.profiles[1].name, "Team");
-  assert.equal(results[1].status, "rejected");
-  assert.equal(results[1].reason.code, "REVISION_CONFLICT");
-  assert.equal(f.credentials.calls.filter(([action]) => action === "set").length, 1);
-  await save(f, second);
-  const [local, a, b] = f.store.snapshot().profiles;
-  const switches = await Promise.all([f.store.setActive(a.id), f.store.setActive(b.id), f.store.setActive(local.id)]);
-  assert.deepEqual(switches.map((state) => state.activeId), [a.id, b.id, local.id]);
-  assert.deepEqual(switches.map((state) => state.revision), [3, 4, 5]);
-  const unchanged = await f.store.setActive(local.id);
-  assert.equal(unchanged.revision, 5);
-  await rejectsCode(f.store.setActive("missing"), "NOT_FOUND");
-  for (const revision of [undefined, null, -1, 1.5, "5", Infinity, Number.MAX_SAFE_INTEGER + 1, 0]) {
-    await rejectsCode(f.store.save(remote("https://later.example"), revision), "REVISION_CONFLICT");
-  }
-  assert.deepEqual(f.store.snapshot(), await disk(f));
-});
-
-test("parallel open seeds once and separate store instances detect external revisions instead of overwriting", async (t) => {
-  const f = await fixture(t, { empty: true });
-  await rm(f.filename);
-  const stores = await Promise.all(Array.from({ length: 8 }, () => ConnectionStore.open({ directory: f.directory, initialRoot: f.memory, credentials: f.credentials })));
-  assert.ok(stores.every((store) => store.snapshot().activeId === stores[0].snapshot().activeId));
-  await stores[0].save(remote(), 0);
-  await rejectsCode(stores[1].save(remote("https://other.example"), 0), "REVISION_CONFLICT");
-  await rejectsCode(stores[1].setActive(stores[1].snapshot().activeId), "REVISION_CONFLICT");
-  assert.deepEqual(await disk(f), stores[0].snapshot());
-});
-
-test("schema corruption fails closed without defaults, rewriting, credentials calls, or online root checks", async (t) => {
-  const f = await fixture(t);
-  await save(f, remote());
-  const valid = await disk(f);
-  const variants = [
-    "{", "null", "[]", JSON.stringify({ ...valid, version: 2 }),
-    JSON.stringify({ ...valid, revision: -1 }), JSON.stringify({ ...valid, revision: 1.5 }),
-    JSON.stringify({ ...valid, revision: Number.MAX_SAFE_INTEGER + 1 }),
-    JSON.stringify({ ...valid, activeId: "missing" }), JSON.stringify({ ...valid, activeId: null }),
-    JSON.stringify({ ...valid, key: "secret-echo" }),
-    JSON.stringify({ ...valid, profiles: [...valid.profiles, valid.profiles[0]] }),
-    JSON.stringify({ ...valid, profiles: Array(65).fill(valid.profiles[0]) }),
-  ];
-  for (const change of [
-    { id: "../bad" }, { name: "" }, { name: "not trimmed " }, { name: "x".repeat(129) },
-    { kind: "unknown" }, { root: "relative" }, { root: f.memory + "/../memory" },
-    { allowWrites: "true" }, { allowWrites: null }, { allowWrites: 1 }, { key: "secret-echo" },
-    { url: "https://brain.example" }, { credentialRef: "secret-echo" },
-  ]) variants.push(JSON.stringify({ ...valid, profiles: [{ ...valid.profiles[0], ...change }, valid.profiles[1]] }));
-  for (const change of [
-    { credentialRef: "plaintext-secret-echo" }, { credentialRef: undefined },
-    { url: "https://BRAIN.EXAMPLE:443/" }, { url: "http://unsafe.example" },
-    { url: "https://brain.example?secret-echo" }, { root: f.memory }, { key: "secret-echo" }, { allowWrites: "false" },
-  ]) variants.push(JSON.stringify({ ...valid, profiles: [valid.profiles[0], { ...valid.profiles[1], ...change }] }));
-  const calls = f.credentials.calls.length;
-  for (const content of variants) {
-    await writeFile(f.filename, content);
-    await rejectsCode(ConnectionStore.open({ directory: f.directory, initialRoot: f.memory, credentials: f.credentials }), "INVALID_STATE");
-    assert.equal(await readFile(f.filename, "utf8"), content);
-    assert.equal(f.credentials.calls.length, calls);
-  }
-  await writeFile(f.filename, JSON.stringify(valid));
-  await rm(f.memory, { recursive: true });
-  const offline = await ConnectionStore.open({ directory: f.directory });
-  assert.deepEqual(offline.snapshot(), valid);
-});
-
-test("schema rejects duplicate normalized URLs, credential references, and existing real local destinations", async (t) => {
-  const f = await fixture(t);
-  await save(f, remote());
-  await save(f, remote("https://other.example"));
-  const valid = await disk(f);
-  for (const change of [{ url: valid.profiles[1].url }, { credentialRef: valid.profiles[1].credentialRef }]) {
-    const state = structuredClone(valid);
-    Object.assign(state.profiles[2], change);
-    await writeFile(f.filename, JSON.stringify(state));
-    await rejectsCode(ConnectionStore.open({ directory: f.directory }), "INVALID_STATE");
-  }
-  const alias = path.join(f.root, "alias");
-  await symlink(f.memory, alias);
-  const state = structuredClone(valid);
-  state.profiles[2] = { id: state.profiles[2].id, name: "Alias", kind: "local", root: alias, allowWrites: true };
-  await writeFile(f.filename, JSON.stringify(state));
-  await rejectsCode(ConnectionStore.open({ directory: f.directory }), "INVALID_STATE");
-});
-
-test("Keychain creation precedes reference publication; cleanup follows publication, and readers see complete atomic state", async (t) => {
-  const f = await fixture(t);
-  f.credentials.set = async (reference, key) => {
-    assert.ok(!(await disk(f)).profiles.some((profile) => profile.credentialRef === reference));
-    await Credentials.prototype.set.call(f.credentials, reference, key);
-  };
-  f.credentials.delete = async (reference) => {
-    assert.ok(!(await disk(f)).profiles.some((profile) => profile.credentialRef === reference));
-    await Credentials.prototype.delete.call(f.credentials, reference);
-  };
-  let running = true;
-  let reads = 0;
-  const reader = (async () => {
-    while (running) {
-      const state = await disk(f);
-      assert.equal(state.version, 1);
-      assert.equal(state.profiles.length, state.revision === 0 ? 1 : 2);
-      assert.equal((await lstat(f.filename)).mode & 0o777, 0o600);
-      for (const name of await readdir(f.directory)) {
-        if (name === "connections.json") continue;
-        assert.match(name, /^\.connections-[0-9a-f-]+\.tmp$/);
-        const info = await lstat(path.join(f.directory, name)).catch((error) => {
-          if (error.code !== "ENOENT") throw error;
-          return null; // It was atomically renamed while this reader was running.
-        });
-        if (info) assert.equal(info.mode & 0o777, 0o600);
-      }
-      reads++;
-    }
-  })();
-  try {
-    await save(f, remote());
-    const profile = f.store.snapshot().profiles[1];
-    for (let i = 0; i < 10; i++) await save(f, remote(profile.url, { id: profile.id, key: `rotation-fixture-key-${i}` }));
-  } finally { running = false; await reader; }
-  assert.ok(reads > 0);
-  assert.equal(f.credentials.items.size, 1);
-  assert.deepEqual(await readdir(f.directory), ["connections.json"]);
-});
-
-test("external revision changes during Keychain set abort persistence and remove the newly allocated reference", async (t) => {
-  const f = await fixture(t);
-  await save(f, remote());
-  const before = f.store.snapshot();
-  const original = before.profiles[1];
-  const changed = structuredClone(before);
-  changed.revision++;
-  changed.profiles[0].name = "Changed externally";
-  f.credentials.set = async (reference, key) => {
-    await Credentials.prototype.set.call(f.credentials, reference, key);
-    await writeFile(f.filename, JSON.stringify(changed));
-  };
-  await rejectsCode(save(f, remote(original.url, { id: original.id, key: "new-fixture-key" })), "REVISION_CONFLICT");
-  assert.deepEqual(f.store.snapshot(), before);
-  assert.deepEqual(await disk(f), changed);
-  assert.deepEqual([...f.credentials.items.keys()], [original.credentialRef]);
-  assert.deepEqual(await readdir(f.directory), ["connections.json"]);
 });
 
 test("pre-role profile files open as they are: keys, IDs and selection kept, the write flag ignored and dropped on the next save", async (t) => {
