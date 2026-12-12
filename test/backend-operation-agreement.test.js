@@ -104,13 +104,13 @@ test('caller preserves index timeout slots and trailing optional omission withou
   try {
     await localBackendCall(root, 'indexMemory', [{ timeoutMs: 12345 }]);
     await localBackendCall(root, 'ensureSavedMemoryIndexed', [{ saved: true }, { timeoutMs: 23456 }]);
-    await localBackendCall(root, 'abandonDreamBatch', ['batch-id', undefined]);
+    await localBackendCall(root, 'saveBoard', [{ id: 'board' }, undefined]);
     await localBackendCall(root, 'updateMemoryDocument', [id, 'proposal', undefined]);
   } finally { globalThis.fetch = originalFetch; }
   assert.equal(requests.length, 4);
   assert.equal(requests[0].args[0].timeoutMs, 12345);
   assert.equal(requests[1].args[1].timeoutMs, 23456);
-  assert.deepEqual(requests[2].args, ['batch-id']);
+  assert.deepEqual(requests[2].args, [{ id: 'board' }]);
   assert.deepEqual(requests[3].args, [id, 'proposal']);
   for (const request of requests) assert.equal(Object.hasOwn(request, 'root'), false);
 });

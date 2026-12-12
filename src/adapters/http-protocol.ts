@@ -25,9 +25,6 @@ export const HTTP_MEMORY_ROUTES = {
   wrapups: `${MEMORY_PREFIX}/wrapups`,
   dreamSources: `${MEMORY_PREFIX}/dream/sources/check`,
   dreamWindow: `${MEMORY_PREFIX}/dream/window`,
-  dreamStatus: `${MEMORY_PREFIX}/dream/status`,
-  dreamBatches: `${MEMORY_PREFIX}/dream/batches`,
-  dreamBatchesPrefix: `${MEMORY_PREFIX}/dream/batches/`,
   documentsPrefix: `${MEMORY_PREFIX}/documents/`,
 } as const;
 
@@ -48,31 +45,6 @@ export function decodeMemoryDocumentPath(pathname: string): string | Error {
 
 export function memoryDrawingPath(name: string): string {
   return `${HTTP_MEMORY_ROUTES.drawingsPrefix}${encodeURIComponent(name)}`;
-}
-
-export function memoryDreamBatchPath(batchId: string): string {
-  return `${HTTP_MEMORY_ROUTES.dreamBatchesPrefix}${encodeURIComponent(batchId)}`;
-}
-
-export function memoryDreamBatchCompletePath(batchId: string): string {
-  return `${memoryDreamBatchPath(batchId)}/complete`;
-}
-
-export function memoryDreamBatchAbandonPath(batchId: string): string {
-  return `${memoryDreamBatchPath(batchId)}/abandon`;
-}
-
-export function decodeMemoryDreamBatchPath(pathname: string): { batchId: string; action?: "complete" | "abandon" } | Error {
-  if (!pathname.startsWith(HTTP_MEMORY_ROUTES.dreamBatchesPrefix)) return new Error("Invalid dream batch route. Use /memories/all/dream/batches/:batchId.");
-  const raw = pathname.slice(HTTP_MEMORY_ROUTES.dreamBatchesPrefix.length);
-  const parts = raw.split("/").filter(Boolean);
-  if (parts.length < 1 || parts.length > 2) return new Error("Invalid dream batch route. Use /memories/all/dream/batches/:batchId[/complete|/abandon].");
-  if (parts.length === 2 && parts[1] !== "complete" && parts[1] !== "abandon") return new Error("Invalid dream batch action. Use complete or abandon.");
-  try {
-    return { batchId: decodeURIComponent(parts[0]!), action: parts[1] as "complete" | "abandon" | undefined };
-  } catch {
-    return new Error("Invalid dream batch id encoding.");
-  }
 }
 
 export function isMemoryRoute(pathname: string): boolean {

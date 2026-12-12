@@ -7,12 +7,6 @@ import { failedCreationIndex, failedCreationReplay } from "../writing/creation-o
 import { writeRemoteMemoryNote, writeRemoteSessionWrapup, type RemoteWrapupDraft } from "../writing/remote-writer.js";
 import type {
   ExecutionOptions,
-  DreamAbandonResult,
-  DreamBatch,
-  DreamCompleteRequest,
-  DreamCompleteResult,
-  DreamCreateRequest,
-  DreamStatus,
   DreamWindow,
   DreamWindowRequest,
   IndexMemoryOptions,
@@ -44,8 +38,8 @@ import type { CompactRecallOptions, CompactRecallPacket } from "../../core/retri
 import type { ExpansionOptions, ExpansionResult } from "../../core/canonical/expansion.js";
 export { compactSearchServerMemory, expandServerMemoryDocument };
 
-import { getDreamWindow, abandonDreamBatch, createDreamBatch, getDreamBatch, getDreamStatus, completeDreamBatch } from "./dream.js";
-export { getDreamWindow, abandonDreamBatch, createDreamBatch, getDreamBatch, getDreamStatus, completeDreamBatch };
+import { getDreamWindow } from "./dream.js";
+export { getDreamWindow };
 
 export { recentServerMemory, type RemoteMemoryRecentNote, type RemoteMemoryRecentPacket } from "./recent.js";
 export { listServerMemoryFiles, type MemoryExplorerFile, type MemoryExplorerPacket } from "./folder-explorer.js";
@@ -53,7 +47,6 @@ export { resolveServerMemoryTitle } from "./resolve-title.js";
 export { ensureServerMemoryTitle, isSafeReferencePageTitle, type EnsureServerMemoryTitleResult } from "./ensure-title.js";
 
 export { MemoryExecutionError, prewarmSmartSearch, retainWarmSmartSearch } from "../local-memory/index.js";
-export { DreamStateError, DREAM_BATCHES_RELATIVE_DIR, DREAM_STATE_RELATIVE_PATH } from "./dream.js";
 
 export interface ServerMemoryRuntimeOptions {
   /** Server-local Markdown memory root. */
@@ -79,11 +72,6 @@ export interface ServerMemoryRuntime {
   updateMemoryDocument(id: string, content: string, options: ServerMemoryDocumentUpdateOptions): Promise<RemoteMemoryDocumentUpdatePacket>;
   checkDreamSources(request: import("../../core/dream/source-references.js").SourceCheckRequest): Promise<import("../../core/dream/source-references.js").SourceCheckResult>;
   getDreamWindow(request?: DreamWindowRequest): Promise<DreamWindow>;
-  getDreamStatus(): Promise<DreamStatus>;
-  createDreamBatch(request?: DreamCreateRequest): Promise<DreamBatch>;
-  getDreamBatch(batchId: string): Promise<DreamBatch>;
-  completeDreamBatch(request: DreamCompleteRequest): Promise<DreamCompleteResult>;
-  abandonDreamBatch(batchId: string, summary?: string): Promise<DreamAbandonResult>;
   processMemory(options: ProcessMemoryOptions): Promise<ProcessMemoryResult>;
   rememberMemory(options: MemoryNoteDraft): Promise<MemoryWriteResult>;
   writeSessionWrapup(draft: WrapupDraft): Promise<WrapupWriteResult>;
@@ -177,11 +165,6 @@ export function createServerMemoryRuntime(options: ServerMemoryRuntimeOptions): 
     updateMemoryDocument: (id, content, updateOptions) => updateServerMemoryDocument({ root, id, content, ...updateOptions }),
     checkDreamSources: (request) => checkDreamSources(root, request),
     getDreamWindow: (request) => getDreamWindow({ root, request }),
-    getDreamStatus: () => getDreamStatus({ root }),
-    createDreamBatch: (request) => createDreamBatch({ root, request }),
-    getDreamBatch: (batchId) => getDreamBatch({ root, batchId }),
-    completeDreamBatch: (request) => completeDreamBatch({ root, request }),
-    abandonDreamBatch: (batchId, summary) => abandonDreamBatch({ root, batchId, summary }),
     processMemory: (processOptions) => processMemory(root, processOptions),
     rememberMemory: (memoryOptions) => rememberMemory(root, memoryOptions),
     writeSessionWrapup: (draft) => writeSessionWrapup(root, draft),

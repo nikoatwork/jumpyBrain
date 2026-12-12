@@ -57,7 +57,7 @@ The authenticated remote route is `GET /memories/all/dream/window`. Reads neithe
 
 The agent, not the app, synthesizes through `remember --type page --dream` (body only), or optimistic `show`/`update` (full Markdown), then indexes after successful edits. No provider calls, scheduling, or completion transaction are introduced. Ordinary dreaming preserves source/human-authored notes by instruction, not ACL. Global/team/remote writes require explicit authorization.
 
-CLI batch flags `--status`, `--complete`, `--abandon`, `--force`, and `--apply-manifest` fail with deprecation guidance. Legacy runtime/HTTP batch APIs remain compatible; existing metadata-only state under `.jumpybrain/dream/` or `.jumpybrain/remote/` is untouched and ignored by window reads.
+CLI batch flags `--status`, `--complete`, `--abandon`, `--force`, and `--apply-manifest` fail with deprecation guidance. The HTTP batch routes were removed (the local runtime batch APIs remain); existing metadata-only state under `.jumpybrain/dream/` or `.jumpybrain/remote/` is untouched and ignored by window reads.
 
 Recall JSON returns:
 

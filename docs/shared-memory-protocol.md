@@ -652,17 +652,9 @@ Create outputs via the normal notes endpoint (`type: "page"`, boolean `dream: tr
 
 Servers without this endpoint fail clearly in new clients. There is no automatic fallback to batch creation or other support-state writes.
 
-### Legacy dream batch compatibility
+### Removed dream batch routes
 
-Legacy runtime/HTTP APIs remain available for existing callers, with unchanged metadata-only state under `.jumpybrain/remote/`:
-
-- `GET /memories/all/dream/status`
-- `POST /memories/all/dream/batches` with optional `maxFiles`, `bytesPerFile`, `maxTotalBytes`, and `force`
-- `GET /memories/all/dream/batches/:batchId`
-- `POST /memories/all/dream/batches/:batchId/complete`
-- `POST /memories/all/dream/batches/:batchId/abandon`
-
-These retain open-batch/cursor semantics: retrieval does not advance the cursor, completion advances the batch high-water cursor, and abandonment does not. Batch/status responses use remote-safe roots and relative files; stored metadata never includes full bodies. Window reads ignore and leave all legacy state untouched.
+The legacy HTTP dream batch routes (`/memories/all/dream/status` and `/memories/all/dream/batches/...`) were removed; they now return 404. Existing metadata-only state under `.jumpybrain/remote/` is left untouched and ignored.
 
 The new CLI no longer invokes these workflows: `--status`, `--complete`, `--abandon`, `--force`, and `--apply-manifest` fail with deprecation guidance. Use window reads and explicit create/update/index commands instead.
 

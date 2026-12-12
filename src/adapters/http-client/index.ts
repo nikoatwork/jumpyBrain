@@ -8,19 +8,13 @@ import { normalizeEvidenceDate } from "../../core/writing/metadata.js";
 import { validTemporalResponse } from "./temporal-response.js";
 import type { ExecutionOptions, TemporalQuery } from "../../types.js";
 import { randomUUID } from "node:crypto";
-import { HTTP_MEMORY_ROUTES, memoryDocumentPath, memoryDrawingPath, memoryDreamBatchAbandonPath, memoryDreamBatchCompletePath, memoryDreamBatchPath } from "../http-protocol.js";
+import { HTTP_MEMORY_ROUTES, memoryDocumentPath, memoryDrawingPath } from "../http-protocol.js";
 import { packetFits, validatePacketMaxBytes } from "../../core/serialized-budget.js";
 import type { CompactRecallOptions, CompactRecallPacket } from "../../core/retrieval-policy/compact.js";
 import type { ExpansionOptions, ExpansionResult } from "../../core/canonical/expansion.js";
 import { boundedErrorMessage, readBoundedErrorCode, readBoundedErrorPayload, readBoundedResponse, validBoundedPacket } from "./bounded-response.js";
 import { admissionFailure, type AdmissionFailure } from "./admission.js";
 import type {
-  DreamAbandonResult,
-  DreamBatch,
-  DreamCompleteRequest,
-  DreamCompleteResult,
-  DreamCreateRequest,
-  DreamStatus,
   DreamWindow,
   DreamWindowRequest,
   IndexMemoryOptions,
@@ -96,11 +90,6 @@ export interface RemoteMemoryTransport {
   updateMemoryDocument(id: string, content: string, options: { ifMatch: string; actor?: import("../../types.js").MemoryActor }): Promise<MemoryDocumentUpdateResult & Record<string, unknown>>;
   checkDreamSources(request: import("../../core/dream/source-references.js").SourceCheckRequest): Promise<import("../../core/dream/source-references.js").SourceCheckResult>;
   getDreamWindow(request?: DreamWindowRequest): Promise<DreamWindow>;
-  getDreamStatus(): Promise<DreamStatus & Record<string, unknown>>;
-  createDreamBatch(request?: DreamCreateRequest): Promise<DreamBatch & Record<string, unknown>>;
-  getDreamBatch(batchId: string): Promise<DreamBatch & Record<string, unknown>>;
-  completeDreamBatch(request: DreamCompleteRequest): Promise<DreamCompleteResult & Record<string, unknown>>;
-  abandonDreamBatch(batchId: string, summary?: string): Promise<DreamAbandonResult & Record<string, unknown>>;
   rememberMemory(options: MemoryNoteDraft): Promise<MemoryWriteResult & Record<string, unknown>>;
   writeSessionWrapup(draft: RemoteWrapupDraft): Promise<RemoteWrapupWriteResult & Record<string, unknown>>;
 }
@@ -333,20 +322,6 @@ export function createRemoteMemoryTransport(options: RemoteMemoryTransportOption
         throw error;
       }
     },
-    getDreamStatus: () => request(HTTP_MEMORY_ROUTES.dreamStatus) as Promise<DreamStatus & Record<string, unknown>>,
-    createDreamBatch: (dreamRequest = {}) => request(HTTP_MEMORY_ROUTES.dreamBatches, {
-      method: "POST",
-      body: JSON.stringify(dreamRequest),
-    }) as Promise<DreamBatch & Record<string, unknown>>,
-    getDreamBatch: (batchId) => request(memoryDreamBatchPath(batchId)) as Promise<DreamBatch & Record<string, unknown>>,
-    completeDreamBatch: (completeRequest) => request(memoryDreamBatchCompletePath(completeRequest.batchId), {
-      method: "POST",
-      body: JSON.stringify(completeRequest),
-    }) as Promise<DreamCompleteResult & Record<string, unknown>>,
-    abandonDreamBatch: (batchId, summary) => request(memoryDreamBatchAbandonPath(batchId), {
-      method: "POST",
-      body: JSON.stringify(summary ? { summary } : {}),
-    }) as Promise<DreamAbandonResult & Record<string, unknown>>,
     rememberMemory: async (memoryOptions) => {
       normalizeEvidenceDate(memoryOptions.date);
       return request(HTTP_MEMORY_ROUTES.notes, {

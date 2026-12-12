@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -177,110 +177,6 @@ test("server-memory app updates documents with remote-safe stale index state", a
     assert.match(markdown, /Server update revised/);
     assert.match(markdown, /Revised body/);
     await assertRejectsWithCode(() => app.updateServerMemoryDocument({ root: tempRoot, id, content: revised, ifMatch: read.contentHash }), "precondition_failed");
-  } finally {
-    await rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-async function writeDreamDoc(root, relativePath, { id, title = id, body = "Dream body.", type = "finding", mtimeMs }) {
-  const absolute = path.join(root, relativePath);
-  await mkdir(path.dirname(absolute), { recursive: true });
-  await writeFile(absolute, [
-    "---",
-    `id: ${JSON.stringify(id)}`,
-    `type: ${JSON.stringify(type)}`,
-    `title: ${JSON.stringify(title)}`,
-    'updated_at: "2026-07-04T12:00:00.000Z"',
-    "---",
-    `# ${title}`,
-    "",
-    body,
-    "",
-  ].join("\n"), "utf8");
-  if (mtimeMs) {
-    const date = new Date(mtimeMs);
-    await utimes(absolute, date, date);
-  }
-  return absolute;
-}
-
-test("server-memory dream selection is canonical, overflow-safe, resumable, and completion advances cursor", async () => {
-  const app = await loadServerMemoryApp();
-  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-server-dream-"));
-  try {
-    const memory = app.createServerMemoryRuntime({ root: tempRoot });
-    await memory.initializeMemoryRoot();
-
-    const base = Date.now() - 60 * 60 * 1000;
-    await writeDreamDoc(tempRoot, "findings/a.md", { id: "mem_a1000000-0000-4000-8000-000000000001", title: "Dream A", body: "Alpha dream context.", mtimeMs: base + 1000 });
-    await writeDreamDoc(tempRoot, "notes/b.md", { id: "mem_a1000000-0000-4000-8000-000000000002", title: "Dream B", body: "Beta dream context.", type: "note", mtimeMs: base + 2000 });
-    await writeDreamDoc(tempRoot, "pages/c.md", { id: "mem_a1000000-0000-4000-8000-000000000003", title: "Dream C", body: "Gamma dream context.", type: "page", mtimeMs: base + 3000 });
-    await writeDreamDoc(tempRoot, "scratch/not-canonical.md", { id: "mem_a1000000-0000-4000-8000-000000000099", title: "Not canonical", mtimeMs: base + 500 });
-
-    const batch = await app.createDreamBatch({ root: tempRoot, request: { maxFiles: 2, bytesPerFile: 8, maxTotalBytes: 20 } });
-    assert.equal(batch.memory, "all");
-    assert.equal(batch.target, "remote");
-    assert.equal(batch.root, "remote:all");
-    assert.equal(batch.status, "open");
-    assert.equal(batch.files.length, 2);
-    assert.deepEqual(batch.files.map((file) => file.file), ["findings/a.md", "notes/b.md"]);
-    assert.equal(batch.hasMore, true);
-    assert.equal(batch.toCursor.file, "notes/b.md");
-    assert.equal(batch.files[0].content, "---\nid: ");
-    assert.equal(batch.files[0].truncated, true);
-    assert.equal(JSON.stringify(batch).includes(tempRoot), false);
-
-    const stateAfterCreate = JSON.parse(await readFile(path.join(tempRoot, ".jumpybrain", "remote", "dream-state.json"), "utf8"));
-    assert.equal(stateAfterCreate.lastCompletedCursor, undefined);
-    const storedBatch = JSON.parse(await readFile(path.join(tempRoot, ".jumpybrain", "remote", "dream-batches", `${batch.batchId}.json`), "utf8"));
-    assert.equal(JSON.stringify(storedBatch).includes("Alpha dream context"), false);
-
-    const resumed = await app.createDreamBatch({ root: tempRoot, request: { maxFiles: 2 } });
-    assert.equal(resumed.batchId, batch.batchId);
-    assert.equal(resumed.resumed, true);
-
-    const completed = await app.completeDreamBatch({ root: tempRoot, request: { batchId: batch.batchId, summary: "reviewed", updatedDocumentIds: [batch.files[0].id], skippedDocumentIds: [batch.files[1].id] } });
-    assert.equal(completed.status, "completed");
-    assert.equal(completed.advancedCursor.file, "notes/b.md");
-
-    const next = await app.createDreamBatch({ root: tempRoot, request: { maxFiles: 10 } });
-    assert.equal(next.status, "open");
-    assert.deepEqual(next.files.map((file) => file.file), ["pages/c.md"]);
-  } finally {
-    await rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("server-memory dream empty batches do not leave an open batch and abandon does not advance cursor", async () => {
-  const app = await loadServerMemoryApp();
-  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-server-dream-empty-"));
-  try {
-    const memory = app.createServerMemoryRuntime({ root: tempRoot });
-    await memory.initializeMemoryRoot();
-
-    await mkdir(path.join(tempRoot, ".jumpybrain", "remote"), { recursive: true });
-    await writeFile(path.join(tempRoot, ".jumpybrain", "remote", "dream-state.json"), "{not json", "utf8");
-    let status = await app.getDreamStatus({ root: tempRoot });
-    assert.equal(status.available, true);
-    assert.equal(status.openBatch, undefined);
-
-    const empty = await app.createDreamBatch({ root: tempRoot, request: { maxFiles: 5 } });
-    assert.equal(empty.status, "completed");
-    assert.equal(empty.files.length, 0);
-    status = await app.getDreamStatus({ root: tempRoot });
-    assert.equal(status.openBatch, undefined);
-
-    await writeDreamDoc(tempRoot, "findings/new.md", { id: "mem_b1000000-0000-4000-8000-000000000001", title: "New dream", mtimeMs: Date.now() });
-    const batch = await app.createDreamBatch({ root: tempRoot, request: { maxFiles: 5 } });
-    assert.equal(batch.status, "open");
-    assert.equal(batch.files.length, 1);
-    await app.abandonDreamBatch({ root: tempRoot, batchId: batch.batchId, summary: "skip" });
-    status = await app.getDreamStatus({ root: tempRoot });
-    assert.equal(status.openBatch, undefined);
-    assert.equal(status.lastCompletedCursor, undefined);
-
-    const again = await app.createDreamBatch({ root: tempRoot, request: { maxFiles: 5 } });
-    assert.equal(again.files[0].file, "findings/new.md");
   } finally {
     await rm(tempRoot, { recursive: true, force: true });
   }

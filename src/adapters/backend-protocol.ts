@@ -1,7 +1,6 @@
 /** Private coordinated-version root-owner protocol. No domain implementations or host authority. */
 import type {
-  DreamAbandonResult, DreamBatch, DreamCompleteRequest, DreamCompleteResult, DreamCreateRequest,
-  DreamStatus, DreamWindow, DreamWindowRequest, FrontmatterValue, IndexMemoryOptions, IndexMemoryResult,
+  DreamWindow, DreamWindowRequest, FrontmatterValue, IndexMemoryOptions, IndexMemoryResult,
   MemoryActor, MemoryAttentionPacket, MemoryDocumentContentHash, MemoryDocumentDeletePreview, MemoryDocumentDeleteResult,
   MemoryDocumentReadResult, MemoryDocumentUpdateResult, MemoryNoteDraft, MemoryOverviewOptions,
   MemoryOverviewResult, MemoryRootInitResult, MemoryRootStatus, MemoryWriteResult,
@@ -66,11 +65,6 @@ export const backendOperations = {
   migrateObsidian: operation<[source: string, options?: ObsidianMigrationOptions], ObsidianMigrationResult>({ admission: "canonical" }),
   checkDreamSources: operation<[request: SourceCheckRequest], SourceCheckResult>({ admission: "read" }),
   getDreamWindow: operation<[request?: DreamWindowRequest], DreamWindow>({ admission: "read" }),
-  getDreamStatus: operation<[], DreamStatus>({ admission: "read" }),
-  getDreamBatch: operation<[batchId: string], DreamBatch>({ admission: "read" }),
-  createDreamBatch: operation<[request?: DreamCreateRequest], DreamBatch>({ admission: "canonical" }),
-  completeDreamBatch: operation<[request: DreamCompleteRequest], DreamCompleteResult>({ admission: "canonical" }),
-  abandonDreamBatch: operation<[batchId: string, summary?: string], DreamAbandonResult>({ admission: "canonical" }),
   listBoards: operation<[], BoardList>({ admission: "read" }),
   readBoard: operation<[id: string], BoardRecord>({ admission: "read" }),
   saveBoard: operation<[board: unknown, ifMatch?: string], BoardRecord>({ admission: "canonical" }),

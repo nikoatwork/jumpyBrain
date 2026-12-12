@@ -10,8 +10,8 @@ import {backendCallMutates} from '../dist/app/backend-rpc.js';
 import {localBackendCall} from '../dist/cli/local-transport.js';
 const id='mem_12345678-1234-1234-1234-123456789abc';
 test('private operation admission distinguishes canonical publication from derived work',()=>{
-  for(const method of ['readMemoryDocument','previewMemoryDocumentDeletion','searchMemory','compactSearchMemory','expandMemoryDocument','indexMemory','ensureSavedMemoryIndexed','memoryRootStatus','overviewMemory','listMemoryAttention','listBoards','readBoard','getBoardStatus','getDreamWindow','getDreamStatus','getDreamBatch','checkDreamSources'])assert.equal(backendCallMutates(method),false,method);
-  for(const method of ['rememberMemory','writeSessionWrapup','updateMemoryDocument','patchMemoryDocumentAttention','deleteMemoryDocument','saveBoard','deleteBoard','processMemory','initializeMemoryRoot','migrateLogseq','migrateObsidian','createDreamBatch','completeDreamBatch','abandonDreamBatch','unknown'])assert.equal(backendCallMutates(method),true,method);
+  for(const method of ['readMemoryDocument','previewMemoryDocumentDeletion','searchMemory','compactSearchMemory','expandMemoryDocument','indexMemory','ensureSavedMemoryIndexed','memoryRootStatus','overviewMemory','listMemoryAttention','listBoards','readBoard','getBoardStatus','getDreamWindow','checkDreamSources'])assert.equal(backendCallMutates(method),false,method);
+  for(const method of ['rememberMemory','writeSessionWrapup','updateMemoryDocument','patchMemoryDocumentAttention','deleteMemoryDocument','saveBoard','deleteBoard','processMemory','initializeMemoryRoot','migrateLogseq','migrateObsidian','unknown'])assert.equal(backendCallMutates(method),true,method);
 });
 test('real caller/owner dispatch preserves hash guards, cancellation, root ownership and uncertain outcomes', {timeout:20000},async t=>{
   const root=await realpath(await mkdtemp(path.join(tmpdir(),'jb-rpc-contract-')));

@@ -147,26 +147,6 @@ test("window route never enters the write queue or consults corrupt legacy state
   assert.deepEqual(await snapshot(root), before);
 });
 
-test("legacy remote batch create/read/abandon remains available alongside stateless windows", async (t) => {
-  const root = await rootFixture(t);
-  const { remote } = await serve(t, root);
-  await document(root, "notes/legacy.md", { id: "mem_70000000-0000-4000-8000-000000000001", date: "2020-01-01" });
-  await utimes(path.join(root, "notes/legacy.md"), new Date(), new Date());
-  const batch = await remote.createDreamBatch({ maxFiles: 1 });
-  assertRemoteSafe(batch, root);
-  assert.match(batch.batchId, /^dream_/);
-  const read = await remote.getDreamBatch(batch.batchId);
-  assert.equal(read.batchId, batch.batchId);
-  const before = await snapshot(root);
-  assert.deepEqual((await remote.getDreamWindow({ from: "2024-02-29", days: 1 })).files, []);
-  assert.deepEqual(await snapshot(root), before);
-  const status = await remote.getDreamStatus();
-  assert.equal(status.openBatch.batchId, batch.batchId);
-  const abandoned = await remote.abandonDreamBatch(batch.batchId, "Synthetic compatibility check");
-  assert.equal(abandoned.batchId, batch.batchId);
-  assert.equal((await remote.getDreamStatus()).openBatch, undefined);
-});
-
 for (const status of [404, 405]) {
   test(`remote window HTTP ${status} asks for an upgrade with no legacy POST fallback`, async () => {
     const calls = [];

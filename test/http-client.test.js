@@ -146,43 +146,6 @@ test("remote HTTP client keeps auth status and code for CLI key diagnostics, nev
   }
 });
 
-test("remote HTTP client uses documented dream routes and JSON bodies", async () => {
-  const { createRemoteMemoryTransport } = await loadClientModule();
-  const calls = [];
-  const transport = createRemoteMemoryTransport({
-    url: "https://memory.example/",
-    apiKey: "secret",
-    fetchImpl: async (url, init = {}) => {
-      calls.push({ url: String(url), init });
-      const pathname = new URL(String(url)).pathname;
-      if (pathname.endsWith("/dream/status")) return jsonResponse({ memory: "all", target: "remote", root: "remote:all", available: true, defaults: {}, caps: {}, warnings: [] });
-      if (pathname.endsWith("/dream/batches") && init.method === "POST") return jsonResponse({ memory: "all", target: "remote", root: "remote:all", batchId: "dream_93000000-0000-4000-8000-000000000001", status: "open", createdAt: "now", expiresAt: "later", files: [], hasMore: false, instructions: [], limits: {}, warnings: [] });
-      if (pathname.endsWith("/complete")) return jsonResponse({ memory: "all", target: "remote", root: "remote:all", batchId: "dream_93000000-0000-4000-8000-000000000001", status: "completed", lastCompletedAt: "now", updatedDocumentIds: [], skippedDocumentIds: [], warnings: [] });
-      if (pathname.endsWith("/abandon")) return jsonResponse({ memory: "all", target: "remote", root: "remote:all", batchId: "dream_93000000-0000-4000-8000-000000000001", status: "abandoned", abandonedAt: "now", warnings: [] });
-      return jsonResponse({ memory: "all", target: "remote", root: "remote:all", batchId: "dream_93000000-0000-4000-8000-000000000001", status: "open", createdAt: "now", expiresAt: "later", files: [], hasMore: false, instructions: [], limits: {}, warnings: [] });
-    },
-  });
-
-  await transport.getDreamStatus();
-  await transport.createDreamBatch({ maxFiles: 3, force: true });
-  await transport.getDreamBatch("dream_93000000-0000-4000-8000-000000000001");
-  await transport.completeDreamBatch({ batchId: "dream_93000000-0000-4000-8000-000000000001", summary: "done" });
-  await transport.abandonDreamBatch("dream_93000000-0000-4000-8000-000000000001", "skip");
-
-  assert.deepEqual(calls.map((call) => new URL(call.url).pathname), [
-    "/memories/all/dream/status",
-    "/memories/all/dream/batches",
-    "/memories/all/dream/batches/dream_93000000-0000-4000-8000-000000000001",
-    "/memories/all/dream/batches/dream_93000000-0000-4000-8000-000000000001/complete",
-    "/memories/all/dream/batches/dream_93000000-0000-4000-8000-000000000001/abandon",
-  ]);
-  assert.equal(calls.every((call) => call.init.headers.get("Authorization") === "Bearer secret"), true);
-  assert.deepEqual(JSON.parse(calls[1].init.body), { maxFiles: 3, force: true });
-  assert.deepEqual(JSON.parse(calls[3].init.body), { batchId: "dream_93000000-0000-4000-8000-000000000001", summary: "done" });
-  assert.deepEqual(JSON.parse(calls[4].init.body), { summary: "skip" });
-});
-
-
 test("HTTP client sends rebuild only and preserves readiness/retrieval across index, status and recall", async () => {
   const { createRemoteMemoryTransport } = await loadClientModule();
   const calls = [];
