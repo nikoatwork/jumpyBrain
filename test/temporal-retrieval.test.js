@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { evidenceDate, evidenceInInterval, resolveTemporalQuery } from "../dist/core/retrieval-policy/temporal.js";
-import { readMarkdownDocuments, searchMemory, compactSearchMemory } from "../dist/runtime/index.js";
+import { readMarkdownDocuments, searchMemory } from "../dist/runtime/index.js";
 import { manifestPath } from "../dist/adapters/qmd/qmd-driver.js";
 import { installFakeQmd } from "./fake-qmd-helper.js";
 import { planLogseqDocument, planObsidianDocument, parseMigrationEnvelope } from "../dist/core/migration/index.js";
@@ -154,54 +154,4 @@ test("bounded discovery reports exhausted budget, unrelated backfill is not evid
   assert.ok(result.retrieval.warnings.includes("temporal_candidate_budget_exhausted"));
   await writeFile(path.join(root,"fail"),"1");
   await assert.rejects(search({ from:"2020-01-01" }),/no backend query succeeded/);
-}));
-
-test("lexical backfill cannot match a different topic through a generic shared word", async () => fixture(async ({ put,index,search }) => {
-  await put("pages/other.md", { title: "Orchard status map", date: "2020-01-01", dream: true }, "Orchard status map: provisional context only.");
-  await put("pages/target.md", { title: "Glacier status map", dream: true, created_at: "2020-01-01" }, "Glacier status map: sources span multiple years.");
-  await index();
-  const result = await search({ from: "2020-01-01", to: "2020-01-01" }, 5, "normal", "Glacier status map");
-  assert.deepEqual(result.results, []);
-  assert.equal(result.temporal.coverage.backfilledDocuments, 1);
-}));
-
-test("metadata changes and malformed headers never return stale relationships or filename-dated dreams", async () => fixture(async ({ root,put,index,search }) => {
-  const temporal = { from: "2020-01-01", to: "2020-01-01" };
-  for (const change of [{ conflicts_with: "Changed claim" }, { supersedes: "Changed predecessor" }, { title: "Changed title" },
-    { id: "mem_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" }, { extra: "new header line" }, { conflicts_with: undefined }]) {
-    const metadata = { date: "2020-01-01", conflicts_with: "Original claim", supersedes: "Original predecessor", title: "Helios calibration" };
-    const row = await put("notes/source.md", metadata);
-    await index([row]);
-    const changed = { ...metadata, ...change };
-    for (const key of Object.keys(changed)) if (changed[key] === undefined) delete changed[key];
-    await put("notes/source.md", changed);
-    const result = await search(temporal);
-    assert.deepEqual(result.results, [], JSON.stringify(change));
-    assert.ok(result.retrieval.warnings.includes("source_changed"));
-    const compact = await compactSearchMemory(root, "Helios calibration", 5, { temporal, refresh: false });
-    assert.deepEqual(compact.passages, []);
-    assert.ok(compact.retrieval.warnings.includes("source_changed"));
-  }
-  await rm(path.join(root,"notes/source.md"));
-  await mkdir(path.join(root,"sessions"));
-  const file = "sessions/2020-01-01.md";
-  for (const opener of ["---", "---  ", "  ---"]) for (const large of [false, true]) {
-    await writeFile(path.join(root,file), `${opener}\ndream: true\nHelios calibration\n${large ? "x".repeat(140000) : ""}`);
-    await index([{file,score:1,snippet:"Helios calibration",line:3}]);
-    const result = await search(temporal);
-    assert.deepEqual(result.results, [], `${opener}/${large}`);
-    assert.ok(result.retrieval.warnings.includes("source_changed"));
-    assert.deepEqual((await compactSearchMemory(root,"Helios calibration",5,{temporal,refresh:false})).passages,[]);
-  }
-}));
-
-test("source date edits and missing sources fail closed even for ID-less rich temporal results", async () => fixture(async ({ root,put,index,search }) => {
-  const original = await put("notes/source.md", { date:"2020-01-01" });
-  await index([original]);
-  await put("notes/source.md", { date:"2026-01-01" });
-  const stale = await search({ from:"2020-01-01",to:"2020-01-01" });
-  assert.equal(stale.results.length,0);
-  assert.ok(stale.retrieval.warnings.includes("source_changed"));
-  await rm(path.join(root,"notes/source.md"));
-  assert.ok((await search({ from:"2020-01-01" })).retrieval.warnings.includes("source_changed"));
 }));

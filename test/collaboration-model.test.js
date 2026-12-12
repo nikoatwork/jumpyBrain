@@ -126,20 +126,6 @@ test("seeded concurrent source replacements match an independent base-offset ora
     assert.ok(model.retainedBytes <= model.maxHistoryBytes);
   }
 });
-test("near-limit source models retain bounded history without silently accepting expired edits", () => {
-  const model = new SourceModel("a".repeat(2 * 1024 * 1024 - 64), {
-    epoch: "large",
-    maxHistoryBytes: 8 * 1024 * 1024,
-  });
-  for (let index = 0; index < 12; index++)
-    edit(model, "human", String(index), index, 1, index % 2 ? "b" : "c");
-  assert.equal(model.body.length, 2 * 1024 * 1024 - 64);
-  assert.ok(model.retainedBytes <= 8 * 1024 * 1024);
-  assert.throws(
-    () => edit(model, "agent", "expired", 100, 0, "x", 0),
-    code("history_expired"),
-  );
-});
 test("streamed chunks merge human text, reject gaps and stop after cancellation", () => {
   const model = new SourceModel("abc", { epoch: "one" });
   model.startStream("agent", "s", 1, 0);

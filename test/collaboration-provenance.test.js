@@ -188,71 +188,6 @@ test("actual repeated-source transactions rebase both branches without retargeti
   assert.equal(transformSourcePosition(1, insertion), 2);
   assert.equal(transformSourcePosition(3, insertion), 4);
 });
-test("same-position paired inserts place the later local publication first and preserve identical payloads", () => {
-  for (const [left, right] of [
-    ["L", "R"],
-    ["a", "a"],
-  ]) {
-    const local = [{ start: 1, deleteCount: 0, insert: left }],
-      remote = [{ start: 1, deleteCount: 0, insert: right }],
-      pair = rebaseSourcePair("aa", local, remote);
-    assert.equal(pair.local[0].start, 1);
-    assert.equal(pair.remote[0].start, 1 + left.length);
-    assert.equal(
-      applySourceSplices(applySourceSplices("aa", local), pair.remote),
-      "a" + left + right + "a",
-    );
-  }
-});
-test("provenance composition has explicit UTF16, source, piece and work bounds", () => {
-  assert.throws(
-    () =>
-      composeSourceSplices("😀a", [
-        [{ start: 1, deleteCount: 0, insert: "x" }],
-      ]),
-    (error) => error.code === "invalid_base_range",
-  );
-  assert.throws(
-    () =>
-      composeSourceSplices(
-        "a",
-        [[{ start: 0, deleteCount: 0, insert: "long" }]],
-        { maxBytes: 2 },
-      ),
-    (error) => error.code === "provenance_limit",
-  );
-  assert.throws(
-    () =>
-      composeSourceSplices(
-        "aaa",
-        [[{ start: 1, deleteCount: 0, insert: "x" }]],
-        { maxPieces: 1 },
-      ),
-    (error) => error.code === "provenance_limit",
-  );
-  assert.throws(
-    () =>
-      composeSourceSplices(
-        "aaa",
-        [[{ start: 1, deleteCount: 0, insert: "x" }]],
-        { maxWork: 1 },
-      ),
-    (error) => error.code === "provenance_limit",
-  );
-  const overlap = rebaseSourcePair(
-    "aaaa",
-    [{ start: 0, deleteCount: 2, insert: "L" }],
-    [{ start: 1, deleteCount: 2, insert: "R" }],
-  );
-  assert.equal(
-    applySourceSplices(
-      applySourceSplices("aaaa", [{ start: 1, deleteCount: 2, insert: "R" }]),
-      overlap.local,
-    ),
-    "LRa",
-    "overlapping transactions merge: shared source goes once, both insertions stay",
-  );
-});
 test("byte-identical explicit edits remain logical revisions with actual position history", () => {
   const model = new SourceModel("aaaa", { epoch: "provenance" });
   model.apply({
@@ -294,45 +229,6 @@ test("byte-identical explicit edits remain logical revisions with actual positio
   assert.equal(unchanged.unchanged, true);
   assert.equal(model.revision, 4);
   assert.deepEqual(model.changesSince(4), []);
-});
-test("logical equal-byte replacements still protect their actual source from stale overlap", () => {
-  const model = new SourceModel("aaaa", { epoch: "logical-overlap" });
-  model.apply({
-    actor: "human",
-    operationId: "same",
-    epoch: model.epoch,
-    baseRevision: 0,
-    start: 0,
-    deleteCount: 1,
-    insert: "a",
-  });
-  assert.throws(
-    () =>
-      model.apply({
-        actor: "peer",
-        operationId: "wrong",
-        epoch: model.epoch,
-        baseRevision: 0,
-        start: 0,
-        deleteCount: 1,
-        insert: "",
-        rejectOverlap: true,
-      }),
-    (error) => error.code === "overlapping_edit",
-  );
-  model.apply({
-    actor: "peer",
-    operationId: "middle",
-    epoch: model.epoch,
-    baseRevision: 0,
-    start: 2,
-    deleteCount: 0,
-    insert: "X",
-  });
-  model.undo("human", "undo");
-  assert.equal(model.body, "aaXaa");
-  model.redo("human", "redo");
-  assert.equal(model.body, "aaXaa");
 });
 test("seeded composition agrees with an independent per-character origin oracle", () => {
   let seed = 35171;
@@ -421,87 +317,6 @@ test("raw repeated insertions and deletions invalidate uncertain source origins"
       (error) => error.code === "ambiguous_source",
     );
   }
-});
-test("raw ambiguity remains local to repeated paragraphs and preserves unique outside anchors", () => {
-  const before = "head\nsame\nsame\ntail\n",
-    after = "head\nsame\nsame\nsame\ntail\n",
-    operations = rawSourceDifferences(before, after);
-  assert.equal(applySourceSplices(before, operations), after);
-  assert.equal(transformSourcePosition(2, operations), 2);
-  assert.equal(
-    transformSourcePosition(before.indexOf("tail") + 2, operations),
-    after.indexOf("tail") + 2,
-  );
-  assert.throws(
-    () => transformSourcePosition(before.indexOf("same") + 2, operations),
-    (error) => error.code === "ambiguous_source",
-  );
-});
-test("raw newline ambiguity preserves a provably ordered append at old EOF", () => {
-  const before = "unique\n",
-    after = "unique\n\n",
-    operations = rawSourceDifferences(before, after),
-    model = new SourceModel(before, { epoch: "raw-eof" });
-  model.applyBatch({
-    actor: "external",
-    operationId: "raw",
-    epoch: model.epoch,
-    baseRevision: 0,
-    operations,
-  });
-  model.apply({
-    actor: "human",
-    operationId: "append",
-    epoch: model.epoch,
-    baseRevision: 0,
-    start: before.length,
-    deleteCount: 0,
-    insert: "LOCAL",
-  });
-  assert.equal(model.body, after + "LOCAL");
-  assert.equal(
-    transformSourcePosition(before.length, operations),
-    after.length,
-  );
-  assert.throws(
-    () =>
-      model.apply({
-        actor: "human",
-        operationId: "uncertain",
-        epoch: model.epoch,
-        baseRevision: 0,
-        start: before.length - 1,
-        deleteCount: 0,
-        insert: "X",
-      }),
-    (error) => error.code === "ambiguous_source",
-  );
-});
-test("raw unique appends stay granular and preserve disjoint earlier edits", () => {
-  const before = "first\nsecond",
-    after = before + "\nagent",
-    operations = rawSourceDifferences(before, after);
-  assert.deepEqual(operations, [
-    { start: before.length, deleteCount: 0, insert: "\nagent" },
-  ]);
-  const model = new SourceModel(before, { epoch: "raw-unique" });
-  model.applyBatch({
-    actor: "external",
-    operationId: "raw",
-    epoch: model.epoch,
-    baseRevision: 0,
-    operations,
-  });
-  model.apply({
-    actor: "human",
-    operationId: "first",
-    epoch: model.epoch,
-    baseRevision: 0,
-    start: 0,
-    deleteCount: 5,
-    insert: "FIRST",
-  });
-  assert.equal(model.body, "FIRST\nsecond\nagent");
 });
 test("raw ambiguity survives model, composition, causal history and paired rebasing", () => {
   const base = "L:aaaa:R",

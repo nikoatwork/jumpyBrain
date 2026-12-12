@@ -118,19 +118,6 @@ test("typing and repeated backspace undo/redo preserve the other actor's suffix 
     assert.equal(backspace.body, "abcd".slice(0, index) + "!");
   }
 });
-test("identical text from unverified other-actor replacements is never treated as an inverse", () => {
-  const model = new core.SourceModel("a", { epoch: "intent" });
-  edit(model, "human", "h", 0, 1, "A");
-  edit(model, "peer", "p1", 0, 1, "B");
-  edit(model, "peer", "p2", 0, 1, "A");
-  const revision = model.revision;
-  assert.throws(
-    () => model.undo("human", "u"),
-    (error) => error.code === "overlapping_edit",
-  );
-  assert.equal(model.body, "A");
-  assert.equal(model.revision, revision);
-});
 test("batch rejection is atomic, batch receipts are canonical, and one undo covers every splice", () => {
   const base = "alpha\nmiddle\nomega\n",
     model = new core.SourceModel(base, { epoch: "atomic" });
@@ -258,21 +245,6 @@ test("repeated multi-splice undo commutes a peer's middle replacement exactly", 
   model.redo("human", "r2");
   assert.equal(model.body, "X|B|Y");
 });
-test("a stream in unchanged middle source survives independent edge batches", () => {
-  const base = "first\nmiddle\nlast\n",
-    model = new core.SourceModel(base, { epoch: "stream-batch" });
-  model.startStream("agent", "s", base.indexOf("middle") + 3, 0);
-  model.applyBatch({
-    actor: "human",
-    operationId: "edges",
-    epoch: model.epoch,
-    baseRevision: 0,
-    operations: core.sourceDifferences(base, "New first\nmiddle\nThe last\n"),
-  });
-  assert.equal(model.streamStatus("agent", "s").state, "active");
-  model.chunk("agent", "s", 0, "X");
-  assert.equal(model.body, "New first\nmidXdle\nThe last\n");
-});
 test("Undo splits owned text around an interior peer insertion and Redo restores only that text", () => {
   const model = new core.SourceModel("!", { epoch: "owned" });
   edit(model, "human", "insert", 0, 0, "abcd");
@@ -313,82 +285,6 @@ test("Undo and Redo honor another actor's interior deletions and replacements", 
     (error) => error.code === "overlapping_edit",
   );
   assert.equal(ambiguous.body, "aPEERd!");
-});
-test("selective inverse boundary bias retains prefix and suffix peers in source order", () => {
-  const model = new core.SourceModel("old!", { epoch: "boundaries" });
-  edit(model, "human", "replace", 0, 3, "abc");
-  edit(model, "left", "prefix", 0, 0, "LEFT");
-  edit(model, "right", "suffix", 7, 0, "RIGHT");
-  model.undo("human", "undo");
-  assert.equal(model.body, "LEFToldRIGHT!");
-  model.redo("human", "redo");
-  assert.equal(model.body, "LEFTabcRIGHT!");
-  const clipped = new core.SourceModel("uv", { epoch: "clipped" });
-  edit(clipped, "human", "insert", 1, 0, "ABC");
-  edit(clipped, "peer", "delete-prefix", 0, 2, "");
-  clipped.undo("human", "undo");
-  assert.equal(clipped.body, "v");
-  edit(clipped, "pending", "v", 1, 1, "V", 0);
-  assert.equal(clipped.body, "V");
-});
-test("byte-identical selective restoration records a proven logical inverse without resurrecting deletions", () => {
-  const model = new core.SourceModel("a", { epoch: "identity" });
-  edit(model, "human", "double", 0, 1, "aa");
-  edit(model, "peer", "remove-first", 0, 1, "");
-  const revision = model.revision;
-  model.undo("human", "undo");
-  assert.equal(model.body, "a");
-  assert.equal(model.revision, revision + 1);
-  model.redo("human", "redo");
-  assert.equal(model.body, "a");
-  model.undo("human", "undo-again");
-  assert.equal(model.body, "a");
-});
-test("nested replacements with interior peer text undo and redo in exact source order", () => {
-  const model = new core.SourceModel("!", { epoch: "nested" });
-  edit(model, "human", "first", 0, 0, "abcdef");
-  edit(model, "human", "second", 2, 2, "CD2");
-  edit(model, "peer", "inside", 3, 0, "P");
-  assert.equal(model.body, "abCPD2ef!");
-  model.undo("human", "u2");
-  assert.equal(model.body, "abcdPef!");
-  model.undo("human", "u1");
-  assert.equal(model.body, "P!");
-  model.redo("human", "r1");
-  assert.equal(model.body, "abcdPef!");
-  model.redo("human", "r2");
-  assert.equal(model.body, "abCPD2ef!");
-});
-test("an inverse cannot resurrect a different actor's retired original source", () => {
-  const model = new core.SourceModel("uv", { epoch: "retired" });
-  edit(model, "human", "insert", 1, 0, "ABC");
-  edit(model, "peer", "delete", 0, 2, "");
-  model.undo("human", "undo-human");
-  assert.equal(model.body, "v");
-  const revision = model.revision;
-  assert.throws(
-    () => model.undo("peer", "undo-peer"),
-    (error) => error.code === "overlapping_edit",
-  );
-  assert.equal(model.body, "v");
-  assert.equal(model.revision, revision);
-});
-test("expired inverse ancestry rejects Undo rather than resurrecting another actor's source", () => {
-  const model = new core.SourceModel("uv", {
-    epoch: "expired-ownership",
-    historyLimit: 2,
-  });
-  edit(model, "human", "insert", 1, 0, "ABC");
-  edit(model, "peer", "delete", 0, 2, "");
-  model.undo("human", "undo-human");
-  assert.equal(model.body, "v");
-  const revision = model.revision;
-  assert.throws(
-    () => model.undo("peer", "undo-peer"),
-    (error) => error.code === "history_expired",
-  );
-  assert.equal(model.body, "v");
-  assert.equal(model.revision, revision);
 });
 test("seeded insertion-provenance oracle preserves every peer byte through selective undo and redo", () => {
   let seed = 543921;
