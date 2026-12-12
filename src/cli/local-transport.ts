@@ -9,12 +9,6 @@ import type {
   CompactRecallPacket,
   ExpansionOptions,
   ExpansionResult,
-  DreamAbandonResult,
-  DreamBatch,
-  DreamCompleteRequest,
-  DreamCompleteResult,
-  DreamCreateRequest,
-  DreamStatus,
   DreamWindow,
   DreamWindowRequest,
   IndexMemoryOptions,
@@ -61,11 +55,6 @@ export interface LocalMemoryTransport {
   updateMemoryDocument(rootArg: string, id: string, content: string, options?: { ifMatch?: string; contentHash?: string }): Promise<MemoryDocumentUpdateResult>;
   checkDreamSources: typeof runtime.checkDreamSources;
   getDreamWindow(rootArg: string, request?: DreamWindowRequest): Promise<DreamWindow>;
-  getDreamStatus(rootArg: string): Promise<DreamStatus>;
-  createDreamBatch(rootArg: string, request?: DreamCreateRequest): Promise<DreamBatch>;
-  getDreamBatch(rootArg: string, batchId: string): Promise<DreamBatch>;
-  completeDreamBatch(rootArg: string, request: DreamCompleteRequest): Promise<DreamCompleteResult>;
-  abandonDreamBatch(rootArg: string, batchId: string, summary?: string): Promise<DreamAbandonResult>;
   rememberMemory(rootArg: string, options: MemoryNoteDraft): Promise<MemoryWriteResult>;
   writeSessionWrapup(rootArg: string, draft: WrapupDraft): Promise<WrapupWriteResult>;
 }
@@ -144,11 +133,6 @@ export function createLocalMemoryTransport(): LocalMemoryTransport {
     updateMemoryDocument: (root, id, content, options) => localBackendCall(root, "updateMemoryDocument", [id, content, options]),
     checkDreamSources: runtime.checkDreamSources,
     getDreamWindow: (root, request) => runtime.getDreamWindow({root,request}),
-    getDreamStatus: root => runtime.getDreamStatus({root}),
-    createDreamBatch: (root, request) => localBackendCall(root, "createDreamBatch", [request]),
-    getDreamBatch: (root, batchId) => runtime.getDreamBatch({root,batchId}),
-    completeDreamBatch: (root, request) => localBackendCall(root, "completeDreamBatch", [request]),
-    abandonDreamBatch: (root, id, summary) => localBackendCall(root, "abandonDreamBatch", [id, summary]),
     rememberMemory: (root, draft) => localBackendCall(root, "rememberMemory", [draft]),
     writeSessionWrapup: (root, draft) => localBackendCall(root, "writeSessionWrapup", [draft]),
   };
