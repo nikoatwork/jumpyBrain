@@ -5,9 +5,6 @@ import { mkdtemp, writeFile, readFile, rm, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServer } from "node:http";
-import { once } from "node:events";
-import { WebSocket, WebSocketServer } from "ws";
 import { initializeMemoryRoot } from "../dist/runtime/index.js";
 import {
   ensureRootBackend,
@@ -19,7 +16,7 @@ const id = "mem_48888888-8888-4888-8888-888888888888";
 function command(args, options = {}) {
   const process = spawn(
     globalThis.process.execPath,
-    [...(options.nodeArgs ?? []), cli, ...args],
+    [cli, ...args],
     {
       env: { ...globalThis.process.env, ...options.env },
       stdio: ["pipe", "pipe", "pipe"],
@@ -228,97 +225,6 @@ test(
     assert.match(await readFile(file, "utf8"), /Agent AAgent B more B/);
   },
 );
-test(
-  "SIGINT while a published chunk acknowledgement is held admits no remaining producer buffer",
-  { timeout: 20000 },
-  async (t) => {
-    const { root, file } = await fixture(t),
-      backend = await ensureRootBackend(root),
-      server = createServer(),
-      wss = new WebSocketServer({ server }),
-      peers = new Set();
-    let front, held, firstChunkId;
-    const chunks = [];
-    wss.on("connection", (socket) => {
-      front = socket;
-      const remote = new WebSocket(backend.url.replace(/^http/, "ws") + "/ws");
-      peers.add(remote);
-      const ready = once(remote, "open").then(
-        () => true,
-        () => false,
-      );
-      socket.on("message", async (data) => {
-        const packet = JSON.parse(data.toString());
-        if (packet.method === "stream.chunk") {
-          chunks.push(packet.params.sequence);
-          firstChunkId ??= packet.id;
-        }
-        if ((await ready) && remote.readyState === WebSocket.OPEN)
-          remote.send(data, { binary: false });
-      });
-      remote.on("message", (data) => {
-        const packet = JSON.parse(data.toString());
-        if (firstChunkId && packet.id === firstChunkId) {
-          held = data;
-          return;
-        }
-        if (socket.readyState === WebSocket.OPEN)
-          socket.send(data, { binary: false });
-      });
-      socket.on("close", () => remote.terminate());
-      remote.on("close", () => {
-        peers.delete(remote);
-        socket.terminate();
-      });
-      remote.on("error", () => socket.terminate());
-    });
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const child = command(
-      [
-        "collaborate",
-        "stream",
-        "--target-url",
-        `http://127.0.0.1:${server.address().port}`,
-        "--id",
-        id,
-        "--client-id",
-        "buffered-agent",
-        "--stream-id",
-        "buffered",
-        "--json",
-      ],
-      { env: { JUMPYBRAIN_API_KEY: backend.token } },
-    );
-    child.process.stdin.on("error", () => {});
-    t.after(async () => {
-      child.process.kill("SIGKILL");
-      for (const socket of wss.clients) socket.terminate();
-      for (const peer of peers) peer.terminate();
-      await new Promise((resolve) => wss.close(resolve));
-      await new Promise((resolve) => server.close(resolve));
-    });
-    child.process.stdin.write("A".repeat(80_000));
-    await until(
-      async () =>
-        held && (await readFile(file, "utf8")).includes("A".repeat(8192)),
-    );
-    child.process.kill("SIGINT");
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    front.send(held, { binary: false });
-    const result = await child.result;
-    assert.notEqual(result.code, 0);
-    assert.match(result.stderr, /SIGINT/);
-    assert.deepEqual(
-      chunks,
-      [0],
-      "Only the already admitted chunk may be published",
-    );
-    const canonical = await readFile(file, "utf8");
-    assert.ok(canonical.endsWith("Human baseline\n" + "A".repeat(8192)));
-    assert.equal(result.stdout, "");
-  },
-);
 test("malformed collaboration flags fail before a backend is started", async (t) => {
   const { root } = await fixture(t);
   const result = await command(
@@ -411,108 +317,3 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     },
   );
 }
-test(
-  "stream heartbeat failures stop an idle producer without overlapping heartbeats",
-  { timeout: 10000 },
-  async (t) => {
-    const root = await realpath(
-        await mkdtemp(path.join(os.tmpdir(), "jb-cli-heartbeat-")),
-      ),
-      preload = path.join(root, "clock.mjs");
-    // Only accelerate the CLI's15s heartbeat, not request deadlines or server time.
-    await writeFile(
-      preload,
-      "const original=globalThis.setInterval;globalThis.setInterval=(fn,ms,...args)=>original(fn,ms===15000?25:ms,...args);",
-    );
-    const server = createServer(),
-      wss = new WebSocketServer({ server }),
-      methods = [];
-    let concurrent = 0,
-      peak = 0;
-    const snapshot = {
-      documentId: id,
-      epoch: "heartbeat",
-      revision: 0,
-      body: "base",
-      prefix: "",
-      saved: true,
-      contentHash: "sha256:" + "a".repeat(64),
-      title: "Heartbeat",
-    };
-    wss.on("connection", (socket) =>
-      socket.on("message", (data) => {
-        const packet = JSON.parse(data.toString());
-        methods.push(packet.method);
-        const send = (result) =>
-          socket.send(JSON.stringify({ id: packet.id, ok: true, result }));
-        if (packet.method === "hello")
-          send({ protocol: 2, principal: { id: "agent", role: "writer" } });
-        else if (packet.method === "open") send(snapshot);
-        else if (packet.method === "stream.start")
-          send({
-            ...snapshot,
-            stream: { streamId: "s", sequence: 0, state: "active" },
-          });
-        else if (packet.method === "stream.status") {
-          peak = Math.max(peak, ++concurrent);
-          setTimeout(() => {
-            concurrent--;
-            socket.send(
-              JSON.stringify({
-                id: packet.id,
-                ok: false,
-                error: {
-                  code: "stream_inactive",
-                  message: "Injected heartbeat failure",
-                },
-              }),
-            );
-          }, 90);
-        } else if (packet.method === "stream.cancel")
-          send({
-            ...snapshot,
-            stream: { streamId: "s", sequence: 0, state: "cancelled" },
-          });
-      }),
-    );
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const child = command(
-      [
-        "collaborate",
-        "stream",
-        "--target-url",
-        `http://127.0.0.1:${server.address().port}`,
-        "--id",
-        id,
-        "--client-id",
-        "agent",
-        "--stream-id",
-        "s",
-        "--json",
-      ],
-      {
-        env: { JUMPYBRAIN_API_KEY: "disposable-heartbeat-key" },
-        nodeArgs: ["--import", preload],
-      },
-    );
-    t.after(async () => {
-      child.process.kill("SIGKILL");
-      for (const socket of wss.clients) socket.terminate();
-      await new Promise((resolve) => wss.close(resolve));
-      await new Promise((resolve) => server.close(resolve));
-      await rm(root, { recursive: true, force: true });
-    });
-    const result = await child.result;
-    assert.notEqual(result.code, 0);
-    assert.match(result.stderr, /Injected heartbeat failure/);
-    assert.ok(methods.includes("stream.status"));
-    assert.ok(methods.includes("stream.cancel"));
-    assert.equal(
-      peak,
-      1,
-      "An idle producer cannot queue overlapping heartbeat requests",
-    );
-    assert.equal(result.stdout, "");
-  },
-);

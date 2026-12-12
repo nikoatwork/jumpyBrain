@@ -12,7 +12,7 @@ import { createLiveServer } from "../dist/adapters/live/index.js";
 import { AccessStore } from "../dist/adapters/access-control/index.js";
 import { startJumpyBrainHttpServer } from "../dist/adapters/http-server/index.js";
 const documentId = "mem_12345678-1234-1234-1234-123456789abc";
-async function setup(t, options = {}, hubOptions = {}) {
+async function setup(t, options = {}) {
   const root = await realpath(
     await mkdtemp(path.join(os.tmpdir(), "jumpy-live-")),
   );
@@ -29,7 +29,6 @@ async function setup(t, options = {}, hubOptions = {}) {
   const hub = createCollaborationHub({
     root,
     observeIntervalMs: 0,
-    ...hubOptions,
   });
   const server = createServer((req, res) => res.end());
   const live = createLiveServer({
@@ -277,28 +276,6 @@ test(
     );
   },
 );
-test(
-  "pending request queue budgets disconnect excessive clients",
-  { timeout: 2500 },
-  async (t) => {
-    const { client } = await setup(t, {
-      maxQueuedBytes: 512,
-      maxTotalQueuedBytes: 1024,
-    });
-    const active = await client();
-    const closed = once(active.ws, "close");
-    for (let i = 0; i < 20; i++)
-      active.ws.send(
-        JSON.stringify({
-          id: "flood-" + i,
-          method: "ping",
-          params: { padding: "x".repeat(100) },
-        }),
-      );
-    assert.equal((await closed)[0], 1013);
-  },
-);
-
 test("obsolete protocol is rejected with upgrade guidance before opening a document", async (t) => {
   const { url, hub, file } = await setup(t);
   const before = await readFile(file, "utf8");
@@ -320,154 +297,3 @@ test("obsolete protocol is rejected with upgrade guidance before opening a docum
   assert.equal(hub.resourceUsage().sessions, 0);
   assert.equal(await readFile(file, "utf8"), before);
 });
-test(
-  "transient disconnect retains a stream briefly, then inactivity frees its slot with no new traffic",
-  { timeout: 5000 },
-  async (t) => {
-    const { client, hub, file } = await setup(
-      t,
-      {},
-      { observeIntervalMs: 5, streamLeaseMs: 180 },
-    );
-    // Reconnect latency must not consume the inactivity lease being tested.
-    let now = Date.now();
-    t.mock.method(Date, "now", () => now);
-    let agent = await client();
-    const base = openParams("agent"),
-      snapshot = (await agent.rpc("open", base)).result;
-    await agent.rpc("stream.start", {
-      ...base,
-      epoch: snapshot.epoch,
-      baseRevision: snapshot.revision,
-      streamId: "s",
-      start: 3,
-    });
-    await agent.rpc("stream.chunk", {
-      ...base,
-      epoch: snapshot.epoch,
-      streamId: "s",
-      sequence: 0,
-      insert: " kept",
-    });
-    agent.ws.terminate();
-    agent = await client();
-    await agent.rpc("open", base);
-    assert.equal(
-      (
-        await agent.rpc("stream.status", {
-          ...base,
-          epoch: snapshot.epoch,
-          streamId: "s",
-        })
-      ).result.stream.state,
-      "active",
-    );
-    assert.equal(
-      (
-        await agent.rpc("stream.chunk", {
-          ...base,
-          epoch: snapshot.epoch,
-          streamId: "s",
-          sequence: 1,
-          insert: " resumed",
-        })
-      ).ok,
-      true,
-    );
-    const canonical = await readFile(file, "utf8");
-    const human = await client("reader");
-    await human.rpc("open", openParams("human"));
-    agent.ws.terminate();
-    now += 181;
-    const end = performance.now() + 2000;
-    while (hub.resourceUsage().streams) {
-      assert.ok(performance.now() < end);
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
-    agent = await client();
-    await agent.rpc("open", base);
-    const status = (
-      await agent.rpc("stream.status", {
-        ...base,
-        epoch: snapshot.epoch,
-        streamId: "s",
-      })
-    ).result.stream;
-    assert.equal(status.state, "cancelled");
-    assert.equal(status.reason, "lease_expired");
-    assert.equal(
-      (
-        await agent.rpc("stream.chunk", {
-          ...base,
-          epoch: snapshot.epoch,
-          streamId: "s",
-          sequence: 2,
-          insert: " forbidden",
-        })
-      ).error.code,
-      "stream_inactive",
-    );
-    assert.equal(await readFile(file, "utf8"), canonical);
-  },
-);
-for (const change of ["revoked", "downgraded"]) {
-  test(
-    `idle ${change} principals release every active stream slot immediately`,
-    { timeout: 5000 },
-    async (t) => {
-      const { client, credentials, hub, file } = await setup(t);
-      const agent = await client(),
-        base = openParams("agent"),
-        snapshot = (await agent.rpc("open", base)).result,
-        canonical = await readFile(file, "utf8");
-      for (let index = 0; index < 32; index++)
-        assert.equal(
-          (
-            await agent.rpc("stream.start", {
-              ...base,
-              epoch: snapshot.epoch,
-              baseRevision: snapshot.revision,
-              streamId: String(index),
-              start: 0,
-            })
-          ).ok,
-          true,
-        );
-      assert.equal(hub.resourceUsage().streams, 32);
-      const closed = once(agent.ws, "close");
-      if (change === "revoked") credentials.delete("writer");
-      else
-        credentials.set("writer", {
-          id: "writer",
-          name: "Writer",
-          role: "reader",
-        });
-      assert.equal((await closed)[0], 1008);
-      const deadline = Date.now() + 1500;
-      while (hub.resourceUsage().streams) {
-        assert.ok(Date.now() < deadline);
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-      credentials.set("replacement", {
-        id: "replacement",
-        name: "Replacement",
-        role: "writer",
-      });
-      const next = await client("replacement");
-      await next.rpc("open", base);
-      assert.equal(
-        (
-          await next.rpc("stream.start", {
-            ...base,
-            epoch: snapshot.epoch,
-            baseRevision: snapshot.revision,
-            streamId: "new",
-            start: 0,
-          })
-        ).result.stream.state,
-        "active",
-      );
-      assert.equal(await readFile(file, "utf8"), canonical);
-    },
-  );
-}

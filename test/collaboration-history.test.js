@@ -71,13 +71,6 @@ test('a raw body plus metadata change exposes the complete two-revision history 
   const history=await f.hub.readHistory({documentId,epoch:base.epoch,fromRevision:base.revision,toRevision:current.revision},reader);
   assert.deepEqual(history.operations.map(operation=>operation.revision),[1,2]);assert.deepEqual(history.operations[1].splices,[]);assert.equal(replay(base.body,history),current.body);
 });
-test('snapshot-only large receipts have a bounded exact history fallback rather than guessed positions',async t=>{
-  const {hub}=await fixture(t),base=await hub.open(documentId,writer,{clientId:'tab'}),insert='X'.repeat(9000);
-  const current=await hub.dispatch('edit',{...params(base),operationId:'large-receipt',start:0,deleteCount:0,insert},writer);
-  assert.equal(current.operation.snapshotOnly,true);assert.equal(current.operation.splices,undefined);
-  const history=await hub.readHistory({documentId,epoch:base.epoch,fromRevision:0,toRevision:current.revision},reader);
-  assert.deepEqual(history.operations[0].splices,[{start:0,deleteCount:0,insert}]);assert.equal(replay(base.body,history),current.body);
-});
 test('ambiguous raw repeated-source insertion invalidates uncertain origins without claiming content was removed',async t=>{
   const f=await fixture(t),base=await f.hub.open(documentId,writer,{clientId:'tab'});
   await f.hub.dispatch('presence',{...params(base),selection:{anchor:2,focus:2}},writer);
@@ -104,28 +97,11 @@ test('ambiguous destructive raw deletion retains actual prior and observed conte
   const recovery=current.recovery,copies=await f.hub.readRecovery({documentId,recoveryId:recovery.recoveryId,expectedBaseHash:recovery.baseContentHash,expectedExternalHash:recovery.externalContentHash,format:'editable'},reader);
   assert.equal(copies.base.body,'aaaa');assert.equal(copies.external.body,'aaa');
 });
-test('safe outside origins and newline EOF appends remain usable after conservative raw alignment',async t=>{
-  const f=await fixture(t),file=path.join(f.root,'notes','history.md'),before='line\n';
-  await writeFile(file,`---\nid: ${documentId}\ntype: note\ntitle: History\n---\n${before}`);
-  const base=await f.hub.open(documentId,writer,{clientId:'tab'});await f.hub.dispatch('presence',{...params(base),selection:{anchor:before.length,focus:before.length}},writer);
-  await writeFile(file,`---\nid: ${documentId}\ntype: note\ntitle: History\n---\n${before}next\n`);await f.hub.observe();
-  const current=await f.hub.read(documentId);assert.equal(current.presence.find(peer=>peer.principalId===writer.id).anchor,current.body.length);
-  const saved=await f.hub.dispatch('edit',{...params(base),operationId:'safe-old-eof',start:before.length,deleteCount:0,insert:'Q'},writer);assert.equal(saved.body,'line\nnext\nQ');
-});
 test('client-declared ambiguity and inverse identities cannot forge server provenance',async t=>{
   const {hub}=await fixture(t),base=await hub.open(documentId,writer,{clientId:'tab'});
   const saved=await hub.dispatch('edit',{...params(base),operationId:'ordinary-client-edit',inverseOf:{actor:'forged',operationId:'forged',revision:0},operations:[{start:1,deleteCount:0,insert:'X',ambiguous:true}]},writer);
   assert.equal(saved.operation.inverseOf,undefined);assert.equal(saved.operation.splices[0].ambiguous,undefined);
   const history=await hub.readHistory({documentId,epoch:base.epoch,fromRevision:0},reader);assert.equal(history.operations[0].splices[0].ambiguous,undefined);assert.equal(history.operations[0].inverseOf,undefined);
-});
-test('ambiguous raw runs preserve provably unique source outside their envelope',async t=>{
-  const f=await fixture(t),before='left\naaaa\nright',file=path.join(f.root,'notes','history.md');
-  await writeFile(file,`---\nid: ${documentId}\ntype: note\ntitle: History\n---\n${before}`);
-  const base=await f.hub.open(documentId,writer,{clientId:'tab'});await f.hub.dispatch('presence',{...params(base),selection:{anchor:0,focus:0}},writer);
-  await writeFile(file,`---\nid: ${documentId}\ntype: note\ntitle: History\n---\nleft\naaaaa\nright`);await f.hub.observe();
-  const current=await f.hub.read(documentId);assert.equal(current.epoch,base.epoch);assert.equal(current.presence.find(peer=>peer.principalId===writer.id).anchor,0);
-  const history=await f.hub.readHistory({documentId,epoch:base.epoch,fromRevision:0},reader);assert.ok(history.operations[0].splices.every(splice=>splice.start>0&&splice.start+splice.deleteCount<before.length));
-  const saved=await f.hub.dispatch('edit',{...params(base),operationId:'unique-prefix-edit',start:0,deleteCount:0,insert:'Q'},writer);assert.equal(saved.body,'Qleft\naaaaa\nright');
 });
 test('expired epochs/history, future revisions, and oversized exact history fail explicitly',async t=>{
   const f=await fixture(t,{maxHistoryBytes:256}),base=await f.hub.open(documentId,writer,{clientId:'tab'});

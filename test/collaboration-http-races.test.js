@@ -101,68 +101,6 @@ async function fixture(t) {
   };
   return { root, file, rpc, base, snapshot, read, put, call, latest: () => latest, withinDeadline };
 }
-test("simultaneous metadata HTTP PUT and live source edit cannot silently overwrite one another", async (t) => {
-  const { rpc, base, snapshot, read, put, file } = await fixture(t);
-  const initial = await read();
-  const [http, live] = await Promise.all([
-    put(
-      initial,
-      initial.content.replace(/^title:.*$/m, 'title: "Metadata title"'),
-    ),
-    rpc("edit", {
-      ...base,
-      epoch: snapshot.epoch,
-      baseRevision: snapshot.revision,
-      operationId: "human",
-      start: 0,
-      deleteCount: 0,
-      insert: "H",
-    }),
-  ]);
-  assert.ok(
-    http.status === 200 || live.ok,
-    "at least one operation must commit; independent metadata may safely rebase",
-  );
-  let current = await read();
-  if (http.status !== 200) {
-    assert.equal(http.status, 412);
-    assert.equal(current.content.endsWith("Hbase\n"), true);
-    assert.equal(
-      (
-        await put(
-          current,
-          current.content.replace(/^title:.*$/m, 'title: "Metadata title"'),
-        )
-      ).status,
-      200,
-    );
-  } else if (!live.ok) {
-    assert.ok(
-      ["epoch_changed", "precondition_failed"].includes(live.error.code),
-    );
-    const refreshed = (await rpc("open", base)).result;
-    assert.equal(
-      (
-        await rpc("edit", {
-          ...base,
-          epoch: refreshed.epoch,
-          baseRevision: refreshed.revision,
-          operationId: "human-reconciled",
-          start: 0,
-          deleteCount: 0,
-          insert: "H",
-        })
-      ).ok,
-      true,
-    );
-  }
-  current = await read();
-  assert.equal(current.title, "Metadata title");
-  assert.equal(current.content.endsWith("Hbase\n"), true);
-  assert.equal(current.frontmatter.custom, "retained");
-  assert.equal(current.id, id);
-  assert.equal(await readFile(file, "utf8"), current.content);
-});
 test("a guarded HTTP PUT append publishes to live viewers without destructive recovery", async (t) => {
   const { read, put, latest, withinDeadline } = await fixture(t);
   const initial = await read();

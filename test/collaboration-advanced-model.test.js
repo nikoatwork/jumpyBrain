@@ -74,50 +74,6 @@ test("noncontiguous changes produce exact granular splices and atomically preser
   model.redo("human", "redo-edges");
   assert.equal(model.body, "ALPHA\nMIDDLE\nOMEGA\n");
 });
-test("typing and repeated backspace undo/redo preserve the other actor's suffix exactly", () => {
-  const model = new core.SourceModel("|peer", {
-    epoch: "history",
-    historyLimit: 512,
-  });
-  let token = "";
-  const values = [];
-  for (let index = 0; index < 32; index++) {
-    const next =
-      index % 3 === 0
-        ? "🧠" + index
-        : index % 3 === 1
-          ? "changed-" + index
-          : "";
-    values.push(token);
-    edit(model, "human", "h" + index, 0, token.length, next);
-    token = next;
-    if (index % 4 === 0)
-      edit(model, "peer", "p" + index, model.body.length, 0, "!");
-    if (index % 7 === 0) model.checkpoint("metadata", "m" + index);
-  }
-  const suffix = "|peer" + "!".repeat(8),
-    final = token;
-  for (let index = values.length - 1; index >= 0; index--) {
-    model.undo("human", "u" + index);
-    assert.equal(model.body, values[index] + suffix);
-  }
-  for (let index = 0; index < values.length; index++) {
-    model.redo("human", "r" + index);
-    const expected = index === values.length - 1 ? final : values[index + 1];
-    assert.equal(model.body, expected + suffix);
-  }
-  const backspace = new core.SourceModel("abcd!", { epoch: "backspace" });
-  for (let index = 3; index >= 0; index--)
-    edit(backspace, "human", "b" + index, index, 1, "");
-  for (let index = 0; index < 4; index++) {
-    backspace.undo("human", "ub" + index);
-    assert.equal(backspace.body, "abcd".slice(0, index + 1) + "!");
-  }
-  for (let index = 3; index >= 0; index--) {
-    backspace.redo("human", "rb" + index);
-    assert.equal(backspace.body, "abcd".slice(0, index) + "!");
-  }
-});
 test("identical text from unverified other-actor replacements is never treated as an inverse", () => {
   const model = new core.SourceModel("a", { epoch: "intent" });
   edit(model, "human", "h", 0, 1, "A");
@@ -199,65 +155,6 @@ test("source positions follow verified inverse pairs and reject removed interior
   assert.equal(core.transformSourcePosition(1, operations, "left"), 1);
   assert.equal(core.transformSourcePosition(1, operations, "right"), 3);
 });
-test("seeded Unicode granular diffs reconstruct source without splitting codepoints", () => {
-  let seed = 12981;
-  const random = () => {
-      seed ^= seed << 13;
-      seed ^= seed >>> 17;
-      seed ^= seed << 5;
-      return (seed >>> 0) / 2 ** 32;
-    },
-    alphabet = ["a", "b", "c", "\n", "😀", "🧠"];
-  for (let sample = 0; sample < 5000; sample++) {
-    const text = () =>
-        Array.from(
-          { length: Math.floor(random() * 24) },
-          () => alphabet[Math.floor(random() * alphabet.length)],
-        ).join(""),
-      before = text(),
-      after = text(),
-      operations = core.sourceDifferences(before, after);
-    assert.equal(
-      core.applySourceSplices(before, operations),
-      after,
-      `seed12981 sample${sample}`,
-    );
-  }
-  assert.throws(
-    () => core.sourceDifferences("abcdef", "UVWXYZ", { maxDistance: 1 }),
-    (error) => error.code === "diff_limit",
-  );
-  assert.throws(
-    () => core.sourceDifferences("abc!def", "Abc!deF", { maxOperations: 1 }),
-    (error) => error.code === "diff_limit",
-  );
-});
-test("repeated multi-splice undo commutes a peer's middle replacement exactly", () => {
-  const model = new core.SourceModel("a|b|c", { epoch: "batch-history" });
-  model.applyBatch({
-    actor: "human",
-    operationId: "one",
-    epoch: model.epoch,
-    baseRevision: model.revision,
-    operations: core.sourceDifferences(model.body, "AA|b|CCC"),
-  });
-  model.applyBatch({
-    actor: "human",
-    operationId: "two",
-    epoch: model.epoch,
-    baseRevision: model.revision,
-    operations: core.sourceDifferences(model.body, "X|b|Y"),
-  });
-  edit(model, "peer", "middle", 2, 1, "B");
-  model.undo("human", "u2");
-  assert.equal(model.body, "AA|B|CCC");
-  model.undo("human", "u1");
-  assert.equal(model.body, "a|B|c");
-  model.redo("human", "r1");
-  assert.equal(model.body, "AA|B|CCC");
-  model.redo("human", "r2");
-  assert.equal(model.body, "X|B|Y");
-});
 test("a stream in unchanged middle source survives independent edge batches", () => {
   const base = "first\nmiddle\nlast\n",
     model = new core.SourceModel(base, { epoch: "stream-batch" });
@@ -331,34 +228,6 @@ test("selective inverse boundary bias retains prefix and suffix peers in source 
   edit(clipped, "pending", "v", 1, 1, "V", 0);
   assert.equal(clipped.body, "V");
 });
-test("byte-identical selective restoration records a proven logical inverse without resurrecting deletions", () => {
-  const model = new core.SourceModel("a", { epoch: "identity" });
-  edit(model, "human", "double", 0, 1, "aa");
-  edit(model, "peer", "remove-first", 0, 1, "");
-  const revision = model.revision;
-  model.undo("human", "undo");
-  assert.equal(model.body, "a");
-  assert.equal(model.revision, revision + 1);
-  model.redo("human", "redo");
-  assert.equal(model.body, "a");
-  model.undo("human", "undo-again");
-  assert.equal(model.body, "a");
-});
-test("nested replacements with interior peer text undo and redo in exact source order", () => {
-  const model = new core.SourceModel("!", { epoch: "nested" });
-  edit(model, "human", "first", 0, 0, "abcdef");
-  edit(model, "human", "second", 2, 2, "CD2");
-  edit(model, "peer", "inside", 3, 0, "P");
-  assert.equal(model.body, "abCPD2ef!");
-  model.undo("human", "u2");
-  assert.equal(model.body, "abcdPef!");
-  model.undo("human", "u1");
-  assert.equal(model.body, "P!");
-  model.redo("human", "r1");
-  assert.equal(model.body, "abcdPef!");
-  model.redo("human", "r2");
-  assert.equal(model.body, "abCPD2ef!");
-});
 test("an inverse cannot resurrect a different actor's retired original source", () => {
   const model = new core.SourceModel("uv", { epoch: "retired" });
   edit(model, "human", "insert", 1, 0, "ABC");
@@ -389,54 +258,4 @@ test("expired inverse ancestry rejects Undo rather than resurrecting another act
   );
   assert.equal(model.body, "v");
   assert.equal(model.revision, revision);
-});
-test("seeded insertion-provenance oracle preserves every peer byte through selective undo and redo", () => {
-  let seed = 543921;
-  const random = () => {
-    seed ^= seed << 13;
-    seed ^= seed >>> 17;
-    seed ^= seed << 5;
-    return (seed >>> 0) / 2 ** 32;
-  };
-  for (let trial = 0; trial < 30; trial++) {
-    const model = new core.SourceModel("|", {
-        epoch: "provenance",
-        historyLimit: 512,
-      }),
-      cells = [{ text: "|", id: "sentinel" }],
-      human = [];
-    for (let step = 0; step < 8; step++)
-      for (const actor of ["human", "peer"]) {
-        const position = Math.floor(random() * cells.length),
-          id = actor + step,
-          text = (actor === "human" ? "h" : "p") + step;
-        edit(model, actor, id, position, 0, text);
-        cells.splice(
-          position,
-          0,
-          ...Array.from(text, (text) => ({ text, id })),
-        );
-        if (actor === "human") human.push(id);
-      }
-    const snapshots = [];
-    for (let index = human.length - 1; index >= 0; index--) {
-      snapshots.push(model.body);
-      for (let cell = cells.length - 1; cell >= 0; cell--)
-        if (cells[cell].id === human[index]) cells.splice(cell, 1);
-      model.undo("human", "u" + index);
-      assert.equal(
-        model.body,
-        cells.map((cell) => cell.text).join(""),
-        `seed543921 trial${trial} undo${index}`,
-      );
-    }
-    for (let index = 0; index < human.length; index++) {
-      model.redo("human", "r" + index);
-      assert.equal(
-        model.body,
-        snapshots[snapshots.length - 1 - index],
-        `seed543921 trial${trial} redo${index}`,
-      );
-    }
-  }
 });

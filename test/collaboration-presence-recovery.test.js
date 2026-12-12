@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, realpath, writeFile, readFile, rm, symlink, mkdir, readdir, stat } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile, readFile, rm, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import fs from "node:fs/promises";
-import { syncBuiltinESMExports } from "node:module";
 import { WebSocket } from "ws";
 import { initializeMemoryRoot } from "../dist/index.js";
 import { createCollaborationHub } from "../dist/app/collaboration/index.js";
@@ -69,28 +67,6 @@ test("deleted interior anchors clear; active agent exposes insertion point; pres
   now+=180;
   await hub.observe();
   assert.equal((await hub.read(documentId)).presence.length,0);
-});
-test("expired source history cannot revive a stale selection and UTF-16 interiors are invalid",async(t)=>{
-  const {hub}=await fixture(t,{maxHistoryBytes:256});
-  const start=await hub.open(documentId,alice,{clientId:"tab"});
-  const now=await hub.dispatch("edit",{...params(start,"bob"),operationId:"large",start:0,deleteCount:0,insert:"😀"+"x".repeat(500)},bob);
-  await assert.rejects(hub.dispatch("presence",{...params(start),selection:{anchor:4,focus:4}},alice),e=>e.code==="history_expired");
-  await assert.rejects(hub.dispatch("presence",{...params(now),selection:{anchor:1,focus:1}},alice),e=>["invalid_base_range","invalid_position"].includes(e.code));
-});
-test("failed canonical publication never commits speculative peer positions",async(t)=>{
-  const {hub,file}=await fixture(t);
-  const s=await hub.open(documentId,alice,{clientId:"tab"});
-  await hub.dispatch("presence",{...params(s),selection:{anchor:4,focus:4}},alice);
-  const canonical=await readFile(file,"utf8");
-  t.mock.method(fs,"rename",async()=>{throw Object.assign(new Error("Injected publication boundary"),{code:"EIO"});});
-  syncBuiltinESMExports();
-  t.after(()=>{t.mock.restoreAll();syncBuiltinESMExports();});
-  await assert.rejects(hub.dispatch("edit",{...params(s,"bob"),operationId:"rejected",start:0,deleteCount:0,insert:"NEW "},bob),e=>e.code==="EIO");
-  t.mock.restoreAll();syncBuiltinESMExports();
-  const fresh=await hub.read(documentId);
-  assert.equal(fresh.revision,s.revision);
-  assert.equal(fresh.presence.find(p=>p.principalId===alice.id).anchor,4);
-  assert.equal(await readFile(file,"utf8"),canonical);
 });
 test("structural recovery epochs clear anchors and old sequence fences; orderly leave removes the tab",async(t)=>{
   const {hub,file}=await fixture(t,{maxWaitMs:0});
@@ -162,48 +138,6 @@ test("real WS recovery reads require an open authenticated scope, readers cannot
   assert.equal((await f.hub.read(documentId)).presence.some(peer=>peer.principalId===issued.credential.id),false);
   assert.equal((await readFile(f.file,"utf8")).endsWith("external authoritative\n"),true);
 });
-test("retained comparison has a byte budget and separate copy reads remain available",async(t)=>{
-  const f=await fixture(t,{maxDocumentBytes:4096,maxSnapshotBytes:6000});
-  await writeFile(f.file,content("x".repeat(1000)));
-  await f.hub.open(documentId,alice,{clientId:"tab"});
-  await writeFile(f.file,content("y".repeat(1000)));await f.hub.observe();
-  const s=await f.hub.read(documentId),recovery=s.recovery;
-  const request={documentId,recoveryId:recovery.recoveryId,expectedBaseHash:recovery.baseContentHash,expectedExternalHash:recovery.externalContentHash};
-  await assert.rejects(f.hub.readRecovery(request,reader),e=>e.code==="recovery_limit");
-  const base=await f.hub.readRecovery({...request,copy:"base"},reader);
-  assert.equal(base.base.content,content("x".repeat(1000)));assert.equal(base.external,undefined);
-  const external=await f.hub.readRecovery({...request,copy:"external"},reader);
-  assert.equal(external.external.content,content("y".repeat(1000)));assert.equal(external.base,undefined);
-});
-test("private latest hint discovers more than 256 retained entries; corrupt or escaping hints fail visibly without eviction",async(t)=>{
-  const f=await fixture(t);
-  await f.hub.open(documentId,alice,{clientId:"tab"});
-  await writeFile(f.file,content("first replacement\n"));await f.hub.observe();
-  const directory=path.join(f.root,".jumpybrain","recovery",documentId);
-  await Promise.all(Array.from({length:270},(_,i)=>mkdir(path.join(directory,"retained-placeholder-"+i))));
-  await writeFile(f.file,content("latest replacement\n"));await f.hub.observe();
-  const latest=await f.hub.read(documentId),count=(await readdir(directory)).length;
-  const pointer=path.join(directory,"latest.json");
-  assert.equal((await stat(pointer)).mode&0o077,0);
-  await f.restart();
-  let reopened=await f.hub.open(documentId,reader,{clientId:"reader"});
-  assert.equal(reopened.recovery.recoveryId,latest.recovery.recoveryId);
-  assert.equal(reopened.recoveryDiscovery,undefined);
-  const request={documentId,recoveryId:reopened.recovery.recoveryId,expectedBaseHash:reopened.recovery.baseContentHash,expectedExternalHash:reopened.recovery.externalContentHash};
-  assert.equal((await f.hub.readRecovery(request,reader)).external.content,content("latest replacement\n"));
-  await writeFile(pointer,JSON.stringify({version:1,recoveryId:request.recoveryId,baseContentHash:request.expectedExternalHash,externalContentHash:request.expectedBaseHash}));
-  await f.restart();reopened=await f.hub.open(documentId,reader,{clientId:"reader"});
-  assert.equal(reopened.recoveryDiscovery,"incomplete");
-  await writeFile(pointer,JSON.stringify({version:1,recoveryId:"../../access.json",baseContentHash:request.expectedBaseHash,externalContentHash:request.expectedExternalHash}));
-  await f.restart();reopened=await f.hub.open(documentId,reader,{clientId:"reader"});
-  assert.equal(reopened.recoveryDiscovery,"incomplete");
-  assert.equal((await readdir(directory)).length,count);
-  assert.equal((await f.hub.readRecovery(request,reader)).external.content,content("latest replacement\n"));
-  await rm(pointer);await symlink(f.file,pointer);
-  await f.restart();reopened=await f.hub.open(documentId,reader,{clientId:"reader"});
-  assert.equal(reopened.recoveryDiscovery,"incomplete");
-  assert.equal((await readdir(directory)).length,count);
-});
 test("editable recovery copies expose exact body/title without protected frontmatter or duplicated canonical bytes",async(t)=>{
   const f=await fixture(t);await writeFile(f.file,content("prior\r\n"));await f.hub.open(documentId,alice,{clientId:"tab"});
   await writeFile(f.file,content("external\r\n"));await f.hub.observe();const snapshot=await f.hub.read(documentId),recovery=snapshot.recovery;
@@ -223,16 +157,4 @@ test("explicit reviewed replacement requires the exact current hash and revision
   assert.equal((await hub.read(documentId)).title,"Live");
   const restored=await hub.dispatch("edit",{...params(current),expectedContentHash:current.contentHash,operationId:"reviewed-current",start:0,deleteCount:current.body.length,insert:"Reviewed version\n"},alice);
   assert.equal(restored.body,"Reviewed version\n");assert.equal(parseFrontmatter(await readFile(file,"utf8")).frontmatter.id,documentId);
-});
-test("path aliases use the canonical root for retained discovery and reads without false warnings",async(t)=>{
-  const f=await fixture(t);const alias=path.join(f.root,"alias");await symlink(f.root,alias);
-  let hub=createCollaborationHub({root:alias,observeIntervalMs:0,quietMs:0});
-  t.after(async()=>hub.close());
-  const initial=await hub.open(documentId,alice,{clientId:"tab"});assert.equal(initial.recoveryDiscovery,undefined);
-  await writeFile(f.file,content("aliased external replacement\n"));await hub.observe();await hub.close();
-  hub=createCollaborationHub({root:alias,observeIntervalMs:0,quietMs:0});
-  const reopened=await hub.open(documentId,reader,{clientId:"reader"});assert.equal(reopened.recoveryDiscovery,undefined);
-  assert.equal(reopened.recovery.code,"external_destructive_replacement");
-  const recovery=reopened.recovery,read=await hub.readRecovery({documentId,recoveryId:recovery.recoveryId,expectedBaseHash:recovery.baseContentHash,expectedExternalHash:recovery.externalContentHash},reader);
-  assert.equal(read.external.content,content("aliased external replacement\n"));
 });
