@@ -61,4 +61,4 @@ The browser creates a UUID for the reviewed report and reuses it after unconfirm
 
 The relay uses AgentMail's [send API](https://docs.agentmail.to/api-reference/inboxes/messages/send) with a fixed plain-text message and optional base64 text attachment. AgentMail's [idempotency header](https://docs.agentmail.to/idempotency) deduplicates unchanged retries for 24 hours. After that window, a retry can send a duplicate. Success means the mail provider accepted the report, not that a human read it or that inbox delivery was verified.
 
-Tests use disposable reports and injected senders, never live account credentials or real mail. Run `node --test test/feedback-delivery.test.js test/feedback.test.js test/macos-companion-gateway.test.js` after a build, `npm run smoke:feedback`, and `npm run smoke:electron`. Live delivery checks require explicit authorization; the deployment check above passed with synthetic content.
+Tests use disposable reports and injected senders, never live account credentials or real mail. Live delivery checks require explicit authorization; the deployment check above passed with synthetic content.

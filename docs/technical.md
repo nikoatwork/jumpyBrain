@@ -158,9 +158,7 @@ Named reader/writer credentials have independent hashed tokens and revocation. H
 
 SQLite uses FULL synchronization, but atomic JSON replacements do not explicitly fsync files/directories. Process-interruption recovery does not establish power-loss, filesystem-failure, or disk-corruption durability. Keep canonical backups. Implementation ownership and limits: [QMD lifecycle](../src/adapters/qmd/qmd.docs.md#index-lifecycle-and-readiness).
 
-## Advisory code-quality report
-
-Run `npm run quality:report` for an informational size/export hotspot report across `src/`, `test/`, and `scripts/`. The report is intentionally non-gating: use it to pick low-risk refactor candidates, not as a strict CI threshold.
+## Source-size hotspots
 
 Remaining source-size hotspots are intentionally documented at their module boundaries: the HTTP server adapter owns protocol/auth/response handling while delegating memory behavior, and app processing owns deterministic lint/synthesis orchestration while keeping CLI and HTTP concerns out. If either grows further, split by sub-workflow without moving protocol behavior into app modules or processing behavior into CLI/server adapters.
 

@@ -53,8 +53,6 @@ What the active brain permits is reported in `state().access` and beside `health
 
 The gateway uses this only to refuse early. Before forwarding a mutation (or any `/access` request) for a remote profile it requires the needed capability, resolving the role first when none is remembered: a known role without it answers 403 `read_only` or `admin_required`; an unconfirmed role answers 403 `access_unconfirmed`, or 503 when the server or key file is unavailable. Passing the check grants nothing: the request carries the key and the server authorizes it again, so a remembered or wrongly advertised role cannot produce a write the server would refuse. A local profile is not checked; its owner backend decides.
 
-Verify with `node --test test/macos-companion-gateway.test.js test/companion-live-gateway.test.js test/access-keys.test.js` and, after a build, `npx --package=playwright node scripts/server-role-access-smoke.mjs` (old restricted admin file, reader, writer, revoked, unreachable and local cases through Chromium).
-
 The shared browser shows effective access only in Settings (the Access keys panel and the active connection row). Elsewhere a restricted action stays visible and, when used, explains the restriction with an **Open Settings** action. See the [browser contract](../../src/adapters/http-server/browser.docs.md).
 
 No tab-closure or browser-crash draft recovery is promised. An ordinary browser unload confirmation is still relevant; force-closing a tab can destroy browser-only drafts. An unresponsive registration blocks switching until the tab wakes or the user closes it. Restarting is not a safe save-guard bypass: old tabs are fenced and may need draft copying/manual recovery. Connections saved by older Keychain-based builds have no key in the file; re-enter it through guarded Settings repair. No hidden prompts or broad Keychain ACL relaxation is used.
@@ -63,7 +61,7 @@ No tab-closure or browser-crash draft recovery is promised. An ordinary browser 
 
 No CLI/agent default changes, sync, public multi-root/control API, automatic global/team write approval, native memory engine, crash-persistent editor drafts, or signed-release credential migration. Dream handoffs use the real authorized remote origin; local companion handoffs explain the limitation instead of giving an unusable control-gateway URL to an agent.
 
-Verification: `node --test test/{macos-companion-connections,macos-companion-gateway,companion-browser}.test.js`, `node scripts/companion-gateway-smoke.mjs` (Playwright Chromium), `node scripts/companion-idle-recovery-smoke.mjs` (dropped coordinator requests recover the same tab), and `python3 -B integrations/macos-companion/test_connections_native.py`. Disposable fixtures only; physical sleeping-tab behavior, actual login, interactive folder selection, and locked-user-Keychain flows remain manual checks.
+Verification: Disposable fixtures only; physical sleeping-tab behavior, actual login, interactive folder selection, and locked-user-Keychain flows remain manual checks.
 
 ## Browser lifecycle controls
 
@@ -111,7 +109,7 @@ The internal `readinessOnly` launch option forces an empty extension execution s
 
 ## Drawings
 
-The gateway serves `/drawing-frame` and `/drawing-app/*` from the bundled runtime without a session, like the shell, and keeps them out of request diagnostics. Drawing operations proxy the ordinary `/memories/all/drawings` routes to the selected brain: GET is observational; POST/PUT/PATCH/DELETE are writes and require that brain's editing approval. These write routes alone accept bodies up to 5 MiB. Verify with `node --test test/drawings.test.js` and the Mac-shell pass of `scripts/drawings-smoke.mjs`.
+The gateway serves `/drawing-frame` and `/drawing-app/*` from the bundled runtime without a session, like the shell, and keeps them out of request diagnostics. Drawing operations proxy the ordinary `/memories/all/drawings` routes to the selected brain: GET is observational; POST/PUT/PATCH/DELETE are writes and require that brain's editing approval. These write routes alone accept bodies up to 5 MiB.
 
 ## Canonical brain boards
 
@@ -181,14 +179,6 @@ live writes keep their existing switch/save admission until acknowledgement.
 Remote destination credentials, profile switching and its save barrier retain
 separate ownership.
 
-`test/companion-backend-restart.test.js` exercises real CLI stop/recall replacement,
-HTTP recovery and negative ownership/response/replay cases. After building a fresh
-Mac bundle, `node scripts/backend-restart-smoke.mjs --resources <Contents/Resources>`
-uses matching packaged application/native host/runtime/CLI resources in a
-disposable brain, verifying Retry, notes/boards/search, fresh native editing and
-private drafts over unchanged/changed canonical text. Its session interceptor
-holds new WebSocket handshakes only while seeding an unsent positional draft
-through the production editor API. It does not install an app or verify real
-sleep, Intel, LaunchAgent or published-updater behavior.
+`test/companion-backend-restart.test.js` exercises real CLI stop/recall replacement, HTTP recovery and negative ownership/response/replay cases.
 
 Index forwarding uses the shared pure deadline policy: the local index environment setting plus headroom, or an explicit finite indexTargetTimeoutMs for a separately configured target. Backend and target-host configuration stay owner-side; requests never carry remote model paths or deadline knobs. Electron and Swift forward only the explicit local index-deadline/model-directory settings in addition to their existing fixed bootstrap environment. Restart the root owner after changing its environment; an already-running owner is not silently reconfigured.
