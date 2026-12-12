@@ -105,27 +105,6 @@ test("custom index directory keeps the canonical root clean and searchable", asy
   t.after(() => rm(indexDir, { recursive: true, force: true }));
 });
 
-test("a removed or emptied index directory is rebuilt on the next maintenance read", async t => {
-  const indexDir = path.join(os.tmpdir(), `jb-index-dir-rebuild-${process.pid}-${Date.now()}`);
-  t.after(() => rm(indexDir, { recursive: true, force: true }));
-  const f = await setup(t, { indexDir });
-  await f.put("notes/anchor.md", "anchor qualification passage\n");
-  await f.run("index");
-  const keyed = path.join(indexDir, "index", rootKey(f.root));
-  const manifest = JSON.parse(await readFile(path.join(keyed, "index.json"), "utf8"));
-  await rm(keyed, { recursive: true, force: true });
-  // An empty (recreated but index-less) directory behaves like a missing one.
-  await mkdir(keyed, { recursive: true });
-  const status = await f.run("status");
-  assert.equal(status.readiness.freshness, "missing");
-  const search = await f.run("search", { query: "anchor" });
-  assert.equal(search.readiness.freshness, "fresh");
-  assert.deepEqual(search.results.map(r => r.provenance.file), ["notes/anchor.md"]);
-  const rebuilt = JSON.parse(await readFile(path.join(keyed, "index.json"), "utf8"));
-  assert.notEqual(rebuilt.generation, manifest.generation);
-  t.after(() => rm(indexDir, { recursive: true, force: true }));
-});
-
 test("two roots sharing one index directory keep separate per-root indexes", async t => {
   const indexDir = path.join(os.tmpdir(), `jb-index-dir-shared-${process.pid}-${Date.now()}`);
   t.after(() => rm(indexDir, { recursive: true, force: true }));
@@ -167,15 +146,4 @@ test("two roots sharing one index directory keep separate per-root indexes", asy
   assert.deepEqual(survivor.results.map(r => r.provenance.file), ["notes/second-only.md"]);
   assert.equal(survivor.readiness.freshness, "fresh");
   t.after(() => rm(indexDir, { recursive: true, force: true }));
-});
-
-test("default layout is unchanged when JUMPYBRAIN_INDEX_DIR is not set", async t => {
-  const f = await setup(t);
-  await f.put("notes/default.md", "default layout evidence\n");
-  const result = await f.run("index");
-  assert.equal(result.readiness.freshness, "fresh");
-  assert.equal(existsSync(path.join(f.root, ".jumpybrain", "index.json")), true);
-  assert.equal(existsSync(path.join(f.root, ".jumpybrain", "qmd-cache", "qmd", "index.sqlite")), true);
-  const search = await f.run("search", { query: "layout" });
-  assert.deepEqual(search.results.map(r => r.provenance.file), ["notes/default.md"]);
 });

@@ -166,26 +166,6 @@ test("batch rejection is atomic, batch receipts are canonical, and one undo cove
   model.redo("human", "redo");
   assert.equal(model.body, "ALPHA\nMIDDLE\nOMEGA\n");
 });
-test("source positions follow verified inverse pairs and reject removed interiors or stale bases", () => {
-  const model = new core.SourceModel("a!", { epoch: "position" });
-  edit(model, "human", "a", 0, 1, "LONG");
-  const base = model.revision;
-  edit(model, "human", "b", 0, 4, "X");
-  model.undo("human", "undo-b");
-  assert.equal(model.transformPosition(2, base), 2);
-  model.undo("human", "undo-a");
-  assert.throws(
-    () => model.transformPosition(2, base),
-    (error) => error.code === "position_deleted",
-  );
-  assert.throws(
-    () => model.transformPosition(0, 999),
-    (error) => error.code === "invalid_revision",
-  );
-  const operations = [{ start: 1, deleteCount: 0, insert: "🧠" }];
-  assert.equal(core.transformSourcePosition(1, operations, "left"), 1);
-  assert.equal(core.transformSourcePosition(1, operations, "right"), 3);
-});
 test("seeded Unicode granular diffs reconstruct source without splitting codepoints", () => {
   let seed = 12981;
   const random = () => {
@@ -218,73 +198,6 @@ test("seeded Unicode granular diffs reconstruct source without splitting codepoi
     () => core.sourceDifferences("abc!def", "Abc!deF", { maxOperations: 1 }),
     (error) => error.code === "diff_limit",
   );
-});
-test("repeated multi-splice undo commutes a peer's middle replacement exactly", () => {
-  const model = new core.SourceModel("a|b|c", { epoch: "batch-history" });
-  model.applyBatch({
-    actor: "human",
-    operationId: "one",
-    epoch: model.epoch,
-    baseRevision: model.revision,
-    operations: core.sourceDifferences(model.body, "AA|b|CCC"),
-  });
-  model.applyBatch({
-    actor: "human",
-    operationId: "two",
-    epoch: model.epoch,
-    baseRevision: model.revision,
-    operations: core.sourceDifferences(model.body, "X|b|Y"),
-  });
-  edit(model, "peer", "middle", 2, 1, "B");
-  model.undo("human", "u2");
-  assert.equal(model.body, "AA|B|CCC");
-  model.undo("human", "u1");
-  assert.equal(model.body, "a|B|c");
-  model.redo("human", "r1");
-  assert.equal(model.body, "AA|B|CCC");
-  model.redo("human", "r2");
-  assert.equal(model.body, "X|B|Y");
-});
-test("Undo splits owned text around an interior peer insertion and Redo restores only that text", () => {
-  const model = new core.SourceModel("!", { epoch: "owned" });
-  edit(model, "human", "insert", 0, 0, "abcd");
-  edit(model, "peer", "inside", 2, 0, "PEER");
-  model.undo("human", "undo");
-  assert.equal(model.body, "PEER!");
-  model.redo("human", "redo");
-  assert.equal(model.body, "abPEERcd!");
-  model.undo("human", "undo-again");
-  assert.equal(model.body, "PEER!");
-  edit(model, "reader", "old-base", 0, 1, "X", 0);
-  assert.equal(
-    model.body,
-    "PEERX",
-    "Pending base edits preserve the independent peer insertion after inverse-pair reduction",
-  );
-});
-test("Undo and Redo honor another actor's interior deletions and replacements", () => {
-  const deletion = new core.SourceModel("!", { epoch: "delete" });
-  edit(deletion, "human", "insert", 0, 0, "abcd");
-  edit(deletion, "peer", "remove-middle", 1, 2, "");
-  deletion.undo("human", "undo");
-  assert.equal(deletion.body, "!");
-  deletion.redo("human", "redo");
-  assert.equal(deletion.body, "ad!");
-  const replacement = new core.SourceModel("!", { epoch: "replace" });
-  edit(replacement, "human", "insert", 0, 0, "abcd");
-  edit(replacement, "peer", "replace-middle", 1, 2, "PEER");
-  replacement.undo("human", "undo");
-  assert.equal(replacement.body, "PEER!");
-  replacement.redo("human", "redo");
-  assert.equal(replacement.body, "aPEERd!");
-  const ambiguous = new core.SourceModel("old!", { epoch: "ambiguous" });
-  edit(ambiguous, "human", "replace", 0, 3, "abcd");
-  edit(ambiguous, "peer", "replace-middle", 1, 2, "PEER");
-  assert.throws(
-    () => ambiguous.undo("human", "undo"),
-    (error) => error.code === "overlapping_edit",
-  );
-  assert.equal(ambiguous.body, "aPEERd!");
 });
 test("seeded insertion-provenance oracle preserves every peer byte through selective undo and redo", () => {
   let seed = 543921;

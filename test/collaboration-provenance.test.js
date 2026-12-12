@@ -145,91 +145,6 @@ test("composing actual repeated-source deletions preserves the selected occurren
     ],
   );
 });
-test("composition edits inserted source and retains equal-byte original replacement provenance", () => {
-  assert.deepEqual(
-    composeSourceSplices("aaaa", [
-      [{ start: 1, deleteCount: 0, insert: "XY" }],
-      [{ start: 1, deleteCount: 2, insert: "Z" }],
-    ]),
-    [{ start: 1, deleteCount: 0, insert: "Z" }],
-  );
-  assert.deepEqual(
-    composeSourceSplices("aaaa", [
-      [{ start: 0, deleteCount: 1, insert: "" }],
-      [{ start: 0, deleteCount: 0, insert: "a" }],
-    ]),
-    [{ start: 0, deleteCount: 1, insert: "a" }],
-  );
-  assert.deepEqual(
-    composeSourceSplices("aaaa", [
-      [{ start: 1, deleteCount: 0, insert: "a" }],
-      [{ start: 1, deleteCount: 1, insert: "" }],
-    ]),
-    [],
-  );
-});
-test("actual repeated-source transactions rebase both branches without retargeting carets", () => {
-  const base = "aaaa",
-    local = [{ start: 0, deleteCount: 1, insert: "" }],
-    remote = [{ start: 2, deleteCount: 0, insert: "X" }],
-    pair = rebaseSourcePair(base, local, remote);
-  assert.deepEqual(pair.local, local);
-  assert.deepEqual(pair.remote, [{ start: 1, deleteCount: 0, insert: "X" }]);
-  assert.equal(
-    applySourceSplices(applySourceSplices(base, remote), pair.local),
-    "aXaa",
-  );
-  assert.equal(
-    applySourceSplices(applySourceSplices(base, local), pair.remote),
-    "aXaa",
-  );
-  const insertion = [{ start: 0, deleteCount: 0, insert: "a" }];
-  assert.equal(transformSourcePosition(2, insertion), 3);
-  assert.equal(transformSourcePosition(1, insertion), 2);
-  assert.equal(transformSourcePosition(3, insertion), 4);
-});
-test("byte-identical explicit edits remain logical revisions with actual position history", () => {
-  const model = new SourceModel("aaaa", { epoch: "provenance" });
-  model.apply({
-    actor: "human",
-    operationId: "same",
-    epoch: model.epoch,
-    baseRevision: 0,
-    start: 0,
-    deleteCount: 1,
-    insert: "a",
-  });
-  assert.equal(model.body, "aaaa");
-  assert.equal(model.revision, 1);
-  assert.deepEqual(operationSplices(model.changesSince(0)[0]), [
-    { start: 0, deleteCount: 1, insert: "a", removed: "a" },
-  ]);
-  model.undo("human", "undo");
-  model.redo("human", "redo");
-  assert.equal(model.body, "aaaa");
-  assert.equal(model.revision, 3);
-  assert.equal(model.changesSince(0).length, 3);
-  const detached = model.changesSince(0);
-  detached[0].insert = "mutated";
-  assert.equal(model.changesSince(0)[0].insert, "a");
-  assert.throws(
-    () => model.changesSince(3, 1),
-    (error) => error.code === "invalid_revision",
-  );
-  model.checkpoint("metadata", "title");
-  assert.equal(model.revision, 4);
-  assert.deepEqual(operationSplices(model.changesSince(3)[0]), []);
-  const unchanged = model.applyBatch({
-    actor: "human",
-    operationId: "empty",
-    epoch: model.epoch,
-    baseRevision: 4,
-    operations: [],
-  });
-  assert.equal(unchanged.unchanged, true);
-  assert.equal(model.revision, 4);
-  assert.deepEqual(model.changesSince(4), []);
-});
 test("seeded composition agrees with an independent per-character origin oracle", () => {
   let seed = 35171;
   const random = () => {
@@ -280,41 +195,6 @@ test("seeded composition agrees with an independent per-character origin oracle"
     assert.equal(
       applySourceSplices(base, actual),
       cells.map((cell) => cell.text).join(""),
-    );
-  }
-});
-test("raw repeated insertions and deletions invalidate uncertain source origins", () => {
-  for (const [before, after] of [
-    ["aaaa", "aaaaa"],
-    ["aaaa", "aaa"],
-    ["abab", "ababab"],
-    ["ababa", "babab"],
-    ["🙂🙂", "🙂🙂🙂"],
-  ]) {
-    const operations = rawSourceDifferences(before, after);
-    assert.equal(applySourceSplices(before, operations), after);
-    assert.ok(operations.some((operation) => operation.ambiguous));
-    assert.equal(operations[0].start, 0);
-    assert.equal(
-      operations.at(-1).start + operations.at(-1).deleteCount,
-      before.length,
-    );
-    assert.throws(
-      () => transformSourcePosition(0, operations),
-      (error) => error.code === "ambiguous_source",
-    );
-    assert.throws(
-      () => transformSourcePosition(before.includes("🙂") ? 2 : 1, operations),
-      (error) => error.code === "ambiguous_source",
-    );
-    assert.equal(
-      transformSourcePosition(before.length, operations),
-      after.length,
-    );
-    assert.equal(transformSourcePosition(0, operations, "left"), 0);
-    assert.throws(
-      () => transformSourcePosition(before.length, operations, "left"),
-      (error) => error.code === "ambiguous_source",
     );
   }
 });

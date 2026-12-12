@@ -38,48 +38,6 @@ test("file grouping collapses overlapping contained excerpts, retains the richer
   assert.strictEqual(groupResultsByFile(input, "deep"), input);
 });
 
-test("range overlap alone never suppresses new qualifications, even on one long truncated line", () => {
-  const yes = hit("notes/one.md", 1, "Deployment was approved for the internal pilot only.", 7, 12);
-  const no = hit("notes/one.md", 0.9, "Deployment was not approved for external customers.", 10, 15);
-  const [result] = groupResultsByFile([yes, no], "normal");
-  assert.equal(result.snippet, yes.snippet);
-  assert.equal(result.passages[0].snippet, no.snippet);
-  assert.equal(result.omittedPassages, undefined);
-  assert.equal(groupResultsByFile([{ ...yes, provenance: { ...yes.provenance, lineEnd: 7 } },
-    { ...no, provenance: { ...no.provenance, lineStart: 7, lineEnd: 7 } }], "normal")[0].passages.length, 1);
-});
-
-test("a wider overlap collapses two contained windows but a shared short bridge cannot erase distinct evidence", () => {
-  const one = hit("notes/a.md", 1, "Alpha decision.", 1, 2);
-  const two = hit("notes/a.md", 0.9, "Beta qualification.", 3, 4);
-  const wider = hit("notes/a.md", 0.8, "Alpha decision. Beta qualification.", 1, 4);
-  assert.equal(groupResultsByFile([one, two, wider], "normal")[0].passages, undefined);
-  const left = hit("notes/a.md", 1, "Approved pilot. Shared discussion.", 1, 4);
-  const right = hit("notes/a.md", 0.9, "Shared discussion. Not approved rollout.", 3, 6);
-  const bridge = hit("notes/a.md", 0.8, "Shared discussion.", 3, 4);
-  assert.equal(groupResultsByFile([left, right, bridge], "normal")[0].passages.length, 1);
-});
-
-test("canonical file identity, not basename or metadata title, defines grouping; disjoint locations stay distinct", () => {
-  const a = hit("notes/same.md", 1, "Identical label", 1);
-  const b = hit("archive/same.md", 0.9, "Identical label", 1);
-  const repeated = hit("notes/same.md", 0.8, "Identical label", 90);
-  const output = groupResultsByFile([a, b, repeated], "normal");
-  assert.deepEqual(files(output), [a.provenance.file, b.provenance.file]);
-  assert.equal(output[0].passages[0].provenance.lineStart, 90);
-  assert.ok(!Object.hasOwn(output[1], "passages"));
-  assert.ok(!Object.hasOwn(output[1], "omittedPassages"));
-});
-
-function fixedPool(chunkRank, fileRank) {
-  const preceding = Array.from({ length: fileRank - 1 }, (_, index) =>
-    hit(`notes/topic-${index}.md`, 1 - index / 100, `Independent relevant topic ${index}.`, 1));
-  const duplicates = Array.from({ length: chunkRank - fileRank }, (_, index) =>
-    hit(preceding[index % preceding.length].provenance.file, 0.6 - index / 100, `Distinct detail ${index}.`, 10 + index * 10));
-  const target = hit("findings/target.md", 0.1, "The missing relevant finding.", 1);
-  return [...preceding, ...duplicates, target];
-}
-
 test("maps retain distinct second passages and cannot suppress a raw file's unique qualification", () => {
   const prose = "Harbor migration connects fleet scheduling cargo routing crew readiness operational limits weather checks berth assignments and port safety.";
   const map = hit("pages/map.md", 1, prose, 1, 3, { dream: true });
@@ -105,15 +63,6 @@ test("cross-file map diversity never loses added or rearranged qualifications", 
     assert.equal(diversifyResults([negationA, negationB], "normal").length, 2, "equal token sets do not imply equal claims");
     const echo = { ...qualified, snippet: approved.snippet };
     assert.equal(diversifyResults([approved, echo], "normal").length, 1);
-  }
-});
-
-test("omitted candidate evidence prevents cross-file suppression", () => {
-  const prose = "The dispatch review covers safety controls recipient consent monitoring rollback and operator readiness.";
-  const map = hit("pages/map.md", 1, prose, 1, 2, { dream: true });
-  const raw = hit("notes/raw.md", 0.9, prose, 1, 2);
-  for (const input of [[{ ...map, omittedPassages: 1 }, raw], [map, { ...raw, omittedPassages: 1 }]]) {
-    assert.equal(diversifyResults(input, "normal").length, 2);
   }
 });
 

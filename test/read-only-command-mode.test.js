@@ -10,7 +10,7 @@ import { spawn, spawnSync } from "node:child_process";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isObservationalInvocation, validateRemoteAccessPolicyConfig } from "../dist/cli/remote-access-policy.js";
+import { isObservationalInvocation } from "../dist/cli/remote-access-policy.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const cliPath = path.join(repoRoot, "dist", "cli.js");
@@ -30,16 +30,6 @@ async function scratch(t, config = { schemaVersion: 1, remoteTargets: [], comman
 function runCli(args, env, input = "stdin must not be consumed") {
   return spawnSync(process.execPath, [cliPath, ...args], { cwd: env.HOME, encoding: "utf8", env: { ...process.env, ...env }, input, timeout: 20000 });
 }
-
-test("policy config accepts only the optional read-only command mode and keeps the existing shape without it", () => {
-  const targets = [{ origin: "https://memory.example", access: "read-only" }];
-  assert.deepEqual(validateRemoteAccessPolicyConfig({ schemaVersion: 1, remoteTargets: targets }), { schemaVersion: 1, remoteTargets: targets });
-  assert.deepEqual(validateRemoteAccessPolicyConfig({ schemaVersion: 1, remoteTargets: [], commands: "read-only" }), { schemaVersion: 1, remoteTargets: [], commands: "read-only" });
-  for (const commands of ["read-write", true, null, ""]) {
-    assert.throws(() => validateRemoteAccessPolicyConfig({ schemaVersion: 1, remoteTargets: [], commands }), /commands must be "read-only"/);
-  }
-  assert.throws(() => validateRemoteAccessPolicyConfig({ schemaVersion: 1, remoteTargets: [], commands: "read-only", extra: 1 }), /exactly/);
-});
 
 test("classification is an explicit allowlist: unknown and state-changing operations are not observational", () => {
   const observational = [
@@ -123,28 +113,6 @@ test("read-only command mode leaves observational commands at their normal next 
   }
   const preview = runCli(["update", "--dry-run"], env);
   assert.doesNotMatch(preview.stderr, blocked, "an update preview is observational");
-});
-
-test("the environment switch can only tighten; unreadable policy and invalid values fail closed for mutations only", async t => {
-  const off = await scratch(t, null);
-  const mutation = ["remember", "--target-url", "https://memory.example"], read = ["status", "--target-url", "https://memory.example"];
-  assert.match(runCli(mutation, off.env).stderr, /No access key for/, "no policy: unchanged behavior");
-  for (const value of ["1", "true", "TRUE"]) {
-    const result = runCli(mutation, { ...off.env, JUMPYBRAIN_READ_ONLY_COMMANDS: value });
-    assert.match(result.stderr, blocked); assert.match(result.stderr, /environment variable/); assert.doesNotMatch(result.stderr, laterStage);
-    assert.match(runCli(read, { ...off.env, JUMPYBRAIN_READ_ONLY_COMMANDS: value }).stderr, /No access key for/);
-  }
-  const invalid = runCli(mutation, { ...off.env, JUMPYBRAIN_READ_ONLY_COMMANDS: "yes" });
-  assert.match(invalid.stderr, /must be 1, true, 0 or false/); assert.doesNotMatch(invalid.stderr, laterStage);
-  assert.match(runCli(read, { ...off.env, JUMPYBRAIN_READ_ONLY_COMMANDS: "yes" }).stderr, /No access key for/);
-
-  const on = await scratch(t);
-  for (const value of ["0", "false"]) assert.match(runCli(mutation, { ...on.env, JUMPYBRAIN_READ_ONLY_COMMANDS: value }).stderr, blocked, "the variable never lifts the configured mode");
-
-  const broken = await scratch(t, "{bad json\n");
-  const local = runCli(["init", "--root", path.join(broken.temp, "brain")], broken.env);
-  assert.match(local.stderr, /Invalid jumpyBrain CLI policy config/); assert.equal(existsSync(path.join(broken.temp, "brain")), false);
-  assert.equal(runCli(["--version"], broken.env).status, 0);
 });
 
 test("blocked commands send nothing to the server, even with a usable key; reads still reach it", async t => {

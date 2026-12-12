@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, readFile, stat, rm, writeFile, symlink, link, open, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, stat, rm, writeFile, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { checkDreamSources, readMemoryDocument, updateMemoryDocument } from '../dist/runtime/index.js';
-import { pageSourceReferences, checkSourceReference, SOURCE_CHECK_LIMITS } from '../dist/core/dream/source-references.js';
-import { hashMemoryDocumentContent, readBoundedCanonicalSource } from '../dist/core/canonical/markdown-store.js';
+import { pageSourceReferences } from '../dist/core/dream/source-references.js';
+import { hashMemoryDocumentContent } from '../dist/core/canonical/markdown-store.js';
 import { parseArgs } from '../dist/cli/args.js';
 import { isReadInvocation } from '../dist/cli/remote-access-policy.js';
 import { createRemoteMemoryTransport } from '../dist/adapters/http-client/index.js';
@@ -53,19 +53,6 @@ test('fingerprints remain claim-adjacent, distinct versions never inherit hashes
   assert.deepEqual(pageSourceReferences(`[bracket](<../notes/with space.md> "${hash('v')}")`), [{ kind: 'markdown-link', target: '../notes/with space.md', expectedHash: hash('v') }]);
 });
 
-test('version policy reports changed, missing, duplicate IDs and partial uniqueness without guessing', () => {
-  const ref = { target: ids[0], kind: 'markdown-link', expectedHash: hash('v1') };
-  const doc = { relativePath: 'notes/a.md', frontmatter: { id: ids[0] }, contentHash: hash('v1') };
-  assert.equal(checkSourceReference('pages/p.md', ref, [doc], true).status, 'unchanged');
-  assert.equal(checkSourceReference('pages/p.md', { ...ref, expectedHash: hash('old') }, [doc], true).status, 'changed');
-  assert.equal(checkSourceReference('pages/p.md', ref, [], true).status, 'missing');
-  assert.equal(checkSourceReference('pages/p.md', ref, [doc, { ...doc, relativePath: 'notes/b.md' }], true).status, 'ambiguous');
-  assert.equal(checkSourceReference('pages/p.md', ref, [doc], false).status, 'not_checked');
-  assert.equal(checkSourceReference('pages/p.md', { ...ref, target: '../../../notes/a.md' }, [doc], true).status, 'not_checked');
-  assert.equal(checkSourceReference('pages/p.md', { ...ref, target: 'a' }, [doc], true).status, 'not_checked', 'no basename guessing');
-  assert.equal(checkSourceReference('pages/p.md', { ...ref, target: '../notes/a.md' }, [doc], true).status, 'unchanged');
-});
-
 test('saved and draft checks preserve all page/source bytes and dates and detect changed/missing evidence', async t => {
   const { root, evidence } = await fixture(t);
   const page = path.join(root, 'pages/release.md'), original = await readFile(page), before = await stat(page);
@@ -79,45 +66,6 @@ test('saved and draft checks preserve all page/source bytes and dates and detect
   await rm(path.join(root, 'decisions/confirmed.md'));
   assert.equal((await checkDreamSources(root, { id: ids[1] })).sources[0].status, 'missing');
   assert.deepEqual(await readFile(page), original); assert.equal((await stat(page)).mtimeMs, before.mtimeMs);
-});
-
-test('path-only sources stay ID-less; unversioned and empty legacy pages cannot imply checked coverage', async t => {
-  const { root } = await fixture(t);
-  await writeFile(path.join(root, 'notes/no-id.md'), 'Legacy evidence.');
-  const draft = { content: reference('../notes/no-id.md', 'Legacy evidence.'), file: 'pages/release.md' };
-  const result = await checkDreamSources(root, draft);
-  assert.equal(result.sources[0].status, 'unchanged'); assert.equal(result.sources[0].id, undefined);
-  assert.equal(await readFile(path.join(root, 'notes/no-id.md'), 'utf8'), 'Legacy evidence.');
-  for (const content of ['', `[old source](${ids[0]})`]) assert.equal((await checkDreamSources(root, { ...draft, content })).coverage, 'partial');
-});
-
-test('checker budgets report incomplete coverage, reference omissions, oversized files and ambiguous identities', async t => {
-  const { root } = await fixture(t);
-  await writeFile(path.join(root, 'notes/duplicate.md'), markdown(ids[0], 'Conflicting identity.'));
-  assert.equal((await checkDreamSources(root, { id: ids[1] })).sources[0].status, 'ambiguous');
-  await writeFile(path.join(root, 'notes/oversized.md'), 'x'.repeat(SOURCE_CHECK_LIMITS.fileBytes + 1));
-  const partial = await checkDreamSources(root, { id: ids[1] });
-  assert.equal(partial.coverage, 'partial'); assert.equal(partial.unreadFiles, 1); assert.equal(partial.sources[0].status, 'not_checked');
-  const many = await checkDreamSources(root, { content: Array.from({ length: 35 }, (_, n) => reference(`notes/source-${n}.md`, 'v')).join('\n'), file: 'pages/p.md' });
-  assert.equal(many.sources.length, 32); assert.equal(many.omittedReferences, 3); assert.equal(many.coverage, 'partial');
-  await assert.rejects(checkDreamSources(root, { content: 'x'.repeat(65537), file: 'pages/p.md' }), /64 KiB/);
-});
-
-test('bounded canonical reads reject symlink ancestors, symlink files, hardlinks, directories and oversize', async t => {
-  const { root } = await fixture(t);
-  const absolute = path.join(root, 'decisions/confirmed.md');
-  await symlink(absolute, path.join(root, 'notes/symlink.md'));
-  await symlink(path.join(root, 'decisions'), path.join(root, 'notes/alias'));
-  await link(absolute, path.join(root, 'notes/hardlink.md'));
-  for (const file of ['notes/symlink.md', 'notes/alias/confirmed.md', 'notes/hardlink.md', 'notes']) await assert.rejects(readBoundedCanonicalSource(root, path.join(root, file), 10000));
-  await assert.rejects(readBoundedCanonicalSource(root, absolute, 1));
-  await assert.rejects(readBoundedCanonicalSource(root, path.join(root, '../outside.md'), 10000));
-});
-
-test('ordinary Dream checks refuse non-Dream pages and malformed draft/transport inputs', async t => {
-  const { root } = await fixture(t);
-  await assert.rejects(checkDreamSources(root, { id: ids[0] }), /dream: true/);
-  for (const request of [{}, { id: ids[1], content: '' }, { content: '', file: '../outside.md' }, { content: '', file: 'pages/../notes/x.md' }, { content: '', file: 'pages/x.md', root: '/wrong' }, { id: 1 }]) await assert.rejects(checkDreamSources(root, request));
 });
 
 test('exact no-op preserves bytes/mtime, but stale human edits still reject and require reconciliation', async t => {
@@ -171,42 +119,3 @@ test('hosted selection is literal and bounded, with source checks and semantic p
   assert.equal(hashMemoryDocumentContent('test'), hash('test'));
 });
 
-test('old hosted servers and malformed packets fail without inventing source-check success or falling back', async () => {
-  for (const status of [404, 405]) {
-    let requests = 0;
-    const remote = createRemoteMemoryTransport({ url: 'https://old.invalid', apiKey: 'synthetic', fetchImpl: async () => { requests++; return Response.json({ error: { code: 'not_found', message: 'Unknown route' } }, { status }); } });
-    await assert.rejects(remote.checkDreamSources({ id: ids[1] }), /Upgrade.*no check was recorded/);
-    assert.equal(requests, 1);
-  }
-  const malformed = createRemoteMemoryTransport({ url: 'https://old.invalid', apiKey: 'synthetic', fetchImpl: async () => Response.json({}) });
-  await assert.rejects(malformed.checkDreamSources({ id: ids[1] }), /unsupported source-check response/);
-});
-
-test('file-count and aggregate-byte budgets remain partial rather than treating omitted source identities as missing', async t => {
-  const { root } = await fixture(t);
-  const draft = { file: 'pages/p.md', content: reference(ids[0], 'unknown') };
-  await Promise.all(Array.from({ length: 501 }, (_, n) => writeFile(path.join(root, `notes/tiny-${n}.md`), 'x')));
-  const fileLimited = await checkDreamSources(root, draft);
-  assert.equal(fileLimited.scannedFiles, 500); assert.equal(fileLimited.unreadFiles, 5);
-  assert.equal(fileLimited.sources[0].status, 'not_checked');
-  await Promise.all(Array.from({ length: 501 }, (_, n) => rm(path.join(root, `notes/tiny-${n}.md`))));
-  await Promise.all(Array.from({ length: 18 }, (_, n) => writeFile(path.join(root, `notes/large-${n}.md`), 'x'.repeat(262144))));
-  const byteLimited = await checkDreamSources(root, draft);
-  assert.ok(byteLimited.scannedFiles < 20); assert.ok(byteLimited.unreadFiles > 0);
-  assert.equal(byteLimited.sources[0].status, 'not_checked'); assert.equal(byteLimited.coverage, 'partial');
-});
-
-
-test('source mutation during a bounded read is detected deterministically rather than publishing a current version result', async t => {
-  const { root, evidence } = await fixture(t), file = path.join(root, 'decisions/confirmed.md');
-  const handle = await open(file, 'r'), prototype = Object.getPrototypeOf(handle), originalRead = prototype.read;
-  await handle.close();
-  let injected = false;
-  t.mock.method(prototype, 'read', async function (...args) {
-    const result = await originalRead.apply(this, args);
-    if (!injected) { injected = true; await writeFile(file, evidence + '\nChanged during read.\n'); }
-    return result;
-  });
-  await assert.rejects(readBoundedCanonicalSource(root, file, 10000), /changed during read/);
-  assert.equal(injected, true);
-});

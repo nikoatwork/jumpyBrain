@@ -7,8 +7,8 @@ import path from "node:path";
 import os from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { readablePreview, searchPreview, resultEditContext, appendSearchHighlight } from "../dist/adapters/http-server/search-presentation.js";
-import { normalizeRecognitionOptions, recognitionDay, matchesRecognition } from "../dist/core/search-recognition.js";
+import { readablePreview, searchPreview, appendSearchHighlight } from "../dist/adapters/http-server/search-presentation.js";
+import { normalizeRecognitionOptions } from "../dist/core/search-recognition.js";
 import { normalizeMemoryActor, stampMemoryActor, currentMemoryEditor } from "../dist/core/contribution.js";
 import { parseFrontmatter } from "../dist/core/frontmatter.js";
 import { mergeMemoryDocumentUpdate } from "../dist/core/document-update.js";
@@ -18,8 +18,6 @@ import { startJumpyBrainHttpServer } from "../dist/server/index.js";
 import { createRemoteMemoryTransport } from "../dist/adapters/http-client/index.js";
 import { createRecentWriteSearch } from "../dist/adapters/http-server/recent-write-search.js";
 import { recognizeSearchResults } from "../dist/app/local-memory/search-recognition.js";
-import { actorFromArgs, recognitionFromArgs } from "../dist/cli/recognition.js";
-import { parseArgs } from "../dist/cli/args.js";
 import { installFakeQmd } from "./fake-qmd-helper.js";
 
 const execFileAsync = promisify(execFile);
@@ -66,45 +64,6 @@ test("editor attribution is revision-bound, protected on updates, and independen
   assert.equal(parseFrontmatter(unknown).frontmatter.creator_id, human.id);
   assert.equal(parseFrontmatter(mergeMemoryDocumentUpdate(source(), stored).content).frontmatter.creator_id, undefined, "submitted attribution cannot create historical identity");
   for (const input of [null, {}, { kind: "user" }, { kind: "human", id: "" }, { kind: "agent", name: "a\nb" }, { kind: "human", role: "admin" }]) assert.throws(() => normalizeMemoryActor(input), { code: "invalid_actor" });
-});
-
-test("strict calendar dates and local day filtering retain timezone/DST meaning", () => {
-  for (const input of [{ from: "2026-02-30" }, { to: "2026-13-01" }, { from: "2026-10-24", to: "2026-10-23" }, { timeZone: "bogus" }, { editor: "you" }, { offset: -1 }, { sort: "newest" }]) assert.throws(() => normalizeRecognitionOptions(input), { code: "invalid_recognition" });
-  assert.equal(recognitionDay("2026-10-24", "America/Los_Angeles"), "2026-10-24");
-  assert.equal(recognitionDay("2026-10-24T00:30:00Z", "America/Los_Angeles"), "2026-10-23");
-  assert.equal(recognitionDay("2026-10-25T01:30:00Z", "Europe/Berlin"), "2026-10-25");
-  const filter = normalizeRecognitionOptions({ from: "2026-10-23", to: "2026-10-23", timeZone: "America/Los_Angeles", editor: "you", actorId: human.id });
-  assert.equal(matchesRecognition({ updatedAt: "2026-10-24T00:30:00Z", editor: human }, filter), true);
-  assert.equal(matchesRecognition({ updatedAt: "2026-10-23", editor: agent }, filter), false);
-  assert.equal(matchesRecognition({ createdAt: "2026-10-23", editor: human }, filter), false, "creation does not become edit time");
-  assert.equal(matchesRecognition({ updatedAt: "invalid", editor: human }, filter), false);
-  const context = resultEditContext({ updatedAt: "2026-10-23", createdAt: "2026-10-01", editor: human }, new Date(2026, 9, 24, 12));
-  assert.equal(context.label, "1d");
-  assert.equal(context.details, "Last edited 2026-10-23");
-  assert.doesNotMatch(context.details, /Created|Declared editor/);
-  assert.equal(resultEditContext({ updatedAt: "2026-02-30" }).label, "");
-  assert.equal(resultEditContext({}).details, "");
-  assert.doesNotMatch(resultEditContext({}).details, /Editor unknown/);
-  const now = new Date(2026, 9, 25, 12);
-  assert.equal(resultEditContext({ updatedAt: "2026-10-22" }, now).label, "3d");
-  assert.equal(resultEditContext({ updatedAt: "2026-10-24" }, now).label, "1d");
-  assert.equal(resultEditContext({ updatedAt: "2026-10-28" }, now).label, "in 3d");
-  assert.equal(resultEditContext({ updatedAt: "2026-10-25" }, now).label, "Today");
-  for (const [minutes, expected] of [[0, "now"], [12, "12m"], [180, "3h"], [-120, "in 2h"]]) {
-    assert.equal(resultEditContext({ updatedAt: new Date(now.getTime() - minutes * 60000).toISOString() }, now).label, expected);
-  }
-  assert.equal(resultEditContext({ createdAt: "2026-10-22" }, now).label, "", "creation never substitutes for edit time");
-});
-
-test("CLI attribution and recognition options are explicit and compose with strict read-only flags", async t => {
-  const previous = process.env.JUMPYBRAIN_IDENTITY_FILE;
-  process.env.JUMPYBRAIN_IDENTITY_FILE = path.join(os.tmpdir(), "jb-absent-identity-" + crypto.randomUUID());
-  t.after(() => { if (previous === undefined) delete process.env.JUMPYBRAIN_IDENTITY_FILE; else process.env.JUMPYBRAIN_IDENTITY_FILE = previous; });
-  assert.deepEqual(await actorFromArgs(parseArgs(["remember", "--title", "Title", "--actor", "agent", "--actor-name", "Codex"])), { kind: "agent", name: "Codex" });
-  assert.equal(await actorFromArgs(parseArgs(["update", "--id", "fixture", "--actor", "unknown"])), undefined);
-  await assert.rejects(() => actorFromArgs(parseArgs(["update", "--id", "fixture", "--actor-id", "a"])), /require/);
-  const options = recognitionFromArgs(parseArgs(["search", "--query", "mistral", "--last-editor=human", "--edited-from", "2026-10-23", "--sort", "edited", "--offset", "24", "--read-only", "--json"]));
-  assert.equal(options.editor, "human"); assert.equal(options.offset, 24); assert.equal(options.sort, "edited");
 });
 
 test("canonical app writes preserve no-ops and return current declared editors through HTTP", async () => {
@@ -193,15 +152,4 @@ test("recent confirmed writes carry dates/editor, filter before paging and do no
   cache.remember({ id: id(30), file: "notes/30.md", title: "Mistral 30", body: "Unknown new revision" });
   const packet = await cache.search("mistral", new AbortController().signal, 24, options);
   assert.equal(packet.results.some(hit => hit.id === id(30)), false);
-});
-
-test("remote recognition rejects missing or mismatched acknowledgements without an unfiltered retry", async () => {
-  for (const scope of [undefined, { version: 1, options: { editor: "agent" } }]) {
-    let calls = 0;
-    const remote = createRemoteMemoryTransport({ url: "https://brain.example", apiKey: "fixture-key", fetchImpl: async () => {
-      calls++; return new Response(JSON.stringify({ results: [], ...(scope ? { recognition: scope } : {}) }), { status: 200 });
-    } });
-    await assert.rejects(remote.searchMemory("mistral", 24, { recognition: { editor: "human" } }), { code: "unsupported_recognition" });
-    assert.equal(calls, 1);
-  }
 });

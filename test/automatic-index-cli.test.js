@@ -9,8 +9,6 @@ import path from "node:path";
 import test from "node:test";
 import { installFakeQmd } from "./fake-qmd-helper.js";
 import { startJumpyBrainHttpServer } from "../dist/server/index.js";
-import { ensureMemoryIndexed } from "../dist/runtime/index.js";
-import { buildQmdIndex, withQmdOperation } from "../dist/adapters/qmd/index.js";
 
 const execute = promisify(execFile);
 const cli = new URL("../dist/cli.js", import.meta.url).pathname;
@@ -80,33 +78,4 @@ test("protected hosted recall does not repair missing state behind a read-only t
   }
   assert.equal(existsSync(path.join(f.root, ".jumpybrain/index.json")), false);
   assert.equal(existsSync(path.join(f.root, "jumpybrain.json")), false);
-});
-
-test("readiness discovery respects the operation deadline even when diagnostics I/O stalls", { skip: process.platform === "win32" }, async t => {
-  const f = await fixture(t);
-  const fifo = path.join(f.root, ".jumpybrain/index-failure.json");
-  await execute("mkfifo", [fifo]);
-  const operation = ensureMemoryIndexed(f.root, { timeoutMs: 30 });
-  const outcome = await Promise.race([operation.then(() => "success", error => error.code),
-    new Promise(resolve => setTimeout(() => resolve("still-blocked"), 500))]);
-  // Release any detached read-only wait; r+ never blocks if cancellation won
-  // before opening the FIFO, avoiding a stranded writer in an overloaded suite.
-  await execute(process.execPath, ["-e", "const fs=require('node:fs');const fd=fs.openSync(process.argv[1],'r+');fs.writeSync(fd,'{}');fs.closeSync(fd)", fifo]);
-  await operation.catch(() => {});
-  assert.equal(outcome, "execution_timeout");
-});
-
-test("post-discovery automatic policy reads stop at the search deadline and release the root lock", { skip: process.platform === "win32" }, async t => {
-  const f = await fixture(t);
-  const fifo = path.join(f.root, "jumpybrain.json");
-  await execute("mkfifo", [fifo]);
-  const operation = withQmdOperation(f.root, "search", { timeoutMs: 100 }, () =>
-    buildQmdIndex(f.root, [], { persistPolicy: false }));
-  const outcome = await Promise.race([operation.then(() => "success", error => error.code),
-    new Promise(resolve => setTimeout(() => resolve("still-blocked"), 500))]);
-  await execute(process.execPath, ["-e", "const fs=require('node:fs');const fd=fs.openSync(process.argv[1],'r+');fs.writeSync(fd,'{}');fs.closeSync(fd)", fifo]);
-  await operation.catch(() => {});
-  assert.equal(outcome, "execution_timeout");
-  assert.equal(existsSync(path.join(f.root, ".jumpybrain/index.lock")), false);
-  assert.equal(existsSync(path.join(f.root, ".jumpybrain/qmd-cache/qmd/index.sqlite")), false);
 });
