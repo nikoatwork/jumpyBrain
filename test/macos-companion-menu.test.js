@@ -353,6 +353,4 @@ test("GUI updater failures notify only after shutdown; notification errors prese
   }
 });
 
-// Real launchd → independent updater survival and success/failure native relaunch
-// are separately exercised by integrations/macos-companion/smoke_menu_update.py.
 // This unit suite never shows UI or touches real launchd jobs.
