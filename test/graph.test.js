@@ -49,8 +49,6 @@ function graphPointAt(state, x, y) {
   return { x: (x - state.pan.x) / state.scale, y: (y - state.pan.y) / state.scale };
 }
 
-function loadPageEditorRuntime() { return documentController; }
-
 function createManualClock() {
   let now = 0;
   let nextId = 1;
@@ -553,25 +551,17 @@ test("graph document transport sends optional Bearer auth", async () => {
 });
 
 test("graph editor document codec isolates read-only frontmatter and preserves body line structure", () => {
-  const { splitEditableDocument, composeEditableDocument } = loadPageEditorRuntime();
+  const { splitEditableDocument } = documentController;
   const exact = '---\r\ntitle: "Alpha"\r\n---\r\n\r\n# Alpha\r\n\r\n```text\r\n---\r\n```';
   const parts = splitEditableDocument(exact);
   assert.equal(parts.frontmatterPrefix, '---\r\ntitle: "Alpha"\r\n---\r\n');
   assert.equal(parts.body, '\n# Alpha\n\n```text\n---\n```');
   assert.equal(parts.newline, "\r\n");
   assert.equal(parts.trailingNewline, false);
-  assert.equal(composeEditableDocument(parts.frontmatterPrefix, parts.body, parts.newline), exact);
 
   const trailing = splitEditableDocument("---\ntitle: T\n---\nbody\n\n");
   assert.equal(trailing.body, "body\n\n");
   assert.equal(trailing.trailingNewline, true);
-  assert.equal(composeEditableDocument(trailing.frontmatterPrefix, trailing.body, trailing.newline), "---\ntitle: T\n---\nbody\n\n");
-});
-
-test("title codec safely replaces metadata while preserving newline style", () => {
-  const { withEditableTitle } = loadPageEditorRuntime();
-  assert.equal(withEditableTitle('---\r\nid: "id"\r\ntitle: "Old"\r\n---\r\n', "New", "\r\n"), '---\r\ntitle: "New"\r\nid: "id"\r\n---\r\n');
-  assert.throws(() => withEditableTitle("", "bad\nname", "\n"), /page name/);
 });
 
 test("graph page warns on unload only while a draft or save is pending", () => {

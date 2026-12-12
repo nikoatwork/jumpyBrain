@@ -203,7 +203,7 @@ ${drawingsDialogMarkup}
 ${appUrlScript(basePath)}${lexicalBundle}
 ${companion ? extensionBundle : ""}
 ${sidebarScript}
-const { splitEditableDocument, composeEditableDocument, withEditableTitle, createRecentWriteSearch, installDocumentActions, referenceEligibility, createBrowserSearchRequest, memoryDocumentPath } = JumpyBrainBrowser;
+const { createRecentWriteSearch, installDocumentActions, referenceEligibility, createBrowserSearchRequest, memoryDocumentPath } = JumpyBrainBrowser;
 let browserActor;
 try { browserActor = JumpyBrainBrowser.browserMemoryActor(window.localStorage); } catch { browserActor = { kind: "human" }; }
 const recentWrites = createRecentWriteSearch({

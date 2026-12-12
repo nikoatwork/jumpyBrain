@@ -2,7 +2,6 @@
 import "./lexical-editor.js";
 export { prepareDropdown } from "./browser-dropdown.js";
 export { setDisclosure } from "./browser-list.js";
-export { splitEditableDocument, composeEditableDocument, withEditableTitle } from "./document-controller.js";
 export { createMapController } from "./map-controller.js";
 export { referenceEligibility } from "./reference-policy.js";
 export { createReferenceCreation } from "./reference-creation.js";
