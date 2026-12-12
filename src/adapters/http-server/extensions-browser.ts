@@ -349,19 +349,22 @@ export function installExtensionsBrowser(options: Options) {
     } catch { if (current()) message("Could not update extensions. Check the connection, then reload."); }
     finally { busy = false; if (!disposed) render(); }
   }
+  /** Drop everything delivered for the previous brain scope. */
+  function forget(nextScope: string | null) {
+    scopeLifetime.abort(); scopeLifetime = new AbortController();
+    refresh?.abort(); refresh = null; deactivate();
+    snapshot = null; revision = null; requestedRevision = null;
+    scope = nextScope; documentKey = ""; deliveredDocumentKey = null;
+  }
   async function sync(nextRevision?: string) {
     if (disposed || suspended) return;
     if (!nextRevision) {
-      if (supported) { supported = false; scopeLifetime.abort(); refresh?.abort(); refresh = null; deactivate(); snapshot = null; revision = null; requestedRevision = null; scope = null; deliveredDocumentKey = null; render(); }
+      if (supported) { supported = false; forget(null); render(); }
       return;
     }
     supported = true;
     const nextScope = options.scope();
-    if (nextScope !== scope) {
-      scopeLifetime.abort(); scopeLifetime = new AbortController();
-      refresh?.abort(); refresh = null; deactivate(); snapshot = null; revision = null; requestedRevision = null; scope = nextScope; documentKey = ""; deliveredDocumentKey = null;
-      render();
-    }
+    if (nextScope !== scope) { forget(nextScope); render(); }
     documentChanged();
     if (!current() || busy || !nextRevision || (nextRevision === revision) || (nextRevision === requestedRevision)) return;
     requestedRevision = nextRevision;
@@ -411,11 +414,8 @@ export function installExtensionsBrowser(options: Options) {
   win.addEventListener("storage", event => { if (!suspended && (event.key === preferenceKey || event.key === null)) { try { prefs = extensionPreferences(event.newValue ? JSON.parse(event.newValue) : null); render(); applyTheme(); } catch { /* Ignore corrupt cross-tab preferences. */ } } }, { signal });
   function suspend() {
     if (disposed || suspended) return;
-    suspended = true; themeObserver.disconnect(); refresh?.abort(); refresh = null;
-    scopeLifetime.abort(); documentLifetime.abort(); deactivate();
-    snapshot = null; revision = null; requestedRevision = null; scope = null;
-    documentKey = ""; deliveredDocumentKey = null;
-    render();
+    suspended = true; themeObserver.disconnect(); documentLifetime.abort();
+    forget(null); render();
   }
   function resume() {
     if (disposed || !suspended) return;
