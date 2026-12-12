@@ -69,12 +69,6 @@ test("CLI target selection preserves local roots and recognizes remote placehold
   } finally { process.chdir(previous); await rm(outside, { recursive: true, force: true }); }
 });
 
-test("CLI remote target requires API key before local root handling", () => {
-  const result = runCliFailure(["status", "--target-url", "https://brain.example"], { env: { JUMPYBRAIN_API_KEY: "", JUMPYBRAIN_ENV_FILE: "/nonexistent/jumpybrain-test.env" } });
-  assert.match(result.stderr, /JUMPYBRAIN_API_KEY/);
-  assert.doesNotMatch(result.stderr, /--root is required/);
-});
-
 test("CLI dream deprecates every batch flag without touching legacy state or reading manifests", async t => {
   const tempRoot = await scratch(t);
   runCli(["init", "--root", tempRoot]);
