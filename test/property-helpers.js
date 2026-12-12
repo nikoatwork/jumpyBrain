@@ -27,7 +27,3 @@ export const safeScalarString = fc
 export const safePathSegment = fc
   .stringMatching(/^[A-Za-z0-9._~-]{1,16}$/)
   .filter((segment) => segment !== "." && segment !== "..");
-
-export const relativePathArbitrary = fc
-  .array(safePathSegment, { minLength: 1, maxLength: 5 })
-  .map((segments) => segments.join("/"));

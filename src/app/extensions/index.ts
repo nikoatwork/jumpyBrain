@@ -15,8 +15,8 @@ import type {
   ExtensionSnapshot, ExtensionTheme, Json,
 } from "../../extensions/index.js";
 
-export { DEFAULT_EXTENSION_DIRECTORY, installExtension, checkExtension, listExtensions, setExtensionEnabled, removeExtension, prepareExtensions } from "../../adapters/extensions/index.js";
-export type { InstalledExtension, ExtensionDirectoryOptions } from "../../adapters/extensions/index.js";
+export { installExtension, checkExtension, listExtensions, setExtensionEnabled, removeExtension, prepareExtensions } from "../../adapters/extensions/index.js";
+export type { InstalledExtension } from "../../adapters/extensions/index.js";
 export interface ExtensionHost {
   snapshot(): ExtensionSnapshot;
   reload(): Promise<ExtensionSnapshot>;

@@ -36,7 +36,6 @@ import { compactSearchServerMemory } from "./compact.js";
 import { expandServerMemoryDocument } from "./expansion.js";
 import type { CompactRecallOptions, CompactRecallPacket } from "../../core/retrieval-policy/compact.js";
 import type { ExpansionOptions, ExpansionResult } from "../../core/canonical/expansion.js";
-export { compactSearchServerMemory, expandServerMemoryDocument };
 
 import { getDreamWindow } from "./dream.js";
 export { getDreamWindow };

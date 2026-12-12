@@ -102,7 +102,3 @@ export function formatEdge(edge) {
 export function assertNoImportEdges(edges, predicate, message) {
   assert.deepEqual(edges.filter(predicate).map(formatEdge), [], message);
 }
-
-export function assertNoGraphPaths(paths, predicate, message) {
-  assert.deepEqual(paths.filter(predicate), [], message);
-}

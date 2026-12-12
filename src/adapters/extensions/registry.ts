@@ -1,11 +1,10 @@
 import { access, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ExtensionManifest, Json } from "../../extensions/index.js";
 import { assertId, checkedFile, ExtensionPackageError, jsonValue, validateManifest } from "./validation.js";
 
-export const DEFAULT_EXTENSION_DIRECTORY = path.join(homedir(), "Library/Application Support/jumpyBrain Companion/extensions");
 export interface ExtensionDirectoryOptions { directory: string; }
 export interface PreparedExtension { revision: string; }
 export interface InstalledExtension { manifest: ExtensionManifest; source: string; enabled: boolean; prepared?: PreparedExtension; successful?: { manifest: ExtensionManifest; prepared: PreparedExtension }; error?: string; }
