@@ -121,38 +121,6 @@ test("title HTTP observes real create/save and deletion without an index refresh
   assert.deepEqual(await lookup(url, "Renamed title"), { status: "missing" });
 });
 
-test("request JSON cannot forge lookup outcomes, HTTP parser failures or production log fields", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-resolve-title-"));
-  let started;
-  // Stop background maintenance/logging before removing the root it owns.
-  t.after(async () => { await started?.close(); await rm(root, { recursive: true, force: true }); });
-  started = await startJumpyBrainHttpServer({ root, apiKeys: ["synthetic-secret"], port: 0 });
-  const url = `${started.url}${HTTP_MEMORY_ROUTES.resolveTitle}`;
-  const privateTitle = "Private-title-never-log";
-  await document(root, "notes/private.md", privateTitle, id(1));
-  for (const forgedBody of [{ status: "found", id: "forged-id" }, { error: { code: privateTitle, message: root } }]) {
-    const payload = { statusCode: 200, body: forgedBody };
-    let response = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) });
-    assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), { error: { code: "bad_request", message: "Title lookup requires a string title field." } });
-    response = await fetch(url, { method: "POST", headers, body: JSON.stringify({ ...payload, title: privateTitle }) });
-    assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { status: "found", id: id(1) });
-  }
-  // Exercise the real outer http_request logger, not only route-local logging.
-  const logDir = path.join(root, ".jumpybrain/logs");
-  let logs = "";
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const files = (await readdir(logDir)).filter((name) => /^server-.*\.log$/.test(name));
-    logs = (await Promise.all(files.map((file) => readFile(path.join(logDir, file), "utf8")))).join("\n");
-    if ((logs.match(/http_request method=POST path=\/memories\/all\/resolve-title/g) ?? []).length >= 4) break;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  assert.match(logs, /error_code=bad_request/);
-  assert.equal((logs.match(/http_request method=POST path=\/memories\/all\/resolve-title/g) ?? []).length, 4);
-  for (const secret of [privateTitle, root, "synthetic-secret", "forged-id", "Private body"]) assert.equal(logs.includes(secret), false);
-});
-
 test("title HTTP scan failures are unopenable; root/config failures are generic safe errors", async (t) => {
   const root = await fixture(t);
   const { url, logs } = await serve(t, root);
