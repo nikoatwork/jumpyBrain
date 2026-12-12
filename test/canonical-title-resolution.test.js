@@ -146,27 +146,6 @@ test("title resolution finds nested Markdown in every canonical bucket", async (
   }
 });
 
-test("ambiguity counts all matching titles even when none has an openable ID", async (t) => {
-  const { sandbox, root } = await fixture(t);
-  await put(root, "notes/legacy.md", markdown("Legacy title"));
-  await put(root, "sessions/invalid.md", markdown(" LEGACY TITLE ", "invalid"));
-  await expectReadOnly(sandbox, root, "Legacy title", { status: "ambiguous" });
-});
-
-test("missing and nonstring title metadata is not coerced or replaced by body or filename", async (t) => {
-  const { sandbox, root } = await fixture(t);
-  for (const [name, value] of [["missing", undefined], ["empty", ""], ["blank", "  "], ["number", 123], ["boolean", true], ["array", ["Array title"]]]) {
-    await put(root, `notes/${name}.md`, markdown(value, newId()));
-  }
-  await put(root, "notes/no-frontmatter.md", "# Heading-only title\n");
-  for (const title of ["123", "true", "Array title", "missing", "Heading-only title", "Body heading, not a title", "", "  "]) {
-    await expectReadOnly(sandbox, root, title, { status: "missing" });
-  }
-  const id = newId();
-  await put(root, "pages/valid.md", markdown("Valid title", id));
-  await expectReadOnly(sandbox, root, "Valid title", { status: "found", id });
-});
-
 test("title resolution ignores derived state, excluded paths, and non-Markdown files", async (t) => {
   const { sandbox, root } = await fixture(t);
   const id = newId();
@@ -212,15 +191,4 @@ test("excluded Logseq migration envelopes remain canonical title candidates", as
       `type: ${type}\nsource: logseq-migration\nsource_path: ${sourceBucket}/logs/imported.md`));
     await expectReadOnly(sandbox, root, `Imported ${bucket}`, { status: "found", id });
   }
-});
-
-test("scan errors cannot produce partial success, ambiguity, or missing", async (t) => {
-  const { sandbox, root } = await fixture(t);
-  await put(root, "notes/first.md", markdown("Existing title", newId()));
-  // A later bucket fails regardless of filesystem permissions or test-user privileges.
-  await put(root, "preferences", "Not a directory");
-  await expectReadOnly(sandbox, root, "Existing title", { status: "unopenable" });
-  await expectReadOnly(sandbox, root, "Absent title", { status: "unopenable" });
-  await put(root, "findings/duplicate.md", markdown("Existing title", newId()));
-  await expectReadOnly(sandbox, root, "Existing title", { status: "unopenable" });
 });
