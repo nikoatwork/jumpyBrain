@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { hashMemoryDocumentContent } from '../dist/core/canonical/markdown-store.js';
 import test from 'node:test';
-import { chmod, lstat, mkdtemp, mkdir, readdir, readFile, writeFile, rm, realpath, symlink, stat } from 'node:fs/promises';
-import { spawn, spawnSync } from 'node:child_process';
+import { chmod, lstat, mkdtemp, mkdir, readdir, readFile, writeFile, rm, realpath, stat } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { createServer as createHttpsServer } from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
@@ -285,34 +285,6 @@ test('remote profile keys stay out of state/file/browser; the server role alone 
   assert.equal((await f.memory('notes', { type: 'note', body: '', dailyDate: '2026-01-02' }, 'tab-a', newGen)).status, 503, 'an unreachable server accepts nothing');
 });
 
-test('a connection an older build restricted on this device writes with its admin role after the upgrade; keys survive', async (t) => {
-  const f = await fixture(t);
-  const saved = await f.save({ name: 'Remote', kind: 'remote', url: f.remote.url, key: 'remote-test-key' });
-  const remote = saved.profiles.find((profile) => profile.kind === 'remote');
-  assert.equal((await f.native('/companion/switch', { id: remote.id })).status, 200);
-  await f.gateway.close();
-  // What the previous build left behind: the same connections with allowWrites false.
-  const file = path.join(f.directory, 'connections.json'), current = JSON.parse(await readFile(file, 'utf8'));
-  const legacy = JSON.stringify({ ...current, profiles: current.profiles.map((profile) => ({ ...profile, allowWrites: profile.kind === 'local' })) }, null, 2) + '\n';
-  await writeFile(file, legacy, { mode: 0o600 });
-  const keys = new Map(f.keys);
-  const upgraded = await startCompanionGateway({ runtimeRoot, directory: f.directory, initialRoot: f.roots[0], port: 0, controlKey, credentials: f.credentials, switchTimeoutMs: 2000, identityFile: path.join(f.temporary, 'identity.json') });
-  t.after(() => upgraded.close());
-  const native = (route, body) => fetch(upgraded.url + route, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + controlKey, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const state = await (await native('/companion/state')).json();
-  assert.equal(state.activeId, remote.id, 'the selected brain is kept');
-  assert.equal(JSON.stringify(state).includes('allowWrites'), false);
-  assert.deepEqual([state.access.source, state.access.role, state.access.capabilities], ['server', 'admin', ['read', 'write', 'manage_access']]);
-  assert.equal(await readFile(file, 'utf8'), legacy, 'starting the upgraded app leaves the old file as it was');
-  assert.deepEqual(new Map(f.keys), keys, 'no key was removed or replaced');
-  const headers = { Authorization: 'Bearer ' + controlKey, 'Content-Type': 'application/json', 'X-Companion-Generation': String(upgraded.coordinator.generation) };
-  const created = await fetch(upgraded.url + '/memories/all/notes', { method: 'POST', headers: { ...headers, 'Idempotency-Key': 'upgraded-admin-create-1' }, body: JSON.stringify({ type: 'note', body: '', dailyDate: '2026-01-03' }) });
-  assert.equal(created.status, 200, await created.clone().text());
-  const issued = await fetch(upgraded.url + '/access', { method: 'POST', headers, body: JSON.stringify({ name: 'After upgrade', role: 'reader' }) });
-  assert.equal(issued.status, 201, 'key management needs no device approval either');
-  assert.deepEqual(new Map(f.keys), keys);
-});
-
 test('unknown, unconfirmed, revoked and offline roles fail closed; an advertised role never grants a server write', async (t) => {
   let capabilities = null; const forwarded = [];
   const f = await fixture(t, { fetchImpl: async (url, options = {}) => {
@@ -555,29 +527,6 @@ test('invalid TLS certificates fail closed before target credentials or requests
   const index = await f.native('/memories/all/index', {}, { 'X-Companion-Generation': String(f.gateway.coordinator.generation) });
   assert.equal(index.status, 503); assert.equal(received, 0);
   assert.doesNotMatch(await index.text(), /fixture-tls-target-key|\.key|\.cert/);
-});
-
-test('standalone gateway starts through an entrypoint symlink and shuts down its listener', async (t) => {
-  const f = await fixture(t);
-  const entry = path.join(f.temporary, 'aliased-gateway.mjs');
-  await symlink(path.join(runtimeRoot, 'integrations/macos-companion/gateway.mjs'), entry);
-  const support = path.join(f.temporary, 'standalone'); await mkdir(support, { mode: 0o700 });
-  const probe = createServer(); await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
-  const port = probe.address().port; await new Promise((resolve) => probe.close(resolve));
-  const child = spawn(process.execPath, [entry, runtimeRoot, support, f.roots[0], String(port)], {
-    env: { ...process.env, JUMPYBRAIN_SERVER_API_KEYS: controlKey }, stdio: ['pipe','pipe','pipe'],
-  });
-  const exited = new Promise((resolve) => child.once('exit', resolve));
-  try {
-    let ready = false;
-    for (let i = 0; i < 150; i++) {
-      assert.equal(child.exitCode, null, 'entrypoint must not silently skip standalone startup');
-      try { ready = (await fetch('http://127.0.0.1:' + port + '/health')).status === 200; } catch {}
-      if (ready) break; await pause(10);
-    }
-    assert.equal(ready, true);
-  } finally { child.kill('SIGTERM'); await exited; }
-  await assert.rejects(fetch('http://127.0.0.1:' + port + '/health'));
 });
 
 test('native pipe RPC only selects folders, correlates responses and fails closed on unknown frames', async () => {

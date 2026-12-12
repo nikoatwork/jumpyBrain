@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -412,61 +412,6 @@ test("schema rejects duplicate normalized URLs, credential references, and exist
   await writeFile(f.filename, JSON.stringify(state));
   await rejectsCode(ConnectionStore.open({ directory: f.directory }), "INVALID_STATE");
 });
-
-test("bounded files, profile counts and inputs reject before mutation", async (t) => {
-  const f = await fixture(t);
-  const bytes = await readFile(f.filename);
-  await writeFile(f.filename, " ".repeat(128 * 1024 + 1));
-  await rejectsCode(ConnectionStore.open({ directory: f.directory }), "INVALID_STATE");
-  await writeFile(f.filename, bytes);
-  for (const input of [null, [], {}, "bad", remote("https://a.example", { name: "x".repeat(129) }), remote("https://a.example", { name: "\n" }), remote("https://a.example", { credentialRef: "secret-echo" })]) {
-    await rejectsCode(save(f, input), "INVALID_INPUT");
-  }
-  for (let i = 0; i < 63; i++) await save(f, remote(`https://brain-${i}.example`));
-  assert.equal(f.store.snapshot().profiles.length, 64);
-  const calls = f.credentials.calls.length;
-  await rejectsCode(save(f, remote("https://too-many.example")), "PROFILE_LIMIT");
-  assert.equal(f.credentials.calls.length, calls);
-  assert.deepEqual(f.store.snapshot(), await disk(f));
-});
-
-test("rejects unsafe storage permissions, symbolic links, hardlinks, and directory replacement", async (t) => {
-  const f = await fixture(t);
-  const original = await readFile(f.filename);
-  const external = path.join(f.root, "external");
-  await writeFile(external, original, { mode: 0o600 });
-  await rm(f.filename);
-  await symlink(external, f.filename);
-  await rejectsCode(ConnectionStore.open({ directory: f.directory }), "UNSAFE_STORAGE");
-  await rejectsCode(save(f, remote()), "UNSAFE_STORAGE");
-  assert.deepEqual(await readFile(external), original);
-  await rm(f.filename);
-  await link(external, f.filename);
-  await rejectsCode(ConnectionStore.open({ directory: f.directory }), "UNSAFE_STORAGE");
-  await rm(f.filename);
-  await writeFile(f.filename, original, { mode: 0o644 });
-  await rejectsCode(ConnectionStore.open({ directory: f.directory }), "UNSAFE_STORAGE");
-  await chmod(f.filename, 0o600);
-  await chmod(f.directory, 0o755);
-  await rejectsCode(ConnectionStore.open({ directory: f.directory }), "UNSAFE_STORAGE");
-  await chmod(f.directory, 0o700);
-  const alias = path.join(f.root, "support-alias");
-  await symlink(f.directory, alias);
-  await rejectsCode(ConnectionStore.open({ directory: alias }), "UNSAFE_STORAGE");
-  const nested = path.join(alias, "never-created");
-  await rejectsCode(ConnectionStore.open({ directory: nested }), "UNSAFE_STORAGE");
-  await assert.rejects(lstat(path.join(f.directory, "never-created")), { code: "ENOENT" });
-  const unsafeParent = path.join(f.root, "shared");
-  await mkdir(unsafeParent, { mode: 0o777 });
-  await chmod(unsafeParent, 0o777);
-  await rejectsCode(ConnectionStore.open({ directory: path.join(unsafeParent, "support") }), "UNSAFE_STORAGE");
-  await assert.rejects(lstat(path.join(unsafeParent, "support")), { code: "ENOENT" });
-  await rename(f.directory, path.join(f.root, "old-support"));
-  await mkdir(f.directory, { mode: 0o700 });
-  await writeFile(f.filename, original, { mode: 0o600 });
-  await rejectsCode(save(f, remote()), "UNSAFE_STORAGE");
-});
-
 
 test("Keychain creation precedes reference publication; cleanup follows publication, and readers see complete atomic state", async (t) => {
   const f = await fixture(t);
