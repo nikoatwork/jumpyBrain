@@ -4,12 +4,6 @@ export async function editorMarkdown(page) {
   return page.evaluate(() => richEditor.getMarkdown());
 }
 
-export async function openNoteFormatting(page) {
-  if (await page.locator('#toggle-note-format').getAttribute('aria-expanded') !== 'true') {
-    await page.locator('#toggle-note-format').click();
-  }
-}
-
 export async function selectEditorText(page, start, end = start) {
   await waitForEditorWritable(page);
   await page.locator("#note-editor").evaluate((element, { start, end }) => {
@@ -62,12 +56,6 @@ export async function editorSelection(page) {
     };
     return [offset(selection.anchorNode, selection.anchorOffset), offset(selection.focusNode, selection.focusOffset)];
   });
-}
-
-export async function editorAtEnd(page) {
-  const selection = await editorSelection(page);
-  const length = await page.locator("#note-editor").evaluate((element) => element.textContent.length);
-  return selection?.[0] === length && selection?.[1] === length;
 }
 
 export async function replaceEditorText(page, text) {
