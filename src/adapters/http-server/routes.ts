@@ -641,7 +641,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
   }
 
   if (request.method === "GET" && (url.pathname === HTTP_MEMORY_ROUTES.overview || url.pathname === HTTP_MEMORY_ROUTES.tree)) {
-    const limit = positiveIntegerSearchParam(url, "limit", 10);
+    const limit = optionalPositiveIntegerSearchParam(url, "limit") ?? 10;
     if (limit instanceof Error) {
       writeJson(response, 400, errorResponse("bad_request", limit.message));
       return;
@@ -779,7 +779,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
                 date: parsedBody.date,
                 title: parsedBody.dailyDate === undefined ? stringField(parsedBody, "title") : parsedBody.title,
                 body: parsedBody.dailyDate === undefined ? stringField(parsedBody, "body") : parsedBody.body,
-                tags: tagsField(parsedBody),
+                tags: stringListField(parsedBody, "tags"),
               },
             }
           : {
@@ -787,7 +787,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
               draft: {
                 title: stringField(parsedBody, "title"),
                 body: stringField(parsedBody, "body"),
-                tags: tagsField(parsedBody),
+                tags: stringListField(parsedBody, "tags"),
                 recallTopic: stringField(parsedBody, "recallTopic") || undefined,
               },
             },
@@ -924,28 +924,31 @@ function documentUpdateErrorResponse(error: unknown): { statusCode: number; body
   const code = (error as {code?: unknown})?.code;
   if (code === "source_conflict" || code === "live_edits_pending") return {statusCode:409,body:errorResponse(code,"The live document needs recovery or has a publication in flight. Retain the draft before retrying.")};
   if (isMemoryDocumentEditError(error)) {
-    const statusCode = documentUpdateStatusCode(error.code);
+    const statusCode = DOCUMENT_EDIT_STATUS[error.code]!;
     return { statusCode, body: errorResponse(error.code, error.message, safeErrorDetails(error.details)) };
   }
 
   return { statusCode: 500, body: errorResponse("update_failed", "Remote document update failed.") };
 }
 
-function documentUpdateStatusCode(code: string): number {
-  if (code === "invalid_id") return 400;
-  if (code === "missing_id") return 404;
-  if (code === "duplicate_id" || code === "duplicate_title") return 409;
-  if (code === "precondition_failed") return 412;
-  if (code === "precondition_required") return 428;
-  if (code === "unsupported_media_type") return 415;
-  if (code === "validation_failed" || code === "unsupported_body") return 422;
-  return 500;
-}
+const DOCUMENT_EDIT_STATUS: Record<string, number> = {
+  invalid_id: 400,
+  missing_id: 404,
+  duplicate_id: 409,
+  duplicate_title: 409,
+  precondition_failed: 412,
+  precondition_required: 428,
+  unsupported_media_type: 415,
+  validation_failed: 422,
+  unsupported_body: 422,
+};
 
 function isMemoryDocumentEditError(error: unknown): error is { code: string; message: string; details?: Record<string, unknown> } {
   // Native I/O errors also have code/message, but their messages contain host paths.
-  const codes = ["invalid_id", "missing_id", "duplicate_id", "duplicate_title", "precondition_failed", "precondition_required", "unsupported_media_type", "validation_failed", "unsupported_body"];
-  return Boolean(error && typeof error === "object" && codes.includes(String((error as { code?: unknown }).code)) && typeof (error as { message?: unknown }).message === "string");
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string"
+    && Object.hasOwn(DOCUMENT_EDIT_STATUS, code)
+    && typeof (error as { message?: unknown }).message === "string";
 }
 
 function safeErrorDetails(details: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
@@ -978,17 +981,8 @@ function positiveIntegerField(body: Record<string, unknown>, key: string, fallba
   return parsed;
 }
 
-function positiveIntegerSearchParam(url: URL, key: string, fallback: number): number | Error {
-  const value = url.searchParams.get(key);
-  if (value === null || value === "") return fallback;
-  const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed <= 0) return new Error(`${key} must be a positive integer.`);
-  return parsed;
-}
-
 function booleanSearchParam(url: URL, key: string): boolean {
-  const value = url.searchParams.get(key);
-  return value === "1" || value === "true" || value === "yes" || value === "";
+  return optionalBooleanSearchParam(url, key) === true;
 }
 
 function optionalBooleanSearchParam(url: URL, key: string): boolean | undefined {
@@ -1109,12 +1103,6 @@ function stringListField(body: Record<string, unknown>, key: string): string[] {
   const value = body[key];
   if (!Array.isArray(value)) return [];
   return value.map(String).map((entry) => entry.trim()).filter(Boolean);
-}
-
-function tagsField(body: Record<string, unknown>): string[] {
-  const value = body.tags;
-  if (!Array.isArray(value)) return [];
-  return value.map(String).map((tag) => tag.trim()).filter(Boolean);
 }
 
 function executionErrorResponse(error: unknown): { statusCode: number; body: JsonError } | undefined {

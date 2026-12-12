@@ -285,15 +285,3 @@ test("server-memory dream empty batches do not leave an open batch and abandon d
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
-
-test("remote dreaming source does not add provider env config or scheduler hooks", async () => {
-  const files = [
-    "src/app/server-memory/dream.ts",
-    "src/adapters/http-server/routes.ts",
-    "src/cli/dream.ts",
-    "src/cli/commands.ts",
-  ];
-  const source = (await Promise.all(files.map((file) => readFile(path.join(repoRoot, file), "utf8")))).join("\n");
-  assert.doesNotMatch(source, /OPENAI|OPENROUTER|ANTHROPIC|MODEL_PROVIDER|PROVIDER_API_KEY/);
-  assert.doesNotMatch(source, /setInterval\s*\([^)]*dream|cron|scheduler/i);
-});

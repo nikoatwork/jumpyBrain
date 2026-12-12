@@ -180,6 +180,26 @@ const errorCode = (error: unknown) =>
   typeof error === "object" && error && "code" in error
     ? String(error.code)
     : "source_unavailable";
+const relativeDirectory = (root: string, directory: string) =>
+  path.relative(root, directory).split(path.sep).join("/");
+const publishedSplices = (operation: SourceOperation) =>
+  operationSplices(operation).map(({ start, deleteCount, insert, ambiguous }) => ({
+    start,
+    deleteCount,
+    insert,
+    ...(ambiguous ? { ambiguous: true as const } : {}),
+  }));
+async function syncDirectory(directory: string) {
+  let handle;
+  try {
+    handle = await open(directory, "r");
+    await handle.sync();
+  } catch {
+    /* Directory fsync is unavailable on some supported filesystems. */
+  } finally {
+    await handle?.close();
+  }
+}
 const validId = (id: unknown): string => {
   if (
     typeof id !== "string" ||
@@ -230,13 +250,13 @@ function stampActor(
   principal: CollaborationPrincipal,
   params: Record<string, unknown>,
 ): MemoryActor {
-  const declared = normalizeMemoryActor(params.declaredActor);
-  if (declared) return declared;
-  return {
-    kind: params.actorKind === "agent" ? "agent" : "human",
-    id: principal.id,
-    name: principal.name,
-  };
+  return (
+    normalizeMemoryActor(params.declaredActor) ?? {
+      kind: params.actorKind === "agent" ? "agent" : "human",
+      id: principal.id,
+      name: principal.name,
+    }
+  );
 }
 /**
  * A caret stays before text another writer inserts at its position, matching
@@ -306,6 +326,20 @@ export class CollaborationHub {
     );
     return run;
   }
+  private get responseBudget() {
+    return (this.options.maxSnapshotBytes ?? 3 * 1024 * 1024) - 4096;
+  }
+  private readCanonical(documentId: string) {
+    return readMemoryDocument(this.root, documentId, {
+      maxSourceBytes: this.maxDocumentBytes,
+    });
+  }
+  /** Stops live publication for an unsafe source, retaining the draft privately. */
+  private async markConflict(session: Session, code: string, external?: string | Buffer) {
+    session.conflict = code;
+    await this.preserve(session, code, external);
+    this.emit(session);
+  }
   private actor(
     principal: CollaborationPrincipal,
     params: Record<string, unknown>,
@@ -335,9 +369,7 @@ export class CollaborationHub {
     persistPresence = true,
   ): CollaborationSnapshot {
     const { prefix } = splitCanonicalContent(session.base.content);
-    const operations = operation && operationSplices(operation).map(
-      ({ start, deleteCount, insert, ambiguous }) => ({ start, deleteCount, insert, ...(ambiguous ? {ambiguous:true as const} : {}) }),
-    );
+    const operations = operation && publishedSplices(operation);
     const includeInsert =
       operation &&
       Buffer.byteLength(
@@ -409,12 +441,13 @@ export class CollaborationHub {
       )
         this.sessions.delete(id);
   }
+  private sum(measure: (session: Session) => number) {
+    let total = 0;
+    for (const session of this.sessions.values()) total += measure(session);
+    return total;
+  }
   private capHistory(candidate: SourceModel, own: Session) {
-    const others = [...this.sessions.values()].reduce(
-      (sum, session) =>
-        sum + (session === own ? 0 : session.model.retainedBytes),
-      0,
-    );
+    const others = this.sum((session) => (session === own ? 0 : session.model.retainedBytes));
     const available =
       (this.options.maxTotalHistoryBytes ?? 32 * 1024 * 1024) - others;
     if (available < Buffer.byteLength(candidate.body))
@@ -442,9 +475,7 @@ export class CollaborationHub {
           "Close an inactive note before opening another.",
         );
     }
-    const base = await readMemoryDocument(this.root, documentId, {
-      maxSourceBytes: this.maxDocumentBytes,
-    });
+    const base = await this.readCanonical(documentId);
     if (
       Buffer.byteLength(base.content) > this.maxDocumentBytes ||
       hash(base.content) !== base.contentHash
@@ -509,10 +540,10 @@ export class CollaborationHub {
       const operations = session.model.changesSince(fromRevision, toRevision).map((operation) => ({
         revision: operation.revision, actor: operation.actor, operationId: operation.operationId,
         ...(operation.inverseOf ? { inverseOf: { ...operation.inverseOf } } : {}),
-        splices: operationSplices(operation).map(({start,deleteCount,insert,ambiguous}) => ({start,deleteCount,insert,...(ambiguous ? {ambiguous:true as const} : {})})),
+        splices: publishedSplices(operation),
       }));
       const response = { documentId: session.documentId, epoch: session.model.epoch, fromRevision, toRevision, operations };
-      if (Buffer.byteLength(JSON.stringify(response)) > (this.options.maxSnapshotBytes ?? 3 * 1024 * 1024) - 4096)
+      if (Buffer.byteLength(JSON.stringify(response)) > this.responseBudget)
         fail("history_limit", "The exact operations exceed the live history response budget. Retain the draft and resynchronize.");
       return response;
     });
@@ -536,9 +567,7 @@ export class CollaborationHub {
         params.expectedExternalHash !== result.external.contentHash
       )
         fail("recovery_changed");
-      const current = await readMemoryDocument(this.root, session.documentId, {
-        maxSourceBytes: this.maxDocumentBytes,
-      });
+      const current = await this.readCanonical(session.documentId);
       if (
         params.copy !== undefined &&
         params.copy !== "base" &&
@@ -548,12 +577,9 @@ export class CollaborationHub {
       if (params.format !== undefined && params.format !== "editable")
         fail("invalid_request");
       const editable = (copy: typeof result.base) => {
-        const parsed = parseFrontmatter(copy.content);
+        const title = parseFrontmatter(copy.content).frontmatter.title;
         return {
-          title:
-            typeof parsed.frontmatter.title === "string"
-              ? parsed.frontmatter.title
-              : "Untitled note",
+          title: typeof title === "string" ? title : "Untitled note",
           body: splitCanonicalContent(copy.content).body,
           contentHash: copy.contentHash,
         };
@@ -572,10 +598,7 @@ export class CollaborationHub {
             : {}),
         currentContentHash: current.contentHash,
       };
-      if (
-        Buffer.byteLength(JSON.stringify(response)) >
-        (this.options.maxSnapshotBytes ?? 3 * 1024 * 1024) - 4096
-      )
+      if (Buffer.byteLength(JSON.stringify(response)) > this.responseBudget)
         fail(
           "recovery_limit",
           "The retained comparison exceeds the bounded live response limit.",
@@ -847,11 +870,7 @@ export class CollaborationHub {
       this.setPresence(session, principal, params, method === "presence");
       if (method === "presence") return this.emit(session);
       if (method === "resync") {
-        const current = await readMemoryDocument(
-          this.root,
-          session.documentId,
-          { maxSourceBytes: this.maxDocumentBytes },
-        );
+        const current = await this.readCanonical(session.documentId);
         if (
           hash(current.content) !== current.contentHash ||
           Buffer.byteLength(current.content) > this.maxDocumentBytes
@@ -1073,8 +1092,7 @@ export class CollaborationHub {
           documentId: session.documentId,
           snapshot: projected,
         }),
-      ) >
-      (this.options.maxSnapshotBytes ?? 3 * 1024 * 1024) - 4096
+      ) > this.responseBudget
     )
       fail(
         "document_limit",
@@ -1202,87 +1220,34 @@ export class CollaborationHub {
         await handle.close();
       }
     }
-    for (const parent of directories.reverse()) {
-      let handle;
-      try {
-        handle = await open(parent, "r");
-        await handle.sync();
-      } catch {
-        /* Directory fsync is unavailable on some supported filesystems. */
-      } finally {
-        await handle?.close();
-      }
-    }
-    return path
-      .relative(session.base.root, directory)
-      .split(path.sep)
-      .join("/");
+    for (const parent of directories.reverse()) await syncDirectory(parent);
+    return relativeDirectory(session.base.root, directory);
   }
-  private async preserveDestructiveExternal(
-    session: Session,
-    external: string,
-  ) {
+  private async preserveDestructiveExternal(session: Session, external: string, recoveryId: string) {
     const externalHash = hash(external),
-      key = createHash("sha256")
-        .update(session.base.contentHash)
-        .update(externalHash)
-        .digest("hex");
-    const parent = path.join(
-        session.base.root,
-        ".jumpybrain",
-        "recovery",
-        session.documentId,
-      ),
-      directory = path.join(parent, "raw-" + key);
+      root = session.base.root;
+    const parent = path.join(root, ".jumpybrain", "recovery", session.documentId),
+      directory = path.join(parent, recoveryId);
     const complete = async () => {
       try {
-        await recordLatestRecovery(
-          session.base.root,
-          session.documentId,
-          "raw-" + key,
-          this.maxDocumentBytes,
-        );
+        await recordLatestRecovery(root, session.documentId, recoveryId, this.maxDocumentBytes);
         session.recoveryDiscovery = undefined;
       } catch {
         session.recoveryDiscovery = "incomplete";
       }
-      return path
-        .relative(session.base.root, directory)
-        .split(path.sep)
-        .join("/");
+      return relativeDirectory(root, directory);
     };
+    const read = (name: string, limit = this.maxDocumentBytes) =>
+      readBoundedCanonicalSource(root, path.join(directory, name), limit);
     const verify = async () => {
-      const metadata = JSON.parse(
-        (
-          await readBoundedCanonicalSource(
-            session.base.root,
-            path.join(directory, "recovery.json"),
-            4096,
-          )
-        ).toString("utf8"),
-      );
+      const metadata = JSON.parse((await read("recovery.json", 4096)).toString("utf8"));
       if (
         metadata.reason !== "external_destructive_replacement" ||
         metadata.documentId !== session.documentId ||
         metadata.baseContentHash !== session.base.contentHash ||
-        metadata.externalContentHash !== externalHash
-      )
-        fail("unsafe_recovery");
-      if (
-        hash(
-          await readBoundedCanonicalSource(
-            session.base.root,
-            path.join(directory, "base.md"),
-            this.maxDocumentBytes,
-          ),
-        ) !== session.base.contentHash ||
-        hash(
-          await readBoundedCanonicalSource(
-            session.base.root,
-            path.join(directory, "external.md"),
-            this.maxDocumentBytes,
-          ),
-        ) !== externalHash
+        metadata.externalContentHash !== externalHash ||
+        hash(await read("base.md")) !== session.base.contentHash ||
+        hash(await read("external.md")) !== externalHash
       )
         fail("unsafe_recovery");
     };
@@ -1297,9 +1262,9 @@ export class CollaborationHub {
       "external_destructive_replacement",
       external,
       undefined,
-      "raw-" + key + "." + randomUUID() + ".pending",
+      recoveryId + "." + randomUUID() + ".pending",
     );
-    const stage = path.join(session.base.root, staging);
+    const stage = path.join(root, staging);
     try {
       await rename(stage, directory);
     } catch (error) {
@@ -1307,15 +1272,7 @@ export class CollaborationHub {
       await verify();
       await rm(stage, { recursive: true }); // Proven identical duplicate, never unique recovery data.
     }
-    let handle;
-    try {
-      handle = await open(parent, "r");
-      await handle.sync();
-    } catch {
-      /* Directory fsync is not supported on every filesystem. */
-    } finally {
-      await handle?.close();
-    }
+    await syncDirectory(parent);
     return complete();
   }
   private async settleOpen(session: Session) {
@@ -1325,13 +1282,7 @@ export class CollaborationHub {
     const deadline = Date.now() + (this.options.maxWaitMs ?? 2000) + 50;
     while (session.candidate && !session.conflict) {
       if (Date.now() >= deadline) {
-        session.conflict = "external_unstable";
-        await this.preserve(
-          session,
-          session.conflict,
-          session.candidate.content,
-        );
-        this.emit(session);
+        await this.markConflict(session, "external_unstable", session.candidate.content);
         break;
       }
       await new Promise((resolve) =>
@@ -1370,11 +1321,7 @@ export class CollaborationHub {
     } catch (error) {
       if (errorCode(error) === "ENOENT") {
         try {
-          const moved = await readMemoryDocument(
-            this.root,
-            session.documentId,
-            { maxSourceBytes: this.maxDocumentBytes },
-          );
+          const moved = await this.readCanonical(session.documentId);
           session.base = { ...session.base, file: moved.file };
           content = moved.content;
         } catch {
@@ -1396,10 +1343,7 @@ export class CollaborationHub {
           (this.options.maxWaitMs ?? 2000)
         )
           return;
-        session.conflict =
-          error instanceof TypeError ? "invalid_utf8" : "unsafe_source";
-        await this.preserve(session, session.conflict, raw);
-        this.emit(session);
+        await this.markConflict(session, error instanceof TypeError ? "invalid_utf8" : "unsafe_source", raw);
         return;
       }
     }
@@ -1430,55 +1374,32 @@ export class CollaborationHub {
         settled || now - candidate.changedAt >= (this.options.quietMs ?? 150),
       expired = now - candidate.firstSeen >= (this.options.maxWaitMs ?? 2000);
     if (!quiet) {
-      if (expired) {
-        session.conflict = "external_unstable";
-        await this.preserve(session, session.conflict, content);
-        this.emit(session);
-      }
+      if (expired) await this.markConflict(session, "external_unstable", content);
       return;
     }
-    if (missing) {
-      session.conflict = "source_deleted";
-      await this.preserve(session, session.conflict);
-      this.emit(session);
+    if (missing) return this.markConflict(session, "source_deleted");
+    if (parseFrontmatter(content!).frontmatter.id !== session.documentId) {
+      if (expired) await this.markConflict(session, "invalid_identity_or_partial_file", content);
       return;
     }
-    const parsed = parseFrontmatter(content!);
-    if (parsed.frontmatter.id !== session.documentId) {
-      if (expired) {
-        session.conflict = "invalid_identity_or_partial_file";
-        await this.preserve(session, session.conflict, content);
-        this.emit(session);
-      }
-      return;
-    }
-    const current = await readMemoryDocument(this.root, session.documentId, {
-      maxSourceBytes: this.maxDocumentBytes,
-    });
+    const current = await this.readCanonical(session.documentId);
     if (current.contentHash !== candidate.hash) return;
     this.syncActiveUndoActors(session);
+    const before = splitCanonicalContent(session.base.content),
+      after = splitCanonicalContent(current.content);
     const next = session.model.fork(),
-      difference = sourceDifference(
-        session.model.body,
-        splitCanonicalContent(current.content).body,
-      );
+      difference = sourceDifference(session.model.body, after.body);
     let operation: SourceOperation | undefined;
-    const prefixDifference = sourceDifference(
-      splitCanonicalContent(session.base.content).prefix,
-      splitCanonicalContent(current.content).prefix,
-    );
+    const prefixDifference = sourceDifference(before.prefix, after.prefix);
     let operations: SourceSplice[] = [];
     if (difference.deleteCount || difference.insert) {
       try {
-        operations = rawSourceDifferences(
-          session.model.body,
-          splitCanonicalContent(current.content).body,
-        );
+        operations = rawSourceDifferences(session.model.body, after.body);
       } catch (error) {
         if (!(error instanceof CollaborationError) || error.code !== "diff_limit") throw error;
         // The raw bytes remain authority when bounded alignment cannot prove
         // positional identity. Pause affected origins instead of guessing.
-        operations = [{ start:0, deleteCount:session.model.body.length, insert:splitCanonicalContent(current.content).body, ambiguous:true }];
+        operations = [{ start:0, deleteCount:session.model.body.length, insert:after.body, ambiguous:true }];
       }
     }
     // A hash-guarded writer publishes through this queue with explicit
@@ -1491,20 +1412,15 @@ export class CollaborationHub {
       && evidence.afterContentHash === current.contentHash
       && !metadataLoss(session.base.frontmatter, current.frontmatter);
     if (difference.deleteCount > 0 || (prefixDifference.deleteCount > 0 && !supported)) {
+      // current.content hashes to current.contentHash (checked against candidate.hash above).
+      const recoveryId =
+        "raw-" + createHash("sha256").update(session.base.contentHash).update(current.contentHash).digest("hex");
       session.recovery = {
         code: "external_destructive_replacement",
         baseContentHash: session.base.contentHash,
         externalContentHash: current.contentHash,
-        recoveryId:
-          "raw-" +
-          createHash("sha256")
-            .update(session.base.contentHash)
-            .update(current.contentHash)
-            .digest("hex"),
-        directory: await this.preserveDestructiveExternal(
-          session,
-          current.content,
-        ),
+        recoveryId,
+        directory: await this.preserveDestructiveExternal(session, current.content, recoveryId),
       };
     }
     if (difference.deleteCount || difference.insert) {
@@ -1519,10 +1435,7 @@ export class CollaborationHub {
     }
     // Metadata advances read revisions while preserving source anchors and
     // agent streams. Valid identity and a stable canonical boundary were checked.
-    const metadataChanged =
-      splitCanonicalContent(session.base.content).prefix !==
-      splitCanonicalContent(current.content).prefix;
-    if (metadataChanged) {
+    if (before.prefix !== after.prefix) {
       const checkpoint = next.checkpoint("external", randomUUID()).operation;
       if (!operation) operation = checkpoint;
     }
@@ -1599,26 +1512,19 @@ export class CollaborationHub {
       }
   }
   resourceUsage() {
+    const owners = (session: Session) =>
+      new Set([...session.model.undoStacks.keys(), ...session.model.redoStacks.keys()]);
     return {
       sessions: this.sessions.size,
-      historyBytes: [...this.sessions.values()].reduce(
-        (sum, session) => sum + session.model.retainedBytes,
-        0,
-      ),
-      streams: [...this.sessions.values()].reduce(
-        (sum, session) => sum + session.model.streams.size,
-        0,
-      ),
-      presence: [...this.sessions.values()].reduce(
-        (sum, session) => sum + session.presence.size,
-        0,
-      ),
-      subscriptions: [...this.sessions.values()].reduce(
-        (sum, session) => sum + session.listeners.size,
-        0,
-      ),
-      undoOwners: [...this.sessions.values()].reduce((sum,session) => sum+new Set([...session.model.undoStacks.keys(),...session.model.redoStacks.keys()]).size,0),
-      activeUndoOwners: [...this.sessions.values()].reduce((sum,session) => {const owners = new Set([...session.model.undoStacks.keys(),...session.model.redoStacks.keys()]);return sum+[...this.activeUndoActors(session)].filter(actor=>owners.has(actor)).length;},0),
+      historyBytes: this.sum((session) => session.model.retainedBytes),
+      streams: this.sum((session) => session.model.streams.size),
+      presence: this.sum((session) => session.presence.size),
+      subscriptions: this.sum((session) => session.listeners.size),
+      undoOwners: this.sum((session) => owners(session).size),
+      activeUndoOwners: this.sum((session) => {
+        const undo = owners(session);
+        return [...this.activeUndoActors(session)].filter((actor) => undo.has(actor)).length;
+      }),
     };
   }
   async close() {

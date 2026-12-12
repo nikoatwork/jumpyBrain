@@ -5,7 +5,6 @@ import { mkdir, lstat, open, readFile, realpath, rename, unlink, link, rmdir } f
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const BACKEND_PROTOCOL = 2 as const;
 export interface BackendIdentity { executable: string; executableHash: string; build: string; version: string; runtimeGeneration?: string; }
 export interface BackendLease extends BackendIdentity { protocol: 2; rootId: string; pid: number; instanceId: string; startedAt: string; }
 export interface BackendDescriptor extends BackendLease { root: string; url: string; token: string; }

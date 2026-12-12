@@ -15,9 +15,7 @@ export interface LiveServerOptions {
   sessionToken?: (request: IncomingMessage) => string | undefined;
   /** Checks the `sessionToken` value of a `browser-session` hello, on hello and every revalidation. Defaults to `authenticate`. */
   authenticateSession?: (value: string) => Promise<CollaborationPrincipal | undefined>;
-  allowedOrigin?:
-    | string
-    | ((origin: string, request: IncomingMessage) => boolean);
+  allowedOrigin?: string | ((origin: string, request: IncomingMessage) => boolean);
   maxFrameBytes?: number;
   maxBufferedBytes?: number;
   maxQueuedBytes?: number;
@@ -59,13 +57,22 @@ function publicError(error: unknown) {
     typeof error === "object" && error && "code" in error
       ? String(error.code)
       : "source_unavailable";
-  return {
-    code: safeCodes.has(code) ? code : "source_unavailable",
-    message: safeCodes.has(code)
-      ? code
-      : "The canonical source is unavailable. Retain your draft and retry after checking the source.",
-  };
+  return safeCodes.has(code)
+    ? { code, message: code }
+    : {
+        code: "source_unavailable",
+        message: "The canonical source is unavailable. Retain your draft and retry after checking the source.",
+      };
 }
+function sameHostOrigin(origin: string, request: IncomingMessage) {
+  try {
+    const url = new URL(origin);
+    return url.host === request.headers.host && ["http:", "https:"].includes(url.protocol);
+  } catch {
+    return false;
+  }
+}
+const rpcError = (code = "invalid_request", message?: string) => new CollaborationError(code, message);
 /** Authenticated source-operation RPC. The hub owns all document state. */
 export function createLiveServer(options: LiveServerOptions) {
   const frameLimit = options.maxFrameBytes ?? 3 * 1024 * 1024,
@@ -104,16 +111,7 @@ export function createLiveServer(options: LiveServerOptions) {
           ? options.allowedOrigin(origin, request)
           : options.allowedOrigin
             ? origin === options.allowedOrigin
-            : (() => {
-                try {
-                  return (
-                    new URL(origin).host === request.headers.host &&
-                    ["http:", "https:"].includes(new URL(origin).protocol)
-                  );
-                } catch {
-                  return false;
-                }
-              })();
+            : sameHostOrigin(origin, request);
       if (!allowed) {
         reject("403 Forbidden");
         return;
@@ -154,8 +152,7 @@ export function createLiveServer(options: LiveServerOptions) {
       if (finished) return;
       if (socket.readyState === WebSocket.OPEN) socket.close(code, reason);
       cleanup();
-      const terminate = setTimeout(() => socket.terminate(), 250);
-      terminate.unref?.();
+      setTimeout(() => socket.terminate(), 250).unref?.();
     };
     const send = (value: unknown, event = false) => {
       if (finished || socket.readyState !== WebSocket.OPEN) return;
@@ -191,6 +188,7 @@ export function createLiveServer(options: LiveServerOptions) {
         if (error) close(1011, "Transport failed");
       });
     };
+    const reply = (id: unknown, result: unknown) => send({ id, ok: true, result });
     const authenticate = async () => {
       let timer: ReturnType<typeof setTimeout> | undefined,
         current: CollaborationPrincipal | undefined;
@@ -247,10 +245,7 @@ export function createLiveServer(options: LiveServerOptions) {
       let id: unknown = null;
       try {
         if (isBinary)
-          throw new CollaborationError(
-            "invalid_request",
-            "Only JSON text frames are accepted.",
-          );
+          throw rpcError("invalid_request", "Only JSON text frames are accepted.");
         let request: Record<string, unknown>;
         try {
           const parsed = JSON.parse(data.toString());
@@ -258,7 +253,7 @@ export function createLiveServer(options: LiveServerOptions) {
             throw new Error();
           request = parsed;
         } catch {
-          throw new CollaborationError("invalid_request");
+          throw rpcError();
         }
         id = request.id;
         if (
@@ -267,7 +262,7 @@ export function createLiveServer(options: LiveServerOptions) {
             (typeof id === "number" && Number.isSafeInteger(id))
           )
         )
-          throw new CollaborationError("invalid_request");
+          throw rpcError();
         const method = request.method;
         if (
           typeof method !== "string" ||
@@ -275,78 +270,56 @@ export function createLiveServer(options: LiveServerOptions) {
           typeof request.params !== "object" ||
           Array.isArray(request.params)
         )
-          throw new CollaborationError("invalid_request");
+          throw rpcError();
         const params = request.params as Record<string, unknown>;
         if (!principal) {
           if (method === "hello" && params.protocol !== 2)
-            throw new CollaborationError(
-              "invalid_protocol",
-              "Update all clients to live protocol 2 before editing.",
-            );
+            throw rpcError("invalid_protocol", "Update all clients to live protocol 2 before editing.");
           if (
             method !== "hello" ||
             params.protocol !== 2 ||
             typeof params.token !== "string" ||
             params.token.length > 4096
           )
-            throw new CollaborationError("authentication_required");
+            throw rpcError("authentication_required");
           if (params.token === "browser-session") {
             if (!upgradeRequest.headers.origin)
-              throw new CollaborationError("authentication_required");
+              throw rpcError("authentication_required");
             const key = options.sessionToken?.(upgradeRequest) ?? "";
             token = key;
             check = options.authenticateSession ?? options.authenticate;
           } else token = params.token;
           if (!(await authenticate())) return;
           clearTimeout(authenticationTimer);
-          send({
-            id,
-            ok: true,
-            result: {
-              protocol: 2,
-              ...(options.brainId ? { brainId: options.brainId } : {}),
-              principal,
-              limits: {
-                documentBytes: options.hub.maxDocumentBytes,
-                frameBytes: frameLimit,
-              },
+          return reply(id, {
+            protocol: 2,
+            ...(options.brainId ? { brainId: options.brainId } : {}),
+            principal,
+            limits: {
+              documentBytes: options.hub.maxDocumentBytes,
+              frameBytes: frameLimit,
             },
           });
-          return;
         }
         const current = await authenticate();
         if (!current || finished) return;
         if (method === "hello")
-          throw new CollaborationError("already_authenticated");
-        if (method === "ping") {
-          send({ id, ok: true, result: { protocol: 2 } });
-          return;
-        }
+          throw rpcError("already_authenticated");
+        if (method === "ping") return reply(id, { protocol: 2 });
         if (
           typeof params.documentId !== "string" ||
           typeof params.clientId !== "string" ||
           !params.clientId ||
           params.clientId.length > 128
         )
-          throw new CollaborationError("invalid_request");
+          throw rpcError();
         if (method === "open") {
           const previous = subscriptions.get(params.documentId);
           if (previous && previous.clientId !== params.clientId)
-            throw new CollaborationError("client_identity_changed");
+            throw rpcError("client_identity_changed");
           if (!previous && subscriptions.size >= 16)
-            throw new CollaborationError("subscription_limit");
-          if (previous) {
-            send({
-              id,
-              ok: true,
-              result: await options.hub.open(
-                params.documentId,
-                current,
-                params,
-              ),
-            });
-            return;
-          }
+            throw rpcError("subscription_limit");
+          if (previous) return reply(id, await options.hub.open(params.documentId, current, params));
           const opened = await options.hub.openSubscribed(
             params.documentId,
             current,
@@ -373,34 +346,22 @@ export function createLiveServer(options: LiveServerOptions) {
             dispose: opened.dispose,
             clientId: params.clientId,
           });
-          send({ id, ok: true, result: opened.snapshot });
-          return;
+          return reply(id, opened.snapshot);
         }
         const subscription = subscriptions.get(params.documentId);
         if (!subscription || subscription.clientId !== params.clientId)
-          throw new CollaborationError("document_not_open");
+          throw rpcError("document_not_open");
         if (method === "close") {
           subscription.dispose();
           subscriptions.delete(params.documentId);
           options.hub.leave(current, subscription.clientId, params.documentId);
-          send({ id, ok: true, result: { closed: true } });
-          return;
+          return reply(id, { closed: true });
         }
-        if (method === "recovery.read") {
-          send({ id, ok: true, result: await options.hub.readRecovery(params, current) });
-          return;
-        }
-        if (method === "history.read") {
-          send({ id, ok: true, result: await options.hub.readHistory(params, current) });
-          return;
-        }
+        if (method === "recovery.read") return reply(id, await options.hub.readRecovery(params, current));
+        if (method === "history.read") return reply(id, await options.hub.readHistory(params, current));
         if (!methods.has(method))
-          throw new CollaborationError("unknown_method");
-        send({
-          id,
-          ok: true,
-          result: await options.hub.dispatch(method, params, current),
-        });
+          throw rpcError("unknown_method");
+        reply(id, await options.hub.dispatch(method, params, current));
       } catch (error) {
         send({ id, ok: false, error: publicError(error) });
       }
@@ -457,4 +418,3 @@ export function createLiveServer(options: LiveServerOptions) {
     },
   };
 }
-export const attachLiveServer = createLiveServer;
