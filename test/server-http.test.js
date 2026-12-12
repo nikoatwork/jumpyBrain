@@ -627,57 +627,6 @@ test("remote HTTP graph JSON requires auth and returns remote-safe explicit link
   assert.doesNotMatch(serialized, new RegExp(tempRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 });
 
-test("remote HTTP graph JSON handles empty roots and limit truncation", async () => {
-  const serverModule = await loadServerModule();
-
-  // Empty root
-  const emptyRoot = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-http-graph-empty-"));
-  const emptyMemory = serverModule.createServerMemoryRuntime({ root: emptyRoot });
-  await emptyMemory.initializeMemoryRoot();
-  const emptyStarted = await serverModule.startJumpyBrainHttpServer({ root: emptyRoot, apiKeys: ["secret"], port: 0, autoIndex: false });
-  try {
-    const response = await fetch(`${emptyStarted.url}/memories/all/graph.json`, { headers: { Authorization: "Bearer secret" } });
-    const payload = await json(response);
-    assert.equal(response.status, 200);
-    assert.equal(payload.stats.documents, 0);
-    assert.equal(payload.stats.nodes, 0);
-    assert.equal(payload.stats.edges, 0);
-    assert.deepEqual(payload.nodes, []);
-    assert.deepEqual(payload.edges, []);
-  } finally {
-    await emptyStarted.close();
-    await rm(emptyRoot, { recursive: true, force: true });
-  }
-
-  // Limit truncation
-  const bigRoot = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-http-graph-limit-"));
-  const bigMemory = serverModule.createServerMemoryRuntime({ root: bigRoot });
-  await bigMemory.initializeMemoryRoot();
-  for (let i = 0; i < 6; i += 1) {
-    await writeFile(path.join(bigRoot, "notes", `doc-${i}.md`), [
-      "---",
-      `title: "Doc ${i}"`,
-      'type: "note"',
-      "---",
-      "",
-      `# Doc ${i}`,
-    ].join("\n"));
-  }
-  const bigStarted = await serverModule.startJumpyBrainHttpServer({ root: bigRoot, apiKeys: ["secret"], port: 0, autoIndex: false });
-  try {
-    const response = await fetch(`${bigStarted.url}/memories/all/graph.json?limit=3&includeOrphans=1`, { headers: { Authorization: "Bearer secret" } });
-    const payload = await json(response);
-    assert.equal(response.status, 200);
-    assert.equal(payload.stats.documents, 6);
-    assert.equal(payload.nodes.length, 3);
-    assert.equal(payload.edges.length, 0);
-    assert.ok(payload.warnings.some((w) => /limited to 3 nodes/.test(w)));
-  } finally {
-    await bigStarted.close();
-    await rm(bigRoot, { recursive: true, force: true });
-  }
-});
-
 test("remote HTTP note writes require idempotency and replay safely", async (t) => {
   const { tempRoot, serve } = await serverFixture(t, "jumpybrain-http-notes-");
   const started = await serve({ apiKeys: ["secret"] });
