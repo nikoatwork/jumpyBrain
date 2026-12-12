@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-12 — Drawing title save status
+
+- Drawing titles show pending and failed renames, and a failed request keeps the title available for retry. [Feedback and verification](done/2026-12-12_tasks-drawing-title-save-feedback.md)
+
 ## 2026-12-12 — Code reduction: −36% code lines, same functionality
 
 - Code lines went from 145,874 to 93,838 with CLI, Mac app, hosted server and editor behaviour unchanged. Prototypes, evals, benchmarks, evidence generators, non-gate smokes, an unreachable HTTP-only editor, old-server fallbacks, the legacy dream batch API and ~900 low-value tests were removed. A line-count inventory of user-facing features outside the core scope awaits an owner decision. [Outcome, verification and limits](done/2026-12-12_tasks-code-reduction.md)

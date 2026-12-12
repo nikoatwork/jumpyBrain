@@ -95,13 +95,23 @@ function createDrawingsUI(host) {
     return scope;
   }
   let token = 0, current = null, frame = null, frameReady = null, saveTimer = null, saving = null;
+  let sceneStatus = "", sceneStatusIsError = false;
 
   function referenceName(target) {
     if (typeof target !== "string" || !target.toLowerCase().endsWith(extension)) return null;
     const name = target.slice(0, -extension.length);
     return validName(name) ? name : null;
   }
-  function setState(text, tone) { stateLabel.textContent = text; if (tone === "error") stateLabel.dataset.error = "true"; else delete stateLabel.dataset.error; }
+  function renderState() {
+    stateLabel.textContent = current?.renaming ? "Saving title…" : current?.titleFailed ? "Title not saved" : sceneStatus;
+    if (current?.titleFailed || (!current?.renaming && sceneStatusIsError)) stateLabel.dataset.error = "true";
+    else delete stateLabel.dataset.error;
+  }
+  function setState(text, tone) {
+    sceneStatus = text;
+    sceneStatusIsError = tone === "error";
+    renderState();
+  }
   function setNotice(text, actions) {
     noticeText.textContent = text || "";
     notice.hidden = !text;
@@ -112,7 +122,7 @@ function createDrawingsUI(host) {
   function writable() { return Boolean(current) && !current.readOnly && !readOnly(); }
   function syncControls() {
     const open = Boolean(current);
-    nameInput.readOnly = !open || !writable();
+    nameInput.readOnly = !current?.opened || !writable() || Boolean(current.renaming);
     // Stays available when the connection is read only and the host can say why.
     element("drawing-delete").disabled = !open || (!writable() && !(readOnly() && host.explainReadOnly));
     element("drawing-copy-mention").disabled = !open;
@@ -326,7 +336,7 @@ function createDrawingsUI(host) {
     const saved = await save();
     return current !== session || (saved && session.pending === null);
   }
-  function hasPending() { return Boolean(current && (current.pending !== null || saving)); }
+  function hasPending() { return Boolean(current && (current.pending !== null || saving || current.renaming)); }
 
   // ---- open / close -------------------------------------------------------
   async function open(session, record) {
@@ -366,7 +376,7 @@ function createDrawingsUI(host) {
       current = null; view.hidden = true; dropFrame(); syncScope(); mode = "pages"; renderList(); return;
     }
     view.hidden = false;
-    const session = { name, hash: null, pending: null, failed: false, conflict: false, readOnly: false, opened: false, renaming: null, token };
+    const session = { name, hash: null, pending: null, failed: false, conflict: false, readOnly: false, opened: false, renaming: null, titleFailed: false, token };
     current = session;
     syncScope(); mode = "drawings";
     nameInput.value = name;
@@ -435,13 +445,22 @@ function createDrawingsUI(host) {
   function rename() {
     const session = current, next = nameInput.value.trim();
     if (!session || session.renaming) return;
-    if (next === session.name || !writable() || !session.opened) { nameInput.value = session.name; return; }
+    if (next === session.name) {
+      nameInput.value = session.name;
+      session.titleFailed = false;
+      renderState();
+      return;
+    }
+    if (!writable() || !session.opened) return;
     if (!validName(next)) {
       nameInput.value = session.name;
+      session.titleFailed = true;
+      renderState();
       host.message("Use 1–100 characters without slashes, brackets, colons, # or |, and no leading or trailing dot.", true);
       return;
     }
-    session.renaming = (async () => {
+    session.titleFailed = false;
+    session.renaming = Promise.resolve().then(async () => {
       try {
         const api = frameApi(); if (api) api.flush();
         if ((session.pending !== null || saving) && !await save()) throw Object.assign(new Error("unsaved"), { code: "unsaved" });
@@ -450,7 +469,7 @@ function createDrawingsUI(host) {
         session.name = record.name; session.hash = record.contentHash;
         nameInput.value = record.name;
         host.replaceUrl("/?drawing=" + encodeURIComponent(record.name));
-        const updated = record.mentions.updated.length, failed = record.mentions.failed;
+        const updated = record.mentions?.updated.length ?? 0, failed = record.mentions?.failed ?? [];
         if (updated && host.notesChanged) host.notesChanged();
         const plural = (count) => count === 1 ? "1 note" : count + " notes";
         if (failed.length) {
@@ -460,11 +479,17 @@ function createDrawingsUI(host) {
         } else host.message(updated ? "Renamed. Updated mentions in " + plural(updated) + "." : "Renamed.", false);
       } catch (error) {
         if (current !== session) return;
-        nameInput.value = session.name;
+        session.titleFailed = true;
         host.message(error.code === "drawing_conflict" ? "A drawing with this name already exists, or this one changed. Try another name."
           : error.code === "unsaved" ? "Save this drawing before renaming it." : "Could not rename this drawing.", true);
-      } finally { session.renaming = null; await refreshList(true); }
-    })();
+      } finally {
+        session.renaming = null;
+        if (current === session) { renderState(); syncControls(); }
+        await refreshList(true);
+      }
+    });
+    renderState();
+    syncControls();
   }
   async function remove() {
     const session = current;
@@ -486,7 +511,7 @@ function createDrawingsUI(host) {
   nameInput.addEventListener("keydown", (event) => {
     if (event.isComposing) return;
     if (event.key === "Enter") { event.preventDefault(); nameInput.blur(); }
-    if (event.key === "Escape" && current) { event.preventDefault(); nameInput.value = current.name; nameInput.blur(); }
+    if (event.key === "Escape" && current && !current.renaming) { event.preventDefault(); nameInput.value = current.name; nameInput.blur(); }
   });
   nameInput.addEventListener("blur", rename);
   nameInput.addEventListener("keydown", (event) => {
