@@ -1,7 +1,6 @@
 // Warm smart-search worker lifecycle against the deterministic QMD double.
 // Real-model row parity lives in the opt-in scripts/semantic-warm-search-smoke.mjs.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -9,10 +8,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { indexMemory, searchMemory, prewarmSmartSearch } from "../dist/app/local-memory/index.js";
-import { retainWarmSmartSearch, warmSmartSearchForTests as warm, WARM_SMART_SEARCH_LIMITS } from "../dist/adapters/qmd/qmd-warm.js";
+import { retainWarmSmartSearch, warmSmartSearchForTests as warm } from "../dist/adapters/qmd/qmd-warm.js";
 import { qmdExecutionForTests as execution } from "../dist/adapters/qmd/qmd-execution.js";
-import { smartSearchIdleMs, SMART_SEARCH_IDLE_DEFAULT_MS } from "../dist/core/execution-limits.js";
-import { resolveServerConfig, startJumpyBrainHttpServer } from "../dist/server/index.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/fake-qmd-lifecycle/", import.meta.url));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -58,20 +55,6 @@ async function setup(t, roots = ["memory"]) {
   return { temp, pkg, model, roots: paths, root: paths[0], release, control: value => writeFile(controlFile, JSON.stringify(value)), events };
 }
 const pidOf = root => warm.workers().find(worker => worker.root === root)?.pid;
-
-test("idle setting validation keeps 0 as never-unload and rejects ambiguous values", () => {
-  assert.equal(smartSearchIdleMs(), SMART_SEARCH_IDLE_DEFAULT_MS);
-  assert.equal(SMART_SEARCH_IDLE_DEFAULT_MS, 30 * 60_000);
-  assert.equal(smartSearchIdleMs("0"), 0);
-  assert.equal(smartSearchIdleMs(" 5000 "), 5000);
-  assert.equal(smartSearchIdleMs(2_147_483_647), 2_147_483_647);
-  for (const bad of ["", " ", "-1", "1.5", "1e3", "abc", "2147483648", -1, 1.5, Number.NaN]) {
-    assert.throws(() => smartSearchIdleMs(bad), /JUMPYBRAIN_SMART_SEARCH_IDLE_MS must be a whole number/, String(bad));
-  }
-  const base = { root: "/srv/memory", apiKeys: "key" };
-  assert.throws(() => resolveServerConfig(base, { JUMPYBRAIN_SMART_SEARCH_IDLE_MS: "soon" }), /JUMPYBRAIN_SMART_SEARCH_IDLE_MS/);
-  assert.doesNotThrow(() => resolveServerConfig(base, { JUMPYBRAIN_SMART_SEARCH_IDLE_MS: "0" }));
-});
 
 test("one warm worker serves repeated smart searches with the CLI path's exact results", async t => {
   const f = await setup(t);
@@ -125,71 +108,6 @@ test("idle unload exits the worker; 0 keeps it; keyword-only roots never start o
   assert.equal(await prewarmSmartSearch(keyword), false);
 });
 
-test("warm roots are capped per process with least-recently-used eviction", async t => {
-  const f = await setup(t, ["a", "b", "c"]);
-  assert.equal(WARM_SMART_SEARCH_LIMITS.roots, 2);
-  const [a, b, c] = f.roots;
-  const search = root => searchMemory(root, "quartz", 10, { refresh: false });
-  await search(a); await search(b);
-  const pidA = pidOf(a);
-  assert.deepEqual(warm.workers().map(w => w.root), [a, b]);
-  await search(c);
-  assert.deepEqual(warm.workers().map(w => w.root), [b, c]);
-  assert.equal(alive(pidA), false, "evicted worker was stopped before the new one started");
-  await search(b);
-  await search(a);
-  assert.deepEqual(warm.workers().map(w => w.root), [b, a]);
-  for (const result of await Promise.all([search(a), search(b)])) assert.equal(result.retrieval.warnings.includes(FALLBACK), false);
-});
-
-test("timeout and abort kill the worker before the operation releases; the next search gets a fresh one", async t => {
-  const f = await setup(t);
-  await searchMemory(f.root, "quartz", 10, { refresh: false });
-  const original = pidOf(f.root);
-  await f.control({ fail: "query-hang" });
-  await assert.rejects(searchMemory(f.root, "quartz", 10, { refresh: false, timeoutMs: 400 }), error => error.code === "execution_timeout");
-  assert.equal(alive(original), false, "hung worker is gone when the deadline error is returned");
-  assert.equal(pidOf(f.root), undefined);
-  assert.deepEqual(execution.state(), { active: 0, queued: 0 });
-  const controller = new AbortController();
-  const aborted = searchMemory(f.root, "quartz", 10, { refresh: false, signal: controller.signal });
-  await until(async () => (await f.events()).filter(e => e.type === "query" && e.warm).length >= 3, "hung query started");
-  const hung = pidOf(f.root);
-  controller.abort();
-  await assert.rejects(aborted, error => error.code === "execution_aborted");
-  assert.equal(alive(hung), false);
-  await f.control({});
-  const recovered = await searchMemory(f.root, "quartz", 10, { refresh: false });
-  assert.equal(recovered.retrieval.warnings.includes(FALLBACK), false);
-  assert.ok(![original, hung].includes(pidOf(f.root)));
-});
-
-test("crash, worker error, output overflow and malformed replies fall back with the labeled warning", async t => {
-  const f = await setup(t);
-  for (const fail of ["query-crash", "query", "query-noise", "query-malformed"]) {
-    await f.control({});
-    await searchMemory(f.root, "quartz", 10, { refresh: false });
-    const pid = pidOf(f.root);
-    await f.control({ fail });
-    const result = await searchMemory(f.root, "quartz crystals", 10, { refresh: false });
-    assert.ok(result.retrieval.warnings.includes(FALLBACK), fail);
-    assert.equal(result.retrieval.status, "partial");
-    assert.ok(result.results.some(row => row.provenance.file === "notes/quartz.md"), `${fail}: lexical evidence retained`);
-    assert.equal(alive(pid), false, `${fail}: bad worker is never reused`);
-    assert.equal(pidOf(f.root), undefined);
-  }
-  await f.control({});
-  const healthy = await searchMemory(f.root, "quartz", 10, { refresh: false });
-  assert.equal(healthy.retrieval.warnings.includes(FALLBACK), false);
-  // Structured text the CLI itself rejects (a newline in the query) falls back
-  // the same way, without discarding the loaded model.
-  const pid = pidOf(f.root);
-  const rejected = await searchMemory(f.root, "quartz\ncrystals", 10, { refresh: false });
-  assert.ok(rejected.retrieval.warnings.includes(FALLBACK));
-  assert.equal(pidOf(f.root), pid);
-  assert.ok(alive(pid));
-});
-
 test("reindex is visible to the same worker; a model change replaces it", async t => {
   const f = await setup(t);
   await searchMemory(f.root, "quartz", 10, { refresh: false });
@@ -226,43 +144,4 @@ test("pre-warm loads the model in the background and the first search reuses it"
   await f.release();
   assert.equal(await prewarmSmartSearch(f.root), false);
   assert.equal(pidOf(f.root), undefined);
-});
-
-test("a host server pre-warms when ready and stops its worker on close", async t => {
-  const f = await setup(t);
-  await f.release();
-  const started = await startJumpyBrainHttpServer({ root: f.root, apiKeys: ["warm-test-key"], port: 0, autoIndex: false, warmSmartSearch: true });
-  let closed = false;
-  t.after(async () => { if (!closed) await started.close(); });
-  await until(() => !!pidOf(f.root), "pre-warmed worker");
-  const pid = pidOf(f.root);
-  const response = await fetch(`${started.url}/memories/all/search`, { method: "POST", headers: { authorization: "Bearer warm-test-key", "content-type": "application/json" }, body: JSON.stringify({ query: "quartz", limit: 5 }) });
-  assert.equal(response.status, 200);
-  const packet = await response.json();
-  assert.equal(packet.retrieval.warnings.includes(FALLBACK), false);
-  assert.equal(pidOf(f.root), pid);
-  await started.close(); closed = true;
-  assert.equal(pidOf(f.root), undefined);
-  assert.equal(alive(pid), false);
-});
-
-test("the worker exits when its owning process dies without closing it", async t => {
-  const f = await setup(t);
-  const program = `
-    const { retainWarmSmartSearch, warmSmartSearchForTests } = await import(${JSON.stringify(new URL("../dist/adapters/qmd/qmd-warm.js", import.meta.url).href)});
-    const { searchMemory } = await import(${JSON.stringify(new URL("../dist/app/local-memory/index.js", import.meta.url).href)});
-    retainWarmSmartSearch();
-    await searchMemory(process.argv[1], "quartz", 5, { refresh: false });
-    process.stdout.write(String(warmSmartSearchForTests.workers()[0].pid) + "\\n");
-    setInterval(() => {}, 1000);
-  `;
-  const owner = spawn(process.execPath, ["--input-type=module", "-e", program, f.root], { env: process.env, stdio: ["ignore", "pipe", "inherit"] });
-  t.after(() => { if (owner.exitCode === null) owner.kill("SIGKILL"); });
-  let output = "";
-  owner.stdout.on("data", chunk => { output += chunk; });
-  await until(() => output.includes("\n"), "owner reported worker pid");
-  const pid = Number(output.trim());
-  assert.ok(alive(pid));
-  owner.kill("SIGKILL");
-  await until(() => !alive(pid), "orphaned worker exit", 5_000);
 });

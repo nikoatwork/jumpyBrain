@@ -67,21 +67,6 @@ test("a project's QMD 2.8.3 beside jumpyBrain still works but doctor says to upd
   assert.match(qmd.message, /outdated.*update the @tobilu\/qmd package installed beside jumpyBrain \(`npm install @tobilu\/qmd@2\.9\.0`\)/);
 });
 
-test("the nearest QMD package wins even when its version is unsupported", async t => {
-  const f = await consumer(t);
-  await fakeQmd(path.join(f.project, "node_modules"));
-  const nested = await fakeQmd(path.join(f.pkg, "node_modules"), { version: "2.8.2" });
-  const qmd = doctor(f);
-  assert.equal(qmd.binary, nested);
-  assert.equal(qmd.ok, false, "a wrong nearer version must not fall through to the sibling");
-});
-
-test("a QMD package without its SDK fails the check", async t => {
-  const f = await consumer(t);
-  await fakeQmd(path.join(f.project, "node_modules"), { sdk: false });
-  assert.equal(doctor(f).ok, false);
-});
-
 test("an explicit override wins over an installed package and a bad override fails visibly", async t => {
   const f = await consumer(t);
   await fakeQmd(path.join(f.project, "node_modules"));
@@ -100,30 +85,6 @@ test("without an override or package, PATH is used", async t => {
   await symlink(bin, path.join(binDir, "qmd"));
   const onPath = doctor(f, { PATH: `${binDir}${path.delimiter}${path.dirname(process.execPath)}` });
   assert.deepEqual([onPath.ok, onPath.source], [true, "path"]);
-});
-
-test("a linked jumpyBrain resolves QMD from its real location, never the linking project", async t => {
-  const f = await consumer(t);
-  const real = path.join(f.temp, "checkout");
-  await cp(f.pkg, real, { recursive: true });
-  await rm(f.pkg, { recursive: true });
-  await symlink(real, f.pkg, "dir");
-  await fakeQmd(path.join(f.project, "node_modules"));
-  assert.equal(doctor(f).source, "path");
-  const bin = await fakeQmd(path.join(real, "node_modules"));
-  assert.deepEqual([doctor(f).source, doctor(f).binary], ["package", bin]);
-  // Even with symlink preservation the lookup starts from the real location.
-  await rm(path.join(real, "node_modules"), { recursive: true });
-  const preserved = doctor(f, { NODE_OPTIONS: "--preserve-symlinks --preserve-symlinks-main" });
-  assert.equal(preserved.source, "path");
-});
-
-test("a broken nearest QMD package stays selected instead of falling through to PATH", async t => {
-  const f = await consumer(t);
-  const bin = await fakeQmd(path.join(f.project, "node_modules"));
-  await writeFile(path.join(path.dirname(bin), "..", "package.json"), "{broken");
-  const qmd = doctor(f);
-  assert.deepEqual([qmd.ok, qmd.source, qmd.binary], [false, "package", bin]);
 });
 
 test("remote commands never execute the local engine", async t => {

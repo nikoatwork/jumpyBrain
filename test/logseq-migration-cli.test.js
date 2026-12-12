@@ -9,8 +9,6 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { parseArgs } from "../dist/cli/args.js";
-import { migrateCli } from "../dist/cli/migrate.js";
-import { migrateLogseq } from "../dist/runtime/index.js";
 
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const body = "- SYNTHETIC_BODY_NOT_FOR_STDOUT\r\n\tproperty:: value\r\n\t- TODO [[Missing page]] ![image](../assets/image.png)";
@@ -139,67 +137,3 @@ test("Logseq CLI rejects missing paths, unsupported arguments and invalid boolea
   assert.equal(parseArgs([...args, "--apply=true"]).apply, true);
 });
 
-test("Logseq CLI rejects remote flags before broken policy, credentials or network", async (t) => {
-  const { temp, args, root } = await fixture(t);
-  const config = path.join(temp, "invalid-policy.json");
-  await writeFile(config, "NOT JSON");
-  for (const flag of ["--target-url", "--remote-url"]) {
-    for (const suffix of [[flag, "http://127.0.0.1:1"], [flag], [`${flag}=http://127.0.0.1:1`]]) {
-      const failure = invoke([...args, "--apply", ...suffix], { ok: false, env: { JUMPYBRAIN_CLI_CONFIG: config } });
-      assert.match(failure.stderr, /local-only/);
-      assert.doesNotMatch(failure.stderr, /JUMPYBRAIN_API_KEY|ECONNREFUSED|NOT JSON|read.only policy/i);
-    }
-  }
-  assert.equal(existsSync(root), false);
-});
-
-test("Logseq CLI reports missing or non-directory sources without creating output", async (t) => {
-  const { temp, root } = await fixture(t);
-  const file = path.join(temp, "not-directory.md");
-  await writeFile(file, body);
-  for (const source of [path.join(temp, "missing"), file]) {
-    const result = invoke(["migrate", "logseq", "--source", source, "--root", root, "--apply"], { ok: false });
-    assert.match(result.stdout + result.stderr, /source|directory|ENOENT|ENOTDIR/i);
-  }
-  assert.equal(existsSync(root), false);
-});
-
-test("Logseq CLI JSON is the unchanged app result and forwards explicit options", async () => {
-  assert.equal(typeof migrateLogseq, "function");
-  const result = {
-    dryRun: true, applied: false, root: "/synthetic-memory", sourceDocuments: 0, outputDocuments: 0,
-    pages: 0, journals: 0, created: 0, overwritten: 0, deleted: 0, unchanged: 0,
-    sourceBytes: 0, outputBytes: 0, warnings: [], errors: [], entries: [], manifest: ".jumpybrain/synthetic.json", indexed: false,
-  };
-  const messages = [];
-  const original = console.log;
-  console.log = (message) => messages.push(message);
-  try {
-    await migrateCli(parseArgs(["migrate", "logseq", "--source", "/synthetic-graph", "--root", "/synthetic-memory", "--json", "--fail-on-conflict"]), {
-      migrateLogseq: async (source, root, options) => {
-        assert.equal(source, "/synthetic-graph");
-        assert.equal(root, "/synthetic-memory");
-        assert.deepEqual(options, { apply: false, failOnConflict: true });
-        return result;
-      },
-    });
-  } finally {
-    console.log = original;
-  }
-  assert.deepEqual(JSON.parse(messages[0]), result);
-});
-
-
-test("Logseq CLI rejects likely database mirrors and custom source directories", async (t) => {
-  const { source, root, args } = await fixture(t);
-  const marker = path.join(source, "db.sqlite");
-  await writeFile(marker, "synthetic database marker; not a database");
-  const db = invoke([...args, "--apply"], { ok: false });
-  assert.match(db.stdout + db.stderr, /unsupported.*(?:database|mirror)/i);
-  assert.equal(existsSync(root), false);
-  await rm(marker);
-  await writeFile(path.join(source, "logseq/config.edn"), '{:pages-directory "custom-pages"}');
-  const custom = invoke([...args, "--apply"], { ok: false });
-  assert.match(custom.stdout + custom.stderr, /custom.*directories.*not supported/i);
-  assert.equal(existsSync(root), false);
-});

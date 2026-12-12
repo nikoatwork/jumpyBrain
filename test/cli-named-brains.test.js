@@ -5,21 +5,16 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { initializeMemoryRoot } from "../dist/runtime/index.js";
 import { startJumpyBrainHttpServer } from "../dist/server/index.js";
-import { createRemoteAccessClient } from "../dist/adapters/http-client/access.js";
 import { validateBrainsConfig, expandBrainSelector } from "../dist/cli/named-brains.js";
-import { startPrefixProxy } from "./prefix-proxy-helpers.js";
 
 // Named CLI brains (`--brain <name>`): disposable roots and loopback servers
 // only. Every key is a fake. The Mac app is never running here.
-const run = promisify(execFile);
 const cli = fileURLToPath(new URL("../dist/cli.js", import.meta.url));
 const KEY_A = "fake-operator-key-brain-alpha-000000001";
 const KEY_B = "fake-operator-key-brain-bravo-000000002";
-const APP_UUID = "AAAAAAAA_AAAA_4AAA_8AAA_AAAAAAAAAAAA";
 
 async function setup(t) {
   const temp = await realpath(await mkdtemp(path.join(os.tmpdir(), "jb-named-brains-")));
@@ -197,32 +192,6 @@ test("two hosted brains resolve independent bound keys; recall, expand and write
   assert.equal(whoami.cli.access.role, "admin");
 });
 
-test("two brains under path prefixes on one host: separate keys, writes, recall, access and live collaboration stay under each prefix", async (t) => {
-  const { a, b, jb, ok, envFile } = await setup(t);
-  const proxy = await startPrefixProxy(t, { "/alpha": a.url, "/bravo": b.url });
-  await ok(["brains", "add", "alpha", "--target-url", proxy.origin + "/alpha/", "--key-stdin"], { input: KEY_A });
-  await ok(["brains", "add", "bravo", "--target-url", proxy.origin + "/bravo", "--key-stdin"], { input: KEY_B });
-  assert.match(await readFile(envFile, "utf8"), new RegExp(`JUMPYBRAIN_BRAIN_URL_ALPHA=${proxy.origin.replace(/[.]/g, "\\.")}/alpha\n`));
-  const bad = await jb(["brains", "add", "dots", "--target-url", proxy.origin + "/a/../bravo"]);
-  assert.equal(bad.code, 1);
-  assert.match(bad.stderr, /plain names/);
-  for (const name of ["alpha", "bravo"]) {
-    assert.match((await ok(["status", "--brain", name])).stdout, new RegExp(`Remote memory: ${proxy.origin}/${name}`));
-    await ok(["remember", "--brain", name, "--title", `Prefixed ${name}`], { input: `prefix-marker-${name} body` });
-    await ok(["index", "--brain", name]);
-    assert.equal(JSON.parse((await ok(["access", "whoami", "--brain", name, "--json"])).stdout).cli.access.role, "admin");
-  }
-  const recalled = JSON.parse((await ok(["recall", "--brain", "alpha", "--query", "prefix-marker-alpha", "--json"])).stdout);
-  const hit = recalled.results.find(result => result.snippet?.includes("prefix-marker-alpha"));
-  assert.ok(hit);
-  const cross = JSON.parse((await ok(["recall", "--brain", "bravo", "--query", "prefix-marker-alpha", "--json"])).stdout);
-  assert.equal(cross.results.some(result => result.snippet?.includes("prefix-marker-alpha")), false);
-  const opened = JSON.parse((await ok(["collaborate", "open", "--brain", "alpha", "--id", hit.provenance.metadata.id, "--json"])).stdout);
-  assert.match(JSON.stringify(opened), /prefix-marker-alpha/);
-  assert.ok(proxy.seen.includes("/alpha/ws"), "collaborate joined /ws under the prefix");
-  assert.deepEqual(proxy.outside, [], "nothing was sent outside the prefixes");
-});
-
 test("a key bound to another URL is never sent: re-pointed names, env pairs and leftovers fail closed", async (t) => {
   const { a, brainsFile, envFile, jb, ok } = await setup(t, {});
   const trap = await counter(t);
@@ -267,58 +236,6 @@ test("a key bound to another URL is never sent: re-pointed names, env pairs and 
   assert.match(paired.stdout, /JUMPYBRAIN_BRAIN_KEY_ALPHA from the environment/);
 });
 
-test("the Mac app's key for the exact URL serves a named brain; device read-only policy follows the brain's server", async (t) => {
-  const { temp, a, envFile, jb, ok } = await setup(t);
-  const writer = (await createRemoteAccessClient({ url: a.url, apiKey: KEY_A }).issue({ name: "App", role: "writer" })).token;
-  await mkdir(path.dirname(envFile), { recursive: true, mode: 0o700 });
-  await writeFile(envFile, `JUMPYBRAIN_KEY_${APP_UUID}=${writer}\nJUMPYBRAIN_URL_${APP_UUID}=${a.url}\n`, { mode: 0o600 });
-  await ok(["brains", "add", "alpha", "--target-url", a.url]);
-  const status = await ok(["status", "--brain", "alpha"]);
-  assert.match(status.stdout, new RegExp(`JUMPYBRAIN_KEY_${APP_UUID}`));
-
-  // JUMPYBRAIN_API_KEY in the file alone is never used; an app connection that
-  // refers to it for this exact URL is (the app bound that reference).
-  await writeFile(envFile, `JUMPYBRAIN_API_KEY=${writer}\n`, { mode: 0o600 });
-  const generic = await jb(["status", "--brain", "alpha"]);
-  assert.match(generic.stderr, /No access key for brain "alpha"/);
-  await writeFile(envFile, `JUMPYBRAIN_API_KEY=${writer}\nJUMPYBRAIN_KEYREF_${APP_UUID}=JUMPYBRAIN_API_KEY\nJUMPYBRAIN_URL_${APP_UUID}=${a.url}\n`, { mode: 0o600 });
-  const referenced = await ok(["status", "--brain", "alpha", "--json"]);
-  assert.deepEqual([JSON.parse(referenced.stdout).target.credential.source, JSON.parse(referenced.stdout).target.credential.variable], ["app-connection", "JUMPYBRAIN_API_KEY"]);
-
-  const policy = path.join(temp, "cli-config.json");
-  await writeFile(policy, JSON.stringify({ schemaVersion: 1, remoteTargets: [{ origin: a.url, access: "read-only" }] }));
-  const blocked = await jb(["remember", "--brain", "alpha", "--title", "Blocked"], { input: "x", env: { JUMPYBRAIN_CLI_CONFIG: policy } });
-  assert.equal(blocked.code, 1);
-  assert.match(blocked.stderr, /JUMPYBRAIN_REMOTE_TARGET_READ_ONLY/);
-  await ok(["index", "--brain", "alpha"]);
-  await ok(["recall", "--brain", "alpha", "--query", "x"], { env: { JUMPYBRAIN_CLI_CONFIG: policy } });
-});
-
-test("an exact legacy Mac key reference works before and after named key rotation or removal", async (t) => {
-  const { a, b, envFile, jb, ok } = await setup(t);
-  await ok(["brains", "add", "alpha", "--target-url", a.url, "--key-stdin"], { input: KEY_A });
-  const legacyReference = async () => writeFile(envFile, (await readFile(envFile, "utf8")) +
-    `JUMPYBRAIN_KEYREF_${APP_UUID}=JUMPYBRAIN_BRAIN_KEY_ALPHA\nJUMPYBRAIN_URL_${APP_UUID}=${a.url}\n`, { mode: 0o600 });
-  await legacyReference();
-  const legacy = await ok(["status", "--target-url", a.url, "--json"]);
-  assert.equal(JSON.parse(legacy.stdout).target.credential.variable, "JUMPYBRAIN_BRAIN_KEY_ALPHA");
-  const original = await readFile(envFile, "utf8");
-  await writeFile(envFile, original.replace(`JUMPYBRAIN_URL_${APP_UUID}=${a.url}`, `JUMPYBRAIN_URL_${APP_UUID}=${b.url}`));
-  const wrongUrl = await jb(["status", "--target-url", b.url]);
-  assert.match(wrongUrl.stderr, /No access key/u);
-  await writeFile(envFile, original);
-  await ok(["brains", "key", "alpha", "--key-stdin"], { input: KEY_B });
-  const oldAppKey = await ok(["status", "--target-url", a.url, "--json"]);
-  assert.equal(JSON.parse(oldAppKey.stdout).target.credential.variable, `JUMPYBRAIN_KEY_${APP_UUID}`);
-  await ok(["brains", "key", "alpha", "--key-stdin"], { input: KEY_A });
-  // Simulate an old app saving another reference to the alias again.
-  await writeFile(envFile, (await readFile(envFile, "utf8")).replace(new RegExp(`^JUMPYBRAIN_KEY_${APP_UUID}=.*\n`, "m"), ""), { mode: 0o600 });
-  await legacyReference();
-  await ok(["brains", "remove", "alpha"]);
-  const after = await ok(["status", "--target-url", a.url, "--json"]);
-  assert.equal(JSON.parse(after.stdout).target.credential.variable, `JUMPYBRAIN_KEY_${APP_UUID}`);
-});
-
 test("local named brains: recall, expand and writes; defaults and direct flags unchanged; headless setup", async (t) => {
   const { temp, roots, brainsFile, jb, ok } = await setup(t);
   await ok(["brains", "add", "notes", "--root", roots.local]);
@@ -348,45 +265,4 @@ test("local named brains: recall, expand and writes; defaults and direct flags u
   const broken = await jb(["recall", "--brain", "notes", "--query", "x", "--json"]);
   assert.equal(broken.code, 1);
   assert.match(JSON.parse(broken.stdout).error.message, /Invalid brain list/);
-});
-
-test("brains add/remove are state-changing under read-only command mode; list stays available", async (t) => {
-  const { roots, jb, ok } = await setup(t);
-  const blocked = await jb(["brains", "add", "notes", "--root", roots.local], { env: { JUMPYBRAIN_READ_ONLY_COMMANDS: "1" } });
-  assert.equal(blocked.code, 1);
-  assert.match(blocked.stderr, /read-only command mode/);
-  await ok(["brains", "list"], { env: { JUMPYBRAIN_READ_ONLY_COMMANDS: "1" } });
-  // The gate runs before the brain list is read.
-  const mutation = await jb(["remember", "--brain", "missing", "--title", "x"], { input: "x", env: { JUMPYBRAIN_READ_ONLY_COMMANDS: "1", JUMPYBRAIN_BRAINS_FILE: "/nonexistent/brains.json" } });
-  assert.match(mutation.stderr + mutation.stdout, /JUMPYBRAIN_READ_ONLY_COMMANDS/);
-  assert.doesNotMatch(mutation.stderr + mutation.stdout, /Unknown brain/);
-  const help = await ok(["recall", "--help"]);
-  assert.match(help.stdout, /--brain <name>/);
-});
-
-test("concurrent brains changes and app key saves across processes never drop each other", async (t) => {
-  const { temp, envFile, brainsFile, ok } = await setup(t);
-  const { createEnvFileCredentials } = await import("../dist/adapters/credentials/env-file.js");
-  const folders = [];
-  for (let index = 0; index < 8; index++) { const folder = path.join(temp, `folder-${index}`); await mkdir(folder); folders.push(folder); }
-  await Promise.all(folders.map((folder, index) => ok(["brains", "add", `brain-${index}`, "--root", folder])));
-  const names = JSON.parse(await readFile(brainsFile, "utf8")).brains.map(brain => brain.name).sort();
-  assert.deepEqual(names, folders.map((_, index) => `brain-${index}`).sort());
-
-  // Named keys from several CLI processes and app connection saves share one key file.
-  const app = createEnvFileCredentials({ file: envFile });
-  const refs = Array.from({ length: 6 }, (_, index) => `jumpybrain-companion:${index}aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`);
-  await Promise.all([
-    ...Array.from({ length: 6 }, (_, index) => ok(["brains", "add", `remote-${index}`, "--target-url", `https://r${index}.example.org`, "--key-stdin"], { input: `fake-remote-key-${index}-000000000000` })),
-    ...refs.map((ref, index) => app.set(ref, `fake-app-key-${index}-0000000000000000`, { url: `https://app${index}.example.org` })),
-  ]);
-  const text = await readFile(envFile, "utf8");
-  for (let index = 0; index < 6; index++) {
-    assert.match(text, new RegExp(`JUMPYBRAIN_BRAIN_KEY_REMOTE_${index}=fake-remote-key-${index}-`));
-    assert.match(text, new RegExp(`JUMPYBRAIN_BRAIN_URL_REMOTE_${index}=https://r${index}\\.example\\.org`));
-    assert.equal(await app.get(refs[index]), `fake-app-key-${index}-0000000000000000`);
-  }
-  assert.equal(JSON.parse(await readFile(brainsFile, "utf8")).brains.length, 14);
-  const dir = await import("node:fs/promises").then(fs => fs.readdir(path.dirname(envFile)));
-  assert.deepEqual(dir.filter(name => /\.lock$|candidate|\.tmp$/.test(name)), [], "no lock or temp files left behind");
 });

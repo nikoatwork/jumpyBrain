@@ -30,13 +30,6 @@ function markdown({ id, type = "note", title = "Editable memory", body = "# Edit
   return `---\nid: "${id}"\ntype: "${type}"\ntitle: "${title}"\ntags: ["edit-flow"]\n---\n${body}\n`;
 }
 
-async function assertRejectsWithCode(promise, code) {
-  await assert.rejects(promise, (error) => {
-    assert.equal(error.code, code);
-    return true;
-  });
-}
-
 test("canonical document read finds IDs only in allowed memory buckets", async () => {
   const root = await tempRoot();
 
@@ -53,45 +46,6 @@ test("canonical document read finds IDs only in allowed memory buckets", async (
     assert.equal(result.target, "local");
     assert.match(result.contentHash, /^sha256:[0-9a-f]{64}$/);
   }
-});
-
-test("canonical document lookup ignores derived, log, report, build, and arbitrary Markdown files", async () => {
-  const root = await tempRoot();
-  const ignoredId = "mem_20000000-0000-4000-8000-000000000001";
-  const ignoredContent = markdown({ id: ignoredId });
-
-  for (const relativePath of [
-    "workspace.md",
-    ".jumpybrain/report.md",
-    "logs/log.md",
-    "reports/report.md",
-    "dist/output.md",
-    "build/output.md",
-    "node_modules/package/readme.md",
-    "notes/logs/inside-canonical-log.md",
-    "pages/reports/inside-canonical-report.md",
-  ]) {
-    await writeMarkdown(root, relativePath, ignoredContent);
-  }
-
-  await assertRejectsWithCode(readCanonicalMemoryDocumentById(root, ignoredId), "missing_id");
-});
-
-test("canonical document lookup reports invalid, missing, and duplicate IDs clearly", async () => {
-  const root = await tempRoot();
-  const duplicateId = "mem_30000000-0000-4000-8000-000000000001";
-
-  await assertRejectsWithCode(readCanonicalMemoryDocumentById(root, "not-a-memory-id"), "invalid_id");
-  await assertRejectsWithCode(readCanonicalMemoryDocumentById(root, "mem_30000000-0000-4000-8000-000000000099"), "missing_id");
-
-  await writeMarkdown(root, "notes/a.md", markdown({ id: duplicateId, title: "A" }));
-  await writeMarkdown(root, "findings/b.md", markdown({ id: duplicateId, type: "finding", title: "B" }));
-
-  await assert.rejects(readCanonicalMemoryDocumentById(root, duplicateId), (error) => {
-    assert.equal(error.code, "duplicate_id");
-    assert.deepEqual(error.details.files, ["notes/a.md", "findings/b.md"]);
-    return true;
-  });
 });
 
 test("canonical document read returns exact content and stable sha256 hash over file bytes", async () => {

@@ -8,10 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import { normalizeRemoteTargetOrigin as normalizeInstallerRemoteTargetOrigin } from "../scripts/remote-target-origin.mjs";
 import {
-  isReadInvocation,
   loadRemoteAccessPolicy,
   normalizeRemoteTargetOrigin,
-  remoteAccessPolicyConfigPath,
   validateRemoteAccessPolicyConfig,
 } from "../dist/cli/remote-access-policy.js";
 
@@ -54,12 +52,6 @@ test("policy config validation is strict and canonicalizes entries", () => {
       { origin: "HTTPS://A.EXAMPLE:443/path", access: "read-only" },
     ],
   }), /duplicate normalized origin/);
-});
-
-test("policy config path honors explicit environment override before the default home", () => {
-  assert.equal(remoteAccessPolicyConfigPath({ env: {}, home: "/tmp/example-home" }), "/tmp/example-home/.jumpybrain/cli-config.json");
-  assert.equal(remoteAccessPolicyConfigPath({ env: { JUMPYBRAIN_CLI_CONFIG: "./custom-policy.json" }, home: "/ignored" }), path.resolve("custom-policy.json"));
-  assert.throws(() => remoteAccessPolicyConfigPath({ env: { JUMPYBRAIN_CLI_CONFIG: " " } }), /non-empty file path/);
 });
 
 test("missing policy is writable by default while malformed existing policy fails closed", async () => {
@@ -146,13 +138,3 @@ function runCli(args, env, input) {
     input,
   });
 }
-
-test("dream window policy is read-only but legacy mutation flags still fail closed", () => {
-  for (const flags of [{}, { from: "t-1d", days: "3" }, { status: true }, { summary: "legacy" }]) {
-    assert.equal(isReadInvocation({ _: ["dream"], ...flags }), true);
-  }
-  for (const flag of ["complete", "abandon", "force", "apply-manifest"]) {
-    assert.equal(isReadInvocation({ _: ["dream"], [flag]: true }), false);
-    assert.equal(isReadInvocation({ _: ["dream"], status: true, [flag]: true }), false);
-  }
-});

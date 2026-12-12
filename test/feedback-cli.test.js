@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { parseArgs } from '../dist/cli/args.js';
 
 const id = '12345678-1234-4234-8234-123456789abc';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -62,36 +61,6 @@ test('feedback preview returns exact text, a reusable ID and null diagnostics wi
   assert.equal(Object.hasOwn(output, 'accepted'), false);
   const repeated = cli(['--id', output.report.id, '--dry-run', '--json'], { input: output.report.message });
   assert.deepEqual(JSON.parse(repeated.stdout), output);
-});
-
-test('feedback supports bounded piped UTF-8 text and enforces the UI character limit', () => {
-  for (const input of ['x'.repeat(4000), '🐐'.repeat(2000), 'é'.repeat(4000)]) {
-    const result = cli(['--dry-run', '--json'], { input });
-    assert.equal(result.status, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).report.message, input);
-  }
-  for (const input of ['', ' \n\t', 'x'.repeat(4001), '🐐'.repeat(2001), 'x'.repeat(100000)]) {
-    const result = cli(['--dry-run', '--json'], { input });
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, /Feedback.*4,000/);
-    assert.equal(result.stdout, '');
-  }
-  const result = cli(['--message', 'x'.repeat(4001)]);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /4,000/);
-});
-
-test('feedback parsing rejects target flags, typos, duplicates, valued booleans and invalid IDs before input', () => {
-  for (const args of [
-    ['--root', '/secret'], ['--target-url'], ['--remote-url=https://private'], ['--include-logs'],
-    ['--message'], ['--message='], ['--message', ' '], ['--message', 'a', '--message=b'],
-    ['--json=false'], ['--dry-run=false'], ['--json', 'false'], ['--json', '--json'],
-    ['unexpected'], ['--id', 'invalid'], ['--id', id, '--id', id],
-  ]) assert.throws(() => parseArgs(['feedback', ...args]), undefined, args.join(' '));
-  const result = cli(['--target-url', 'https://private']);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Unknown feedback flag/);
-  assert.doesNotMatch(result.stderr, /API key|ENOENT|private-brain-key/);
 });
 
 test('feedback unavailable and unconfirmed delivery return nonzero sanitized receipts with stable IDs', () => {

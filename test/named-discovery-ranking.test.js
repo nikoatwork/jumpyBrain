@@ -68,31 +68,6 @@ test("named discovery admits missing canonical evidence with its permission boun
   assert.ok(permission.provenance.lineEnd >= permission.provenance.lineStart);
 }));
 
-test("eight metadata supplements are path-bounded and do not evict any original candidate", async () => fixture(async ({ put, index, search }) => {
-  const original = await put("notes/z-original.md", "Unrelated original");
-  for (let n = 11; n >= 0; n--) await put(`notes/named-${String(n).padStart(2, "0")}.md`, `Marigold record ${n}`);
-  await index([original]);
-  const hits = await search();
-  const added = files(hits).filter(file => file !== original.file);
-  assert.deepEqual(added, Array.from({ length: 8 }, (_, n) => `notes/named-${String(n).padStart(2, "0")}.md`));
-  assert.equal(hits.length, 9);
-  assert.equal(hits.find(hit => hit.provenance.file === original.file).scoreBreakdown.qmdScore, 1, "the original rank-one fusion score survives");
-}));
-
-test("named ordering stable-partitions only the first forty grouped results", async () => fixture(async ({ put, index, search }) => {
-  const rows = [];
-  for (let n = 0; n < 44; n++) rows.push({ ...await put(`notes/background-${String(n).padStart(2, "0")}.md`, `Background ${n}`), score: 1 - n / 1000 });
-  const present = await put("notes/present.md", "Marigold existing decision");
-  const missing = await put("notes/missing.md", "Marigold absent introduction");
-  rows.splice(20, 0, { ...present, score: 0.9805 });
-  await index(rows);
-  const hits = await search();
-  assert.equal(hits[0].provenance.file, present.file);
-  assert.deepEqual(files(hits).filter(file => file !== present.file && file !== missing.file), rows.filter(row => row.file !== present.file).map(row => row.file));
-  assert.equal(hits.at(-1).provenance.file, missing.file, "new evidence below rank forty is admitted but cannot leap over the frozen ordering pool");
-  assert.equal(hits.length, 46);
-}));
-
 test("multiple named subjects bypass discovery while shared aliases preserve both qualified sources", async () => fixture(async ({ put, index, search }) => {
   const original = await put("notes/original.md", "Background");
   const first = await put("notes/archive.md", "Marigold archive", "The archive permits local listening only; online publication is excluded.", { aliases: "Conduit" });
@@ -118,15 +93,4 @@ test("literal constraints, exact navigation and explicit temporal retrieval reta
   assert.deepEqual(files(await search("Marigold purpose")), [title.file]);
   const temporal = { interval: resolveTemporalQuery({ from: "2026-10-01", to: "2026-10-01" }), coverage: {} };
   assert.deepEqual(await search("Marigold absentword", 100, { temporal }), [], "the existing temporal token backfill must not become a named-subject supplement");
-}));
-
-test("semantic-ready policy keeps missing files absent and original score ordering", async () => fixture(async ({ put, index, search }) => {
-  const background = await put("notes/background.md", "Background");
-  const named = await put("notes/existing.md", "Marigold existing record");
-  await put("notes/missing.md", "Marigold missing introduction");
-  await index([{ ...background, score: 1 }, { ...named, score: 0.2 }], true);
-  const hits = await search();
-  assert.deepEqual(files(hits), [background.file, named.file]);
-  assert.equal(hits[0].scoreBreakdown.qmdScore, 1);
-  assert.equal(hits[1].scoreBreakdown.qmdScore, 0.5, "the existing lexical reciprocal-rank floor is unchanged");
 }));

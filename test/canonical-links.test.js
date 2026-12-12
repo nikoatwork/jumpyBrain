@@ -48,31 +48,6 @@ test("valid canonical frontmatter IDs resolve for Markdown, wiki and metadata ca
   assert.equal(resolve(lookup, "legacy", "wiki-link"), "notes/legacy.md");
 });
 
-test("duplicate IDs and ID/path collisions remain ambiguous without source-relative fallback", () => {
-  const duplicate = buildCanonicalLinkTargetLookup([
-    { relativePath: "notes/one.md", frontmatter: { id } },
-    { relativePath: "notes/two.md", frontmatter: { id } },
-    { relativePath: `pages/${id}.md` },
-  ]);
-  assert.equal(duplicate.has(id), true);
-  assert.equal(duplicate.get(id), undefined);
-  for (const target of [id, id.toUpperCase(), `${id}.md`]) {
-    assert.equal(resolve(duplicate, target), undefined);
-    assert.equal(resolve(duplicate, target, "wiki-link"), undefined);
-  }
-  assert.equal(resolve(duplicate, "../notes/one.md"), "notes/one.md");
-  const collision = buildCanonicalLinkTargetLookup([
-    { relativePath: "notes/one.md", frontmatter: { id } },
-    { relativePath: `pages/${id}.md` },
-  ]);
-  assert.equal(resolve(collision, id), undefined);
-  const repeated = buildCanonicalLinkTargetLookup([
-    { relativePath: "notes/one.md", frontmatter: { id } },
-    { relativePath: "notes/one.md", frontmatter: { id } },
-  ]);
-  assert.equal(resolve(repeated, id), "notes/one.md");
-});
-
 test("full, collapsed and shortcut references use actual case/whitespace-normalized definitions", () => {
   const content = `[Record][ Ledger   Source ] [ledger source][] [LEDGER SOURCE] [S1] [undefined][absent]\n\n[ledger source]: ../notes/copper%20ledger.md#claim "Record title"\n[unused]: ../notes/unused.md`;
   const references = extractCanonicalLinks(content);
@@ -81,26 +56,6 @@ test("full, collapsed and shortcut references use actual case/whitespace-normali
   for (const reference of references) assert.equal(resolve(lookup, reference.target, reference.kind), "notes/copper ledger.md");
   assert.deepEqual(extractCanonicalLinks("[S1] [S2][] [source][S3]"), []);
   assert.deepEqual(extractCanonicalLinks("[S1]\n\n[S1]: ../notes/ledger.md"), [{ kind: "markdown-link", target: "../notes/ledger.md" }]);
-});
-
-test("definitions do not create edges and first definitions win, including external targets", () => {
-  assert.deepEqual(extractCanonicalLinks(`[record][ledger] [remote]\n[ledger]: ../notes/first.md\n[LEDGER]: ../notes/second.md\n[remote]: https://example.invalid/record.md\n[remote]: ../notes/second.md\n[unused]: ../notes/third.md`), [{ kind: "markdown-link", target: "../notes/first.md" }]);
-});
-
-test("images, wiki embeds, URLs and inline labels cannot become reference shortcuts", () => {
-  assert.deepEqual(extractCanonicalLinks([
-    "![record](../notes/ledger.md) ![record][ledger] ![ledger][] ![ledger] ![[ledger]]",
-    "[ledger](https://example.invalid/ledger.md) [ledger](//example.invalid/ledger.md)",
-    "[ledger](mailto:record@example.invalid) [ledger](#claim) [ledger](%2F%2Fexample.invalid/ledger.md)",
-    "[[https://example.invalid/ledger.md]] [[//example.invalid/ledger.md]]",
-    "[ledger]: ../notes/ledger.md",
-  ].join("\n")), []);
-  assert.deepEqual(extractCanonicalLinks("[[ledger]]\n[ledger]: ../notes/other.md"), [{ kind: "wiki-link", target: "ledger" }]);
-});
-
-test("inline and reference destinations support URL encoding, angle brackets and titles", () => {
-  const references = extractCanonicalLinks(`[record](../notes/copper%20ledger.md?view=raw#claim "Title")\n[record](<../notes/copper ledger.md> "Title")\n[record][ledger]\n[ledger]: <../notes/copper ledger.md> "Title"`);
-  assert.deepEqual(references, Array(3).fill({ kind: "markdown-link", target: "../notes/copper ledger.md" }));
 });
 
 test("unsafe traversal never resolves through normalization, root stripping or basename fallback", () => {

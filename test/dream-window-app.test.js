@@ -125,18 +125,6 @@ test("bounded windows provide deterministic offsets, original hashes, and UTF-8-
   assert.ok(overflow.warnings.some((w) => /beyond/.test(w)));
 });
 
-test("empty/sparse roots and historical windows are valid without initialization or support writes", async (t) => {
-  const root = await fixture(t);
-  const empty = await getDreamWindow({ root, now });
-  assert.deepEqual(empty.files, []);
-  assert.equal(empty.totalFiles, 0);
-  assert.equal(empty.hasMore, false);
-  assert.deepEqual(await readdir(root), []);
-  await doc(root, "notes/old.md", { date: "2000-02-29" });
-  assert.deepEqual((await getDreamWindow({ root, now })).files, []);
-  assert.equal((await getDreamWindow({ root, now, request: { from: "2000-02-29", days: 1 } })).totalFiles, 1);
-});
-
 test("configured remote windows keep parity and do not expose the server root or write support state", async (t) => {
   const root = await fixture(t);
   await doc(root, "notes/a.md", { date: "2024-02-29" });

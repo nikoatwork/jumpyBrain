@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmod, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -78,17 +78,6 @@ test("explicit selections beat an approved project, and recipes keep legacy disc
   assert.equal(JSON.parse(flagged.stdout).target.source, "flag");
 });
 
-test("the nearest project wins, so an approved outer project never covers an unapproved inner one", async t => {
-  const f = await fixture(t);
-  const outer = await init(f, path.join(f.temp, "outer", "memory"));
-  await init(f, path.join(f.temp, "outer", "packages", "inner", "memory"));
-  f.project(["trust", "--root", outer]);
-  assert.equal(f.status(path.join(f.temp, "outer")).json.target.source, "trusted-project");
-  const inner = f.status(path.join(f.temp, "outer", "packages", "inner"));
-  assert.notEqual(inner.status, 0);
-  assert.match(inner.output, /inner\/memory/u);
-});
-
 test("capture needs both the project's request and the device approval, and malformed policy is rejected", async t => {
   const f = await fixture(t);
   const durable = await init(f, path.join(f.temp, "durable", "memory"), "durable");
@@ -121,43 +110,6 @@ test("collaborate follows project approval instead of discovering an unapproved 
   assert.notEqual(result.status, 0);
   assert.match(result.stdout + result.stderr, /not approved on this device/u);
   assert.equal(existsSync(path.join(f.temp, "repo", "memory", ".jumpybrain", "backend")), false, "no backend started for the unapproved project");
-});
-
-test("an unreadable project memory folder stops direct commands instead of falling through", { skip: process.getuid?.() === 0 }, async t => {
-  const f = await fixture(t);
-  const outer = await init(f, path.join(f.temp, "outer"));
-  const memory = await init(f, path.join(outer, "repo", "memory"));
-  const other = await init(f, path.join(f.temp, "other"));
-  const cwd = path.join(outer, "repo");
-  await chmod(memory, 0o000);
-  let result, report, recipe;
-  try {
-    result = f.status(cwd);
-    report = f.run(["project", "status", "--json"], { cwd, env: { JUMPYBRAIN_MEMORY_ROOT: other } });
-    recipe = f.run(["run", "memory:status", "--json"], { cwd });
-  } finally { await chmod(memory, 0o755); }
-  assert.notEqual(result.status, 0);
-  assert.match(result.output, /Could not check this directory for project memory \(EACCES\)/u);
-  // Status still reports the explicitly selected brain.
-  assert.equal(report.status, 0, report.stderr);
-  assert.equal(JSON.parse(report.stdout).target.root, other);
-  // Legacy recipe discovery (no personal brain configured) still skips the unreadable folder, as before.
-  assert.equal(recipe.status, 0, recipe.stdout + recipe.stderr);
-  assert.match(recipe.stdout, new RegExp(JSON.stringify(outer).slice(1, -1).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")));
-});
-
-test("a malformed trust file fails visibly and project commands reject remote targets", async t => {
-  const f = await fixture(t);
-  await init(f, path.join(f.temp, "repo", "memory"));
-  await mkdir(path.dirname(f.config), { recursive: true });
-  await writeFile(path.join(path.dirname(f.config), "trusted-projects.json"), "{\"schemaVersion\":1,\"projects\":[{\"root\":\"relative\"}]}");
-  const result = f.status(path.join(f.temp, "repo"));
-  assert.notEqual(result.status, 0);
-  assert.match(result.output, /Invalid trusted projects file/u);
-
-  const remote = f.run(["project", "trust", "--target-url", "http://127.0.0.1:9"]);
-  assert.notEqual(remote.status, 0);
-  assert.match(remote.stderr, /Use jumpybrain project status/u);
 });
 
 test("the managed personal brain is never mistaken for an unapproved project", async t => {

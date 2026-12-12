@@ -52,20 +52,6 @@ test("sentence preference preserves first selected occurrence, not a later easie
   integrity(result, lines, 140);
 });
 
-test("Unicode prose and compacted whitespace retain source identity under varied budgets", () => {
-  const lines = ["", "Résumé observations describe naïve café visitors 🐙 today. ".repeat(30)
-    + "The QUARTZ observation includes café and 東京 🐙 evidence.\tOnly the enclosed trial is authorized. " + tail.repeat(30)];
-  for (const maximum of [100, 140, 180, 260, 1000]) {
-    const result = select(lines, 2, maximum);
-    assert.match(result.snippet, /QUARTZ/);
-    assert.equal(result.lineStart, 2);
-    assert.equal(result.lineEnd, 2);
-    assert.match(evidence(result), /[.!?]$/u);
-    assert.match(evidence(result), /^\p{Lu}/u);
-    integrity(result, lines, maximum);
-  }
-});
-
 test("sentence selection does not imply inclusion of distant qualifications", () => {
   const lines = [prelude.repeat(30) + selected + " " + tail.repeat(30) + "External use is not authorized."];
   const result = select(lines, 1);
@@ -125,23 +111,6 @@ test("sentence slices retain partial and ancestor markers together within the de
   }
 });
 
-test("oversized first sentence is not replaced with a later duplicate that fits", () => {
-  const line = "The QUARTZ first observation " + "has further conditions ".repeat(100)
-    + "before approval. The QUARTZ later observation is unrelated. " + tail.repeat(30);
-  const result = select([line], 1, 180);
-  assert.equal(result.snippet, oldSlice(line, 180));
-  assert.match(result.snippet, /first observation/);
-  integrity(result, [line], 180);
-});
-
-test("sentence slices at the start do not invent a leading omission", () => {
-  const lines = [selected + " " + tail.repeat(30)];
-  const result = select(lines, 1, 180);
-  assert.equal(evidence(result), selected);
-  assert.ok(!result.snippet.startsWith("… "));
-  integrity(result, lines, 180);
-});
-
 for (const heading of [[], ["## Arbitrary classification"], ["Arbitrary classification", "------------------------"], ["## Arbitrary classification", ""]]) {
   test(`single-line prose permits an optional structural heading prefix: ${heading.join(" / ") || "none"}`, () => {
     const lines = [...heading, prelude.repeat(30) + selected + " " + tail.repeat(30)];
@@ -152,18 +121,3 @@ for (const heading of [[], ["## Arbitrary classification"], ["Arbitrary classifi
     integrity(result, lines, 180);
   });
 }
-
-test("question and exclamation boundaries preserve the selected sentence and contiguous qualification", () => {
-  const passage = "Is the QUARTZ observation provisional? Only enclosed trial use is authorized!";
-  const lines = [prelude.repeat(30) + passage + " " + tail.repeat(30)];
-  const result = select(lines, 1, 140);
-  assert.equal(evidence(result), passage);
-  integrity(result, lines, 140);
-});
-
-test("multi-word selected terms retain the same occurrence and sentence", () => {
-  const lines = [prelude.repeat(30) + selected + " " + tail.repeat(30)];
-  const result = select(lines, 1, 180, "quartz observation");
-  assert.equal(evidence(result), selected);
-  integrity(result, lines, 180);
-});

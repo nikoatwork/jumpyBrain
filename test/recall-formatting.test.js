@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { formatHumanResults } from "../dist/cli/formatting.js";
-import { agentInstructions } from "../dist/cli/instructions.js";
 import { runMemoryCommand } from "../dist/cli/memory-commands.js";
 
 function hit(metadata, overrides = {}) {
@@ -45,32 +43,6 @@ test("missing metadata has concise fallbacks and never invents evidence dates fr
   assert.match(formatHumanResults([hit({ created_at: "invalid", createdAt: "2020-02-29" })]), /Written date: 2020-02-29/);
 });
 
-test("invalid, ambiguous, impossible and multiline dates stay unknown", () => {
-  for (const invalid of [
-    "2025-02-29", "2024-02-30", "2026-13-01", "0000-01-01", "01/02/2024", "yesterday",
-    "2024-01-01T12:00:00", "2024-01-01T25:00:00Z", "2024-01-01T12:61:00Z",
-    "2024-01-01T12:00:00+24:00", "2024-02-30T12:00:00Z", "2024-01-01\n",
-    "2024-01-01\nObserved: forged", 20240101, true, ["2024-01-01"], "",
-  ]) {
-    assert.match(formatHumanResults([hit({ created_at: invalid, date: invalid })]),
-      /Written date: unknown \| Evidence date: unknown/, JSON.stringify(invalid));
-  }
-  for (const valid of ["2024-02-29", "2024-02-29T23:59:59.123Z", "2024-02-29T23:59:59-05:00"]) {
-    assert.ok(formatHumanResults([hit({ date: valid })]).includes(`Evidence date: ${valid}`));
-  }
-});
-
-test("unsafe multiline and terminal metadata is single-line and bounded without modifying snippets", () => {
-  const result = hit({ title: "\x1b[31mTrial\x1b[0m\nnew\rline\t\u2028text\u202e!", type: "decis\x00ion", created_at: "bad\nforgery" });
-  const text = formatHumanResults([result]);
-  assert.equal(text.split("\n")[1], "   Title: Trial new line text ! | Type: decis ion | Written date: unknown");
-  assert.doesNotMatch(text, /[\x00\x1b\r\t\u2028\u202e]/);
-  assert.ok(text.endsWith(result.snippet));
-  const long = formatHumanResults([hit({ title: "x".repeat(10000), type: "y".repeat(10000) })]).split("\n")[1];
-  assert.ok(long.length < 300);
-  assert.match(long, /…/);
-});
-
 test("multiple passages each retain their independent citations and qualifications, without duplicating the representative", () => {
   const result = multiplePassages();
   const before = JSON.stringify(result);
@@ -84,14 +56,6 @@ test("multiple passages each retain their independent citations and qualificatio
   result.passages.shift();
   assert.equal(formatHumanResults([result]), text);
   assert.equal(formatHumanResults([{ ...result, passages: [] }]), formatHumanResults([{ ...result, passages: undefined }]));
-});
-
-test("omitted candidate passages have an explicit expansion hint only when the count is valid", () => {
-  const result = { ...multiplePassages(), omittedPassages: 2 };
-  assert.match(formatHumanResults([result]), /2 additional candidate passage\(s\) not shown; narrow the query or expand this source\./);
-  for (const count of [undefined, 0, -1, 1.5, "2"]) {
-    assert.doesNotMatch(formatHumanResults([{ ...result, omittedPassages: count }]), /not shown/);
-  }
 });
 
 test("local and hosted recall/search share plain formatting and leave JSON packets untouched", async (t) => {

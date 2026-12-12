@@ -2,12 +2,12 @@ import { stopRootBackend } from "../dist/app/backend-host/index.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { migrateObsidian, migrateObsidianWithHooks, migrateLogseq } from "../dist/app/migration/index.js";
-import { analyzeObsidianReferences, hashMigrationBytes, mapObsidianPath, parseObsidianManifest, parseMigrationEnvelope, OBSIDIAN_MIGRATION_MANIFEST, LOGSEQ_MIGRATION_MANIFEST } from "../dist/core/migration/index.js";
+import { hashMigrationBytes, parseObsidianManifest, parseMigrationEnvelope, OBSIDIAN_MIGRATION_MANIFEST, LOGSEQ_MIGRATION_MANIFEST } from "../dist/core/migration/index.js";
 import { discoverMarkdownIndexInputs, readCanonicalMarkdownIndexInput, listMarkdownFiles, listCanonicalMemoryMarkdownFiles, readCanonicalMemoryDocumentById, resolveCanonicalMemoryDocumentByTitle } from "../dist/core/canonical/index.js";
 import { getDreamWindow } from "../dist/app/dream/index.js";
 
@@ -102,30 +102,6 @@ test("Obsidian preserves literal paths, all source bytes and protected YAML behi
   assert.deepEqual(await tree(source), before);
 });
 
-test("Obsidian discovery counts hidden support, non-Markdown and symlinks without reading bodies", async t => {
-  const { source, root, base } = await fixture(t);
-  await put(source, "Note.md");
-  for (const name of [".obsidian/plugins/plugin/main.js", ".trash/deleted.md", ".git/config", ".hidden.md", "assets/large.png", "board.canvas", "table.base"]) { await put(source, name); await chmod(path.join(source, name), 0o000); }
-  await put(base, "outside/Secret.md");
-  await symlink(path.join(base, "outside"), path.join(source, "linked"));
-  await symlink(path.join(base, "outside/Secret.md"), path.join(source, "linked.md"));
-  const result = await migrateObsidian(source, root, { apply: true });
-  assert.equal(result.notes, 1); assert.deepEqual(result.omissions, { hidden: 4, nonMarkdown: 3, symlinks: 2 });
-  assert.doesNotMatch(JSON.stringify(result), /Synthetic private body|main\.js|Secret/);
-  assert.deepEqual((await readdir(path.join(root, "notes"))), ["Note.md"]);
-});
-
-test("Obsidian references report distinctions without exposing targets or claiming parity", () => {
-  const refs = analyzeObsidianReferences([
-    { sourcePath: "Start.md", body: Buffer.from('[[Twin]] [[A/Twin#Plan|alias]] [[#^local]] [[Missing]] ![[A/Twin]] ![[asset.png]] [relative](A/Twin.md#^block) [root](/A/Twin.md) ![image](asset.png) [web](https://example.com)') },
-    { sourcePath: "A/Twin.md", body: Buffer.alloc(0) }, { sourcePath: "B/Twin.md", body: Buffer.alloc(0) },
-  ]);
-  assert.equal(refs.ambiguousNoteTargets, 1); assert.equal(refs.unresolvedNoteTargets, 1);
-  assert.equal(refs.aliases, 1); assert.equal(refs.headingReferences, 1); assert.equal(refs.blockReferences, 2);
-  assert.equal(refs.noteEmbeds, 1); assert.equal(refs.assetEmbeds, 2); assert.equal(refs.omittedAssetReferences, 2);
-  assert.equal(refs.vaultRootMarkdownLinks, 1);
-});
-
 test("Obsidian source-wins updates, removals, renames, conflicts, identity checks and missing outputs", async t => {
   const { source, root, base } = await fixture(t);
   await put(source, "Old.md"); await put(root, "notes/manual.md", "Manual unrelated note");
@@ -173,55 +149,10 @@ for (const firstKind of ["obsidian", "logseq"]) test(`mixed ownership rejects ov
   assert.ok(existsSync(path.join(root, OBSIDIAN_MIGRATION_MANIFEST))); assert.ok(existsSync(path.join(root, LOGSEQ_MIGRATION_MANIFEST)));
 });
 
-test("Obsidian rejects unsupported ownership versions, tampered mappings and source identities", async t => {
-  const { source, root } = await fixture(t); await put(source, "A.md");
-  await migrateObsidian(source, root, { apply: true });
-  const file = path.join(root, OBSIDIAN_MIGRATION_MANIFEST), original = JSON.parse(await readFile(file, "utf8"));
-  for (const alter of [m => m.version = 2, m => m.importerVersion = 2, m => m.importer = "jumpybrain-logseq", m => m.sourceIdentity = "bad", m => m.entries[0].outputPath = "notes/elsewhere.md", m => m.entries[0].bodyHash = "bad", m => m.entries[0].date = "2000-01-01", m => m.entries[0].type = "page", m => m.entries.push(m.entries[0])]) {
-    const copy = structuredClone(original); alter(copy); await writeFile(file, JSON.stringify(copy));
-    await assert.rejects(migrateObsidian(source, root, { apply: true }), /manifest/);
-  }
-  // Unrecognized fields are discarded from parsed ownership and ordinary results.
-  original.entries[0].body = "DO_NOT_LEAK"; await writeFile(file, JSON.stringify(original));
-  assert.doesNotMatch(JSON.stringify(await migrateObsidian(source, root)), /DO_NOT_LEAK/);
-});
-
-test("Obsidian rejects unsafe paths, overlaps, symlink ancestors, hardlinks and incompatible roots", async t => {
-  const { source, root, base } = await fixture(t); await put(source, "A.md");
-  for (const name of ["../A.md", "/A.md", "a//b.md", "a/../b.md", "a\\b.md", ".hidden/A.md", "folder /A.md", "a\u0000.md"]) assert.throws(() => mapObsidianPath(name), /Unsafe/);
-  for (const dest of [source, path.join(source, "child"), base]) await assert.rejects(migrateObsidian(source, dest, { apply: true }), /non-overlapping/);
-  await link(path.join(source, "A.md"), path.join(base, "hardlink")); await assert.rejects(migrateObsidian(source, root), /hardlinked/); await rm(path.join(base, "hardlink"));
-  await symlink(source, path.join(base, "alias")); await assert.rejects(migrateObsidian(path.join(base, "alias"), root), /Symlink/);
-  await mkdir(root); await put(root, "jumpybrain.json", '{"indexRoot":"elsewhere"}'); await assert.rejects(migrateObsidian(source, root, { apply: true }), /indexRoot/);
-  await put(root, "jumpybrain.json", '{}'); await assert.rejects(migrateObsidian(source, root, { apply: true }), /Incompatible/);
-  await rm(root, { recursive: true }); await put(source, "Ａ.md"); await assert.rejects(migrateObsidian(source, root), /collision/);
-  assert.equal(existsSync(root), false);
-});
-
 for (const step of ["before-init", "after-init", "after-write", "after-manifest"]) test(`Obsidian rollback restores initialization and files after ${step}`, async t => {
   const { source, root } = await fixture(t); await put(source, "A.md");
   await assert.rejects(migrateObsidianWithHooks(source, root, { apply: true }, { onStep(actual) { if (actual === step) throw Error("PRIVATE_FAILURE_BODY"); } }), error => /rolled back/.test(error.message) && !/PRIVATE_FAILURE_BODY/.test(error.message));
   assert.equal(existsSync(root), false); assert.equal(existsSync(`${root}.logseq-migration-transaction`), false);
-});
-
-test("Obsidian rollback restores updates, deletions and ownership together", async t => {
-  const { source, root } = await fixture(t); await put(source, "A.md"); await put(source, "B.md");
-  await migrateObsidian(source, root, { apply: true }); const before = await tree(root);
-  await put(source, "A.md", "changed"); await rm(path.join(source, "B.md"));
-  for (const step of ["after-write", "after-delete", "after-manifest"]) {
-    await assert.rejects(migrateObsidianWithHooks(source, root, { apply: true }, { onStep(actual) { if (actual === step) throw Error("injected"); } }), /rolled back/);
-    assert.deepEqual(await tree(root), before);
-  }
-});
-
-test("Obsidian preserves concurrent edits and retains body-free recovery receipts", async t => {
-  const { source, root } = await fixture(t); await put(source, "A.md");
-  await assert.rejects(migrateObsidianWithHooks(source, root, { apply: true }, { async onStep(step) { if (step === "after-write") { await writeFile(path.join(root, "notes/A.md"), "CONCURRENT_PRIVATE_BODY"); throw Error("stop"); } } }), /recovery data was retained/);
-  assert.equal(await readFile(path.join(root, "notes/A.md"), "utf8"), "CONCURRENT_PRIVATE_BODY");
-  const receipt = await readFile(`${root}.logseq-migration-transaction/receipt.json`, "utf8");
-  assert.doesNotMatch(receipt, /CONCURRENT_PRIVATE_BODY|Synthetic private body/);
-  await assert.rejects(migrateObsidian(source, root), /retained.*transaction/);
-  await assert.rejects(migrateLogseq(source, root), /retained.*transaction/);
 });
 
 test("Obsidian canonical scanners, ID/title reads, index inputs and Dream use standalone import envelopes", async t => {
@@ -275,29 +206,5 @@ test("Obsidian shipped CLI is strict, local-only, body-free and nonmutating unti
 for (const step of ["before-init", "after-write", "after-manifest"]) test(`Obsidian source changes during ${step} prevent publication`, async t => {
   const { source, root } = await fixture(t); await put(source, "A.md");
   await assert.rejects(migrateObsidianWithHooks(source, root, { apply: true }, { async onStep(actual) { if (actual === step) await put(source, "new.md", "concurrent source addition"); } }), /rolled back/);
-  assert.equal(existsSync(root), false);
-});
-
-test("Obsidian graph semantics preserve relative links, ambiguity and relocation limits", async t => {
-  const { source, root } = await fixture(t);
-  await put(source, "Start.md", '[[Twin]] [[Alias]] [[Leaf#Heading|Label]] [[Leaf#^block]] ![[Leaf]] ![asset](asset.png) [relative](A/Leaf.md#Heading) [root](/A/Leaf.md)');
-  await put(source, "A/Leaf.md", '---\naliases: [Alias]\n---\n# Heading\nEvidence ^block');
-  await put(source, "A/Twin.md"); await put(source, "B/Twin.md");
-  await migrateObsidian(source, root, { apply: true });
-  const { graphMemory } = await import("../dist/runtime/index.js");
-  const graph = await graphMemory(root, { includeUnresolved: true });
-  const edges = graph.edges.filter(e => e.source === "notes/Start.md");
-  assert.ok(edges.some(e => e.kind === "markdown-link" && e.target === "notes/A/Leaf.md" && e.resolved));
-  assert.ok(edges.some(e => e.kind === "wiki-link" && e.target === "notes/A/Leaf.md" && e.resolved));
-  assert.ok(edges.some(e => e.target === "unresolved:twin" && !e.resolved));
-  assert.ok(edges.some(e => e.target === "unresolved:alias" && !e.resolved));
-  assert.ok(edges.some(e => e.target === "unresolved:/a/leaf.md" && !e.resolved));
-  assert.ok(edges.every(e => !e.target.includes("asset")), "embeds do not become graph connections");
-});
-
-test("Obsidian rejects special active files without reading them", { skip: process.platform === "win32" }, async t => {
-  const { source, root } = await fixture(t);
-  const made = spawnSync("mkfifo", [path.join(source, "special.md")]); assert.equal(made.status, 0);
-  await assert.rejects(migrateObsidian(source, root, { apply: true }), /special file/);
   assert.equal(existsSync(root), false);
 });

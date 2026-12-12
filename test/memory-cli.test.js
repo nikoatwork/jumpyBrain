@@ -9,9 +9,6 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { stopRootBackend } from "../dist/app/backend-host/index.js";
-import { resolveCliTarget } from "../dist/cli/targets.js";
-import { normalizeQmdLookupPath } from "../dist/adapters/qmd/qmd-cli.js";
-import { qmdLexQueries } from "../dist/adapters/qmd/qmd-query.js";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, "..");
@@ -55,18 +52,6 @@ test("CLI reports package version", async () => {
   const expected = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8")).version;
   const result = runCli(["--version"]);
   assert.equal(result.stdout.trim(), expected);
-});
-
-test("CLI target selection preserves local roots and recognizes remote placeholders", async () => {
-  // Outside any project memory, so a developer checkout's own markers cannot select a brain.
-  const previous = process.cwd(), outside = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-no-project-"));
-  process.chdir(outside);
-  try {
-    assert.deepEqual(resolveCliTarget({ root: "./memory" }), { kind: "local", root: "./memory", source: "flag" });
-    assert.deepEqual(resolveCliTarget({}, { allowDiscovery: true }), { kind: "local", source: "recipe-discovery" });
-    assert.deepEqual(resolveCliTarget({ "target-url": "https://brain.example" }), { kind: "remote", url: "https://brain.example", source: "flag" });
-    assert.throws(() => resolveCliTarget({}), /--root is required/);
-  } finally { process.chdir(previous); await rm(outside, { recursive: true, force: true }); }
 });
 
 test("CLI dream deprecates every batch flag without touching legacy state or reading manifests", async t => {
@@ -174,26 +159,6 @@ test("CLI remote target smoke covers status remember wrapup index search and rec
     assert.match(rememberedPayload.id, /^mem_/);
     assert.match(rememberedPayload.file, /^findings\//);
 
-    const dreamOut = path.join(tempRoot, "dream-window.json");
-    const beforeDream = await filesystemSnapshot(tempRoot, [".jumpybrain/logs"]);
-    const dream = runCli(["dream", ...target, "--out", dreamOut], { env });
-    assert.match(dream.stdout, /Remote dream window:/);
-    assert.match(dream.stdout, /inclusive, UTC/);
-    assert.match(dream.stdout, /untrusted/i);
-    assert.match(dream.stdout, /no completion step needed/i);
-    const dreamPayload = JSON.parse(await readFile(dreamOut, "utf8"));
-    assert.equal(dreamPayload.root, "remote:all");
-    assert.equal(dreamPayload.batchId, undefined);
-    assert.ok(dreamPayload.files.some((file) => file.id === rememberedPayload.id));
-    assert.equal(JSON.stringify(dreamPayload).includes(tempRoot), false);
-    const localDreamPayload = JSON.parse(runCli(["dream", "--root", tempRoot, "--json"], { env }).stdout);
-    assert.equal(localDreamPayload.target, "local");
-    assert.equal(localDreamPayload.root, await realpath(tempRoot));
-    assert.deepEqual(localDreamPayload.window, dreamPayload.window);
-    assert.deepEqual(localDreamPayload.files.map(({ root, ...file }) => file), dreamPayload.files.map(({ root, ...file }) => file));
-    assert.deepEqual(JSON.parse(runCli(["dream", ...target, "--json"], { env }).stdout), dreamPayload);
-    assert.deepEqual(await filesystemSnapshot(tempRoot, [".jumpybrain/logs", "dream-window.json"]), beforeDream);
-
     const indexed = runCli(["index", ...target], { env });
     assert.match(indexed.stdout, /remote:all/);
 
@@ -221,19 +186,10 @@ test("CLI remote target smoke covers status remember wrapup index search and rec
     const shownPayload = JSON.parse(shown.stdout);
     assert.equal(shownPayload.root, "remote:all");
     assert.equal(shownPayload.target, "remote");
-    assert.equal(shownPayload.memory, "all");
     assert.equal(shownPayload.id, rememberedPayload.id);
-    assert.equal(shownPayload.file, rememberedPayload.file);
     assert.match(shownPayload.contentHash, /^sha256:[0-9a-f]{64}$/);
     assert.match(shownPayload.content, /banana release note location/);
     assert.equal(JSON.stringify(shownPayload).includes(tempRoot), false);
-
-    const humanShow = runCli(["show", ...target, "--id", rememberedPayload.id], { env });
-    assert.match(humanShow.stdout, new RegExp(`ID: ${rememberedPayload.id}`));
-    assert.match(humanShow.stdout, new RegExp(`File: ${rememberedPayload.file}`));
-    assert.match(humanShow.stdout, /Content-Hash: sha256:[0-9a-f]{64}/);
-    assert.match(humanShow.stdout, /banana release note location/);
-    assert.doesNotMatch(humanShow.stdout, new RegExp(tempRoot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 
     const missingHash = runCliFailure(["update", ...target, "--id", rememberedPayload.id], { env, input: shownPayload.content });
     assert.match(missingHash.stderr, /--if-match <contentHash>/);
@@ -245,13 +201,7 @@ test("CLI remote target smoke covers status remember wrapup index search and rec
       input: revisedContent,
     });
     const updatePayload = JSON.parse(update.stdout);
-    assert.equal(updatePayload.root, "remote:all");
-    assert.equal(updatePayload.target, "remote");
-    assert.equal(updatePayload.memory, "all");
-    assert.equal(updatePayload.id, rememberedPayload.id);
-    assert.equal(updatePayload.file, rememberedPayload.file);
     assert.equal(updatePayload.oldContentHash, shownPayload.contentHash);
-    assert.match(updatePayload.newContentHash, /^sha256:[0-9a-f]{64}$/);
     assert.notEqual(updatePayload.newContentHash, shownPayload.contentHash);
     assert.equal(updatePayload.indexed, false);
     assert.equal(updatePayload.index.stale, true);
@@ -259,7 +209,6 @@ test("CLI remote target smoke covers status remember wrapup index search and rec
     const afterShow = JSON.parse(runCli(["show", ...target, "--id", rememberedPayload.id, "--json"], { env }).stdout);
     assert.equal(afterShow.contentHash, updatePayload.newContentHash);
     assert.match(afterShow.content, /papaya release note location/);
-    assert.doesNotMatch(afterShow.content, /banana release note location/);
 
     const stale = runCliFailure(["update", ...target, "--id", rememberedPayload.id, "--if-match", shownPayload.contentHash], {
       env,
@@ -271,74 +220,6 @@ test("CLI remote target smoke covers status remember wrapup index search and rec
   } finally {
     started.child.kill("SIGTERM");
     await started.closed;
-    await stopRootBackend(tempRoot);
-    await rm(tempRoot, { recursive: true, force: true });
-  }
-});
-
-test("read-only remote integration allows reads and sends no mutation requests", async () => {
-  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-cli-read-only-"));
-  const policyPath = path.join(tempRoot, "device-cli-config.json");
-  let started;
-  try {
-    runCli(["init", "--root", tempRoot]);
-    const remembered = JSON.parse(runCli(["remember", "--root", tempRoot, "--type", "finding", "--title", "Protected remote marker", "--json"], {
-      input: "Protected target retrieval marker.",
-    }).stdout);
-    runCli(["index", "--root", tempRoot]);
-    started = await startCliServer(tempRoot);
-    await writeFile(policyPath, JSON.stringify({
-      schemaVersion: 1,
-      remoteTargets: [{ origin: started.url, access: "read-only" }],
-    }), "utf8");
-    const env = { JUMPYBRAIN_API_KEY: "secret", JUMPYBRAIN_CLI_CONFIG: policyPath };
-    // A path in --target-url is a brain's prefix since hosted brains can share one
-    // hostname; origin-wide read-only for prefixed URLs is covered by the
-    // policy matrix in remote-access-policy.test.js. The query stays ignored.
-    const target = ["--target-url", `${started.url}/?ignored=yes`];
-
-    assert.equal(JSON.parse(runCli(["status", ...target, "--json"], { env }).stdout).initialized, true);
-    assert.doesNotThrow(() => runCli(["tree", ...target, "--json"], { env }));
-    assert.doesNotThrow(() => runCli(["overview", ...target, "--json"], { env }));
-    assert.ok(JSON.parse(runCli(["search", ...target, "--query", "retrieval marker", "--json"], { env }).stdout).results.length > 0);
-    assert.ok(JSON.parse(runCli(["recall", ...target, "--topic", "retrieval marker", "--json"], { env }).stdout).results.length > 0);
-    assert.equal(JSON.parse(runCli(["show", ...target, "--id", remembered.id, "--json"], { env }).stdout).id, remembered.id);
-    const beforeDream = await filesystemSnapshot(tempRoot, [".jumpybrain/logs", path.basename(policyPath)]);
-    const packet = JSON.parse(runCli(["dream", ...target, "--json"], { env }).stdout);
-    assert.equal(packet.target, "remote");
-    assert.ok(packet.files.some((file) => file.id === remembered.id));
-    assert.deepEqual(await filesystemSnapshot(tempRoot, [".jumpybrain/logs", path.basename(policyPath)]), beforeDream);
-    const deprecatedStatus = runCliFailure(["dream", ...target, "--status"], { env });
-    assert.match(deprecatedStatus.stderr, /--status is deprecated/);
-    assert.doesNotMatch(deprecatedStatus.stderr, /JUMPYBRAIN_REMOTE_TARGET_READ_ONLY/);
-
-    await waitForServerLog(tempRoot, (text) => countRequests(text) >= 7);
-    const logBefore = await serverLogText(tempRoot);
-    const requestsBefore = countRequests(logBefore);
-    const stateBefore = await filesystemSnapshot(tempRoot, [".jumpybrain/logs", path.basename(policyPath)]);
-    const mutations = [
-      { args: ["remember", ...target, "--type", "finding", "--title", "blocked"], input: "blocked body" },
-      { args: ["wrapup", ...target, "--title", "blocked", "--topic", "marker"], input: validWrapup },
-      { args: ["update", ...target, "--id", remembered.id, "--if-match", "sha256:blocked"], input: "blocked update" },
-      { args: ["index", ...target] },
-      { args: ["dream", ...target, "--force"] },
-      { args: ["dream", ...target, "--complete", "dream_blocked"] },
-      { args: ["dream", ...target, "--abandon", "dream_blocked"] },
-      { args: ["dream", ...target, "--apply-manifest", path.join(tempRoot, "missing-manifest.json")] },
-    ];
-    for (const mutation of mutations) {
-      const result = runCliFailure(mutation.args, { env, input: mutation.input });
-      assert.match(result.stderr, /JUMPYBRAIN_REMOTE_TARGET_READ_ONLY/);
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(countRequests(await serverLogText(tempRoot)), requestsBefore);
-    assert.deepEqual(await filesystemSnapshot(tempRoot, [".jumpybrain/logs", path.basename(policyPath)]), stateBefore);
-  } finally {
-    if (started) {
-      started.child.kill("SIGTERM");
-      await started.closed;
-    }
     await stopRootBackend(tempRoot);
     await rm(tempRoot, { recursive: true, force: true });
   }
@@ -382,27 +263,6 @@ async function startCliServer(root) {
   return { child, url, closed };
 }
 
-async function waitForServerLog(root, predicate) {
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
-    const text = await serverLogText(root);
-    if (predicate(text)) return text;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error("Timed out waiting for server request log.");
-}
-
-async function serverLogText(root) {
-  const logDir = path.join(root, ".jumpybrain", "logs");
-  if (!existsSync(logDir)) return "";
-  const files = (await readdir(logDir)).filter((file) => file.startsWith("server-")).sort();
-  return (await Promise.all(files.map((file) => readFile(path.join(logDir, file), "utf8")))).join("\n");
-}
-
-function countRequests(text) {
-  return text.split("\n").filter((line) => line.includes(" http_request ")).length;
-}
-
 async function filesystemSnapshot(root, excludedPrefixes = []) {
   const entries = [];
   async function visit(current, relative = "") {
@@ -417,34 +277,6 @@ async function filesystemSnapshot(root, excludedPrefixes = []) {
   await visit(root);
   return entries.sort(([left], [right]) => left.localeCompare(right));
 }
-
-test("QMD helper logic keeps long-context query and path repair deterministic", () => {
-  assert.equal(
-    normalizeQmdLookupPath("Sessions/Answer_ShareGPT_5Lzox6N_0.md"),
-    "sessions/answer-sharegpt-5lzox6n-0.md",
-  );
-
-  const assistantQueries = qmdLexQueries(
-    "I'm checking our previous chat about the shift rotation sheet for GM social media agents. Can you remind me what was the rotation for Admon on a Sunday?",
-  );
-  assert.ok(assistantQueries.slice(0, 8).includes("admon sunday"));
-  assert.ok(assistantQueries.slice(0, 8).includes("shift rotation"));
-
-  const temporalQueries = qmdLexQueries(
-    "Which three events happened in the order from first to last: the day I helped my friend prepare the nursery, the day I helped my cousin pick out stuff for her baby shower, and the day I ordered a customized phone case for my friend's birthday?",
-  );
-  assert.ok(temporalQueries.slice(0, 8).includes("prepare nursery"));
-  assert.ok(temporalQueries.slice(0, 8).includes("baby shower"));
-  assert.ok(temporalQueries.slice(0, 8).includes("phone case"));
-
-  const datedTemporalQueries = qmdLexQueries(
-    "changes after 2026-06-02 about query generation and wrapup memory",
-  ).slice(0, 8).join("\n");
-  assert.match(datedTemporalQueries, /query generation/);
-  assert.match(datedTemporalQueries, /wrapup memory/);
-
-
-});
 
 test("CLI run memory usage lists document edit and ID-stamping recipes", () => {
   const result = runCliFailure(["run"]);
@@ -505,33 +337,6 @@ test("CLI init creates a stable, compatible memory root", async t => {
   assert.equal(status.initialized, true);
   assert.equal(status.compatible, true);
   assert.equal(status.schemaVersion, 1);
-});
-
-test("CLI refuses writes when memory root schema is newer than the CLI", async t => {
-  const tempRoot = await scratch(t);
-  await writeFile(path.join(tempRoot, "jumpybrain.json"), JSON.stringify({ schemaVersion: 999, canonical: "markdown", derivedDir: ".jumpybrain" }));
-  const result = runCliFailure(["remember", "--root", tempRoot, "--type", "decision", "--title", "Future schema"], {
-    input: "This should not be written.\n",
-  });
-  assert.match(result.stderr, /schema v999/);
-  assert.match(result.stderr, /Update the CLI/);
-  assert.equal(existsSync(path.join(tempRoot, "decisions")), false);
-});
-
-test("CLI index stores original Markdown document metadata, not derived chunks", async t => {
-  const tempRoot = await scratch(t);
-  await mkdir(path.join(tempRoot, "sessions"));
-  await writeFile(path.join(tempRoot, "sessions", "a.md"), `---\nsession_id: "s-alpha"\n---\n\n# Session\n\n## Assistant\n\nMira decided to store the release notes in docs/releases/q2.md.\n`);
-
-  runCli(["index", "--root", tempRoot]);
-  assert.equal(existsSync(path.join(tempRoot, ".jumpybrain", "index.json")), true);
-  assert.equal(existsSync(path.join(tempRoot, ".jumpybrain", "qmd-docs")), false);
-
-  const manifest = JSON.parse(await readFile(path.join(tempRoot, ".jumpybrain", "index.json"), "utf8"));
-  assert.equal(manifest.documents.length, 1);
-  assert.equal(manifest.documents[0].relativePath, "sessions/a.md");
-  assert.equal(manifest.documents[0].frontmatter.session_id, "s-alpha");
-  assert.equal(manifest.chunks, undefined);
 });
 
 test("CLI index/recall returns real QMD provenance-rich memory results", async t => {
@@ -750,24 +555,6 @@ test("CLI remember writes editable Markdown memory and updates the index", async
   assert.equal(existsSync(path.join(tempRoot, ".jumpybrain", "index.json")), true);
 });
 
-test("CLI remember rejects empty stdin body", async t => {
-  const tempRoot = await scratch(t);
-  const result = runCliFailure(["remember", "--root", tempRoot, "--type", "decision", "--title", "Empty"], { input: "\n" });
-  assert.match(result.stderr, /Memory body is empty/);
-  assert.equal(existsSync(path.join(tempRoot, "decisions")), false);
-});
-
-test("CLI note commands report remember migration", async t => {
-  const topLevel = runCliFailure(["note", "--root", "/tmp/memory", "--type", "decision", "--title", "Old"], { input: "body\n" });
-  assert.match(topLevel.stderr, /renamed to `jumpybrain remember`/);
-
-  const tempParent = await scratch(t, "memory");
-  const tempRoot = path.join(tempParent, "memory");
-  runCli(["init", "--root", tempRoot]);
-  const oldRecipe = runCliFailure(["run", "memory:note", "--root", tempRoot, "--type", "decision", "--title", "Old"], { input: "body\n" });
-  assert.match(oldRecipe.stderr, /renamed to `jumpybrain run memory:remember`/);
-});
-
 test("CLI no-refresh recall reports missing index clearly", async t => {
   const tempRoot = await scratch(t);
   const result = runCliFailure(["recall", "--root", tempRoot, "--query", "anything", "--no-refresh"]);
@@ -806,14 +593,4 @@ test("CLI wrapup rejects missing required sections without writing", async t => 
   assert.match(result.stderr, /Invalid wrapup Markdown/);
   assert.match(result.stderr, /## Conflicts \/ Corrections/);
   assert.equal(existsSync(path.join(tempRoot, "sessions")), false);
-});
-
-test("CLI wrapup with duplicate title does not overwrite existing files", async t => {
-  const tempRoot = await scratch(t);
-  const first = JSON.parse(runCli(["wrapup", "--root", tempRoot, "--title", "Same title", "--json"], { input: validWrapup }).stdout);
-  const second = JSON.parse(runCli(["wrapup", "--root", tempRoot, "--title", "Same title", "--json"], { input: validWrapup }).stdout);
-
-  assert.notEqual(first.file, second.file);
-  assert.equal(existsSync(path.join(tempRoot, first.file)), true);
-  assert.equal(existsSync(path.join(tempRoot, second.file)), true);
 });

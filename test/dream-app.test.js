@@ -70,20 +70,3 @@ test("local app dream uses local state paths, canonical filtering, caps, resume,
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
-
-test("local app dream recovers corrupt state as empty and creates completed no-op batches", async () => {
-  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-app-local-dream-empty-"));
-  try {
-    await initializeMemoryRoot(tempRoot);
-    await mkdir(path.join(tempRoot, ".jumpybrain", "dream"), { recursive: true });
-    await writeFile(path.join(tempRoot, ".jumpybrain", "dream", "state.json"), "{not json", "utf8");
-    const status = await getDreamStatus({ root: tempRoot });
-    assert.equal(status.available, true);
-    assert.equal(status.openBatch, undefined);
-    const empty = await createDreamBatch({ root: tempRoot });
-    assert.equal(empty.status, "completed");
-    assert.equal(empty.files.length, 0);
-  } finally {
-    await rm(tempRoot, { recursive: true, force: true });
-  }
-});

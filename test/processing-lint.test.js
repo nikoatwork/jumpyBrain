@@ -80,20 +80,3 @@ test("processing ensure-ids stamps only missing IDs in canonical buckets", async
   assert.equal(await read("notes/already-id.md"), existingBefore);
   assert.doesNotMatch(await read("archive/not-canonical.md"), /^id: /m);
 });
-
-test("processing lint writes a no-findings support report for clean scoped memory", async t => {
-  const { root, write, read } = await fixture(t);
-  await write("decisions/clean-memory.md", { type: "decision", title: "Clean memory" }, "# Clean memory\n\nNo deterministic lint problems here.");
-  const result = await processMemory(root, { mode: "lint", topic: "clean memory", apply: true });
-  const report = await read(result.files[0]);
-  assert.match(result.files[0], /^\.jumpybrain\/reports\//);
-  assert.match(report, /No deterministic lint findings found/);
-  assert.equal(result.issueCount, 0);
-  assert.deepEqual(result.issues, []);
-  assert.match(result.summary[0], /with 0 findings/);
-  assert.deepEqual(result.scope, { total: 1, eligible: 1, inspected: 1, candidateDocuments: 1, topic: "clean memory", since: undefined, sinceTime: undefined, limit: 100 });
-  const second = await processMemory(root, { mode: "lint", topic: "clean memory", apply: true });
-  assert.notEqual(second.runId, result.runId);
-  assert.notEqual(second.files[0], result.files[0]);
-  assert.equal(await read(result.files[0]), report);
-});

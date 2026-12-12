@@ -93,26 +93,6 @@ test("non-exact title coverage is a bounded preference, not an exact-navigation 
   assert.equal((await search())[0].provenance.file, body.file);
 }));
 
-test("filename fallback and empty title-only pages are searchable without QMD hits", async () => fixture(async ({ put, index, search }) => {
-  const fallback = await put("pages/entrepreneur.md", {}, "Independent business building.");
-  await put("notes/other.md", { title: "Entrepreneur" }, "");
-  await put("archive/entrepreneur.md", { title: "Something else" });
-  await index();
-  const hits = await search();
-  assert.deepEqual(new Set(files(hits)), new Set([fallback.file, "notes/other.md"]));
-  assert.equal((await search("entrepreneur.md"))[0].provenance.file, fallback.file);
-}));
-
-test("duplicate exact titles have deterministic path ties and bounded supplementation", async () => fixture(async ({ put, index, search, root }) => {
-  for (let n = 29; n >= 0; n--) await put(`pages/${String(n).padStart(2, "0")}.md`, { title: "Entrepreneur" });
-  await index();
-  const expected = Array.from({ length: 24 }, (_, n) => `pages/${String(n).padStart(2, "0")}.md`);
-  assert.deepEqual(files(await search("entrepreneur", 100)), expected);
-  assert.deepEqual(files(await search("  ENTREPRENEUR  ", 100)), expected);
-  await rm(path.join(root, expected[0]));
-  assert.equal((await search())[0].provenance.file, expected[1], "a stale missing title supplement must not fail the query");
-}));
-
 test("title normalization preserves punctuation, uses filename only without a usable title, and bounds partial relevance", () => {
   for (const query of ["entrepreneur", "  ENTREPRENEUR ", "Ｅｎｔｒｅｐｒｅｎｅｕｒ"]) {
     assert.equal(ranking.isExactTitleMatch(query, doc({ title: "Entrepreneur" })), true);

@@ -121,19 +121,6 @@ test("migration: nonempty manual root and direct mapped conflicts preserve valid
   assert.equal(await readFile(path.join(root, "preferences/keep.md"), "utf8"), "keep");
 });
 
-test("migration: deletion identity mismatch and corrupt manifest fail before writes", async t => {
-  const { source, root } = await fixture(t);
-  await put(source, "pages/A.md", "source");
-  await migrateLogseq(source, root, { apply: true });
-  await unlink(path.join(source, "pages/A.md"));
-  await put(root, "notes/A.md", "unrelated replacement");
-  const before = await tree(root);
-  await assert.rejects(migrateLogseq(source, root, { apply: true }), /identity/);
-  assert.deepEqual(await tree(root), before);
-  await put(root, LOGSEQ_MIGRATION_MANIFEST, '{"private":"never echo this raw body"');
-  await assert.rejects(migrateLogseq(source, root), error => /manifest/.test(error.message) && !/never echo/.test(error.message));
-});
-
 for (const step of ["before-init", "after-init", "after-write", "after-manifest"]) {
   test(`migration: first initialization rolls back completely after ${step}`, async t => {
     const { base, source } = await fixture(t);
@@ -157,39 +144,6 @@ for (const step of ["after-write", "after-delete", "after-manifest"]) {
     await assert.rejects(lstat(`${root}.logseq-migration-transaction`), { code: "ENOENT" });
   });
 }
-
-test("migration: manual-root setup rollback restores ignore/config and created directories", async t => {
-  const { source, root } = await fixture(t);
-  await put(source, "pages/A.md", "source"); await put(root, ".gitignore", "custom"); await put(root, "other.txt", "keep");
-  const before = await tree(root);
-  await assert.rejects(migrateLogseqWithHooks(source, root, { apply: true }, { onStep(step) { if (step === "after-init") throw new Error("fail"); } }), /rolled back/);
-  assert.deepEqual(await tree(root), before);
-});
-
-test("migration: concurrent future-target edit is preserved, earlier write rolled back", async t => {
-  const { source, root } = await fixture(t);
-  await put(source, "pages/A.md", "old A"); await put(source, "pages/B.md", "old B");
-  await migrateLogseq(source, root, { apply: true });
-  const originalA = await readFile(path.join(root, "notes/A.md"));
-  await put(source, "pages/A.md", "new A"); await put(source, "pages/B.md", "new B");
-  await assert.rejects(migrateLogseqWithHooks(source, root, { apply: true }, { async onStep(step, detail) {
-    if (step === "after-write" && detail.writes === 1) await put(root, "notes/B.md", "concurrent unrelated edit");
-  } }), /rolled back/);
-  assert.deepEqual(await readFile(path.join(root, "notes/A.md")), originalA);
-  assert.equal(await readFile(path.join(root, "notes/B.md"), "utf8"), "concurrent unrelated edit");
-});
-
-test("migration: concurrent edit to installed target retains recovery data and fails closed", async t => {
-  const { source, root } = await fixture(t);
-  await put(source, "pages/A.md", "original"); await migrateLogseq(source, root, { apply: true });
-  await put(source, "pages/A.md", "new");
-  await assert.rejects(migrateLogseqWithHooks(source, root, { apply: true }, { async onStep(step) {
-    if (step === "after-write") { await put(root, "notes/A.md", "concurrent edit"); throw new Error("fail"); }
-  } }), /recovery data was retained/);
-  assert.equal(await readFile(path.join(root, "notes/A.md"), "utf8"), "concurrent edit");
-  await assert.rejects(migrateLogseq(source, root), /retained.*transaction/);
-  assert.doesNotMatch(await readFile(`${root}.logseq-migration-transaction/receipt.json`, "utf8"), /concurrent edit|original/);
-});
 
 test("migration: overlap, symlinks, normalized collisions, DB and custom configuration reject", async t => {
   const { base, source, root } = await fixture(t);

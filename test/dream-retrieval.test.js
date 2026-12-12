@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chmod, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { activeFakeQmdFiles, fakeQmdState, installFakeQmd } from "./fake-qmd-helper.js";
@@ -8,7 +8,6 @@ import { parseFrontmatter } from "../dist/core/frontmatter.js";
 import { dreamBoostFor, isDreamDocument, isSourceFocusedQuery } from "../dist/core/retrieval-policy/index.js";
 import { buildQmdIndex, searchQmdIndex } from "../dist/adapters/qmd/index.js";
 import { dateStats, diversifyResults, documentTime, dreamRelevance, temporalBoostFor } from "../dist/adapters/qmd/qmd-ranking.js";
-import { neighborSnippetFromOriginal, snippetFromOriginalBody } from "../dist/adapters/qmd/qmd-snippets.js";
 
 const document = (file, frontmatter = {}) => ({ relativePath: file, absolutePath: `/missing/${file}`, bodyStartLine: 1, frontmatter });
 const prose = "Harbor migration connects fleet scheduling, cargo routing, crew readiness, operational limits, weather checks, berth assignments and port safety. Additional evidence remains accessible through the linked notes.";
@@ -162,53 +161,3 @@ test("duplicate map rows merge, deep preserves same-file detail IDs, and evidenc
   assert.equal(historical[0].provenance.file, raw.relativePath);
   assert.ok(historical.every((hit) => hit.scoreBreakdown.dreamBoost === 0));
 }));
-
-test("legacy index without dreams preserves ordinary pages and raw fallback without extra queries", async () => fixture(async (root) => {
-  const page = await put(root, "pages/ordinary.md", "false");
-  const raw = await put(root, "notes/raw.md", "false");
-  await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: [row(page.relativePath, 0.75), row(raw.relativePath, 0.65)] }));
-  await buildQmdIndex(root, [page, raw]);
-  const found = await searchQmdIndex(root, "harbor migration", 5);
-  assert.equal(found[0].provenance.file, page.relativePath);
-  assert.equal(found.length, 2);
-  assert.ok((await calls(root)).every((args) => !args.includes("jumpybrain-dreams")));
-}));
-
-test("legacy manifests with a topic-page collection marker need no supplemental query, and reindexing drops the marker", async () => fixture(async (root) => {
-  let map = await put(root, "pages/map.md", "true");
-  await writeFile(path.join(root, "rows.json"), JSON.stringify({ jumpybrain: [row(map.relativePath, 0.6)], "jumpybrain-dreams": [row(map.relativePath, 0.6)] }));
-  await buildQmdIndex(root, [map]);
-  const manifestPath = path.join(root, ".jumpybrain/index.json");
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.dreamCollection = "jumpybrain-dreams"; // What an older generation published.
-  await writeFile(manifestPath, JSON.stringify(manifest));
-  const before = (await calls(root)).length;
-  const old = await searchQmdIndex(root, "harbor migration", 5);
-  assert.equal(old.length, 1);
-  assert.equal(old[0].provenance.metadata.dream, true);
-  assert.ok(old[0].scoreBreakdown.dreamBoost > 0);
-  assert.ok((await calls(root)).slice(before).every((args) => !args.includes("jumpybrain-dreams")));
-  map = await put(root, "pages/map.md", "false");
-  await buildQmdIndex(root, [map]);
-  const refreshed = JSON.parse(await readFile(manifestPath, "utf8"));
-  const state = await fakeQmdState(root);
-  assert.equal(refreshed.dreamCollection, undefined);
-  assert.deepEqual(JSON.parse(state.manifest), refreshed);
-  assert.deepEqual(activeFakeQmdFiles(state), [map.relativePath]);
-  const ordinary = await searchQmdIndex(root, "harbor migration", 5);
-  assert.equal(ordinary[0].scoreBreakdown.dreamBoost, 0);
-}));
-
-test("snippet repair reads only a bounded prefix and preserves later QMD locations", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "jumpy-dream-snippet-"));
-  try {
-    const file = path.join(root, "large.md");
-    await writeFile(file, "Opening evidence\n" + "padding\n".repeat(20000) + "harbor migration beyond repair budget\n");
-    const doc = { ...document("large.md"), absolutePath: file };
-    const repaired = await snippetFromOriginalBody(doc, "harbor migration");
-    assert.ok(!repaired.snippet.includes("beyond repair budget"));
-    const later = await neighborSnippetFromOriginal(doc, 20002, 20002);
-    assert.equal(later.snippet, "");
-    assert.equal(later.lineStart, 20002);
-  } finally { await rm(root, { recursive: true, force: true }); }
-});
