@@ -285,10 +285,12 @@ export function createRemoteMemoryTransport(options: RemoteMemoryTransportOption
       body: JSON.stringify({ content, ...(updateOptions.actor ? { actor: updateOptions.actor } : {}) }),
     }).then(packet => receipt(packet, validDocumentUpdate(packet, id, updateOptions.ifMatch))) as Promise<MemoryDocumentUpdateResult & Record<string, unknown>>,
     checkDreamSources: async (sourceRequest) => {
-      const packet = await request(HTTP_MEMORY_ROUTES.dreamSources, { method: "POST", body: JSON.stringify(sourceRequest) });
+      const body = JSON.stringify(sourceRequest);
+      const packet = await request(HTTP_MEMORY_ROUTES.dreamSources, { method: "POST", body });
       if (!packet.page || typeof packet.checkedAt !== "string" || !Array.isArray(packet.sources)
         || !["complete", "partial"].includes(String(packet.coverage))) {
-        throw new Error("Remote server returned an unsupported source-check response. Upgrade the server; no check was recorded.");
+        throw new Error("Remote server returned an unsupported source-check response. "
+          + "Upgrade the server; no check was recorded.");
       }
       return packet as unknown as import("../../core/dream/source-references.js").SourceCheckResult;
     },
