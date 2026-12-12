@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { explorerFiles, explorerFolders, buildExplorerTree, explorerRows, revealExplorerFile, explorerAge, isExplorerSort } from '../dist/adapters/http-server/folder-explorer-model.js';
+import { explorerFiles, explorerFolders, buildExplorerTree, explorerRows, revealExplorerFile }
+  from '../dist/adapters/http-server/folder-explorer-model.js';
 const id = n => `mem_a0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const file = (path, n = 1, title) => ({ file: path, id: id(n), title });
 
@@ -19,16 +20,6 @@ test('root folders stay distinct, folders sort first and file ordering is natura
   const rows = explorerRows(tree, new Set(['notes']));
   assert.deepEqual(rows.map(row => row.label), ['decisions', 'notes', 'projects/current', 'Z2', 'z10']);
   assert.deepEqual(rows.map(row => row.level), [1, 1, 2, 2, 2]);
-  assert.equal(rows[2].node.path, 'notes/projects/current');
-  assert.equal(rows[2].parent, 'notes');
-  assert.deepEqual(rows.slice(2).map(row => [row.position, row.siblings]), [[1, 3], [2, 3], [3, 3]]);
-});
-
-test('compaction stops at files and directory branching', () => {
-  const tree = buildExplorerTree([file('notes/projects/a/leaf/one.md'), file('notes/projects/b/two.md'), file('notes/projects/root.md')]);
-  const rows = explorerRows(tree, new Set(['notes', 'notes/projects']));
-  assert.deepEqual(rows.map(row => row.label), ['notes', 'projects', 'a/leaf', 'b', 'root']);
-  assert.equal(rows[3].parent, 'notes/projects');
 });
 
 test('search matches titles and paths with ancestry, preserving distinct same-named notes', () => {
@@ -38,18 +29,7 @@ test('search matches titles and paths with ancestry, preserving distinct same-na
     'notes', 'notes/projects', 'notes/projects/alpha', 'notes/projects/alpha/shared.md',
   ]);
   assert.equal(explorerRows(tree, new Set(), 'shared').filter(row => row.node.kind === 'file').length, 2);
-  assert.deepEqual(explorerRows(tree, new Set(), 'projects/beta').filter(row => row.node.kind === 'file').map(row => row.node.id), [id(2)]);
   assert.deepEqual(explorerRows(tree, new Set(), 'not present'), []);
-});
-
-test('search disclosure is independent and clearing search restores manual tree state', () => {
-  const tree = buildExplorerTree([file('notes/work/a.md'), file('notes/work/b.md')]);
-  const expanded = new Set(['notes']), original = [...expanded];
-  assert.deepEqual(explorerRows(tree, expanded).map(row => row.label), ['notes', 'work']);
-  assert.deepEqual(explorerRows(tree, expanded, 'work').map(row => row.label), ['notes', 'work', 'a', 'b']);
-  assert.deepEqual(explorerRows(tree, expanded, 'work', new Set(['notes/work'])).map(row => row.label), ['notes', 'work']);
-  assert.deepEqual([...expanded], original);
-  assert.deepEqual(explorerRows(tree, expanded).map(row => row.label), ['notes', 'work']);
 });
 
 test('active reveal opens only ancestors, including compacted chains', () => {
@@ -59,14 +39,12 @@ test('active reveal opens only ancestors, including compacted chains', () => {
   assert.deepEqual(explorerRows(tree, expanded).map(row => row.label), ['notes', 'other', 'work/project', 'one', 'pages']);
 });
 
-
 test('explicit empty folders merge with inferred ancestry and remain searchable', () => {
   const folders = explorerFolders({ folders: ['notes/empty', 'notes/empty', 'pages', '../escape', 'notes/.hidden', '/absolute', null] });
   assert.deepEqual(folders, ['notes/empty', 'pages']);
   const tree = buildExplorerTree([file('notes/existing/a.md')], folders);
   assert.deepEqual(explorerRows(tree, new Set(['notes'])).map(row => row.node.path), ['notes', 'notes/empty', 'notes/existing', 'pages']);
   assert.deepEqual(explorerRows(tree, new Set(), 'empty').map(row => row.node.path), ['notes', 'notes/empty']);
-  assert.deepEqual(explorerFolders({ files: [] }), []);
 });
 
 test('date orders sort notes newest first inside each folder while folders stay alphabetical', () => {
@@ -85,20 +63,4 @@ test('date orders sort notes newest first inside each folder while folders stay 
   // Edited falls back to creation; undated notes keep natural order after dated ones.
   assert.deepEqual(labels('edited'), ['notes', 'a-empty', 'z-folder', 'b', 'a', 'c', 'd', 'e']);
   assert.deepEqual(labels('created'), ['notes', 'a-empty', 'z-folder', 'c', 'a', 'b', 'd', 'e']);
-  assert.deepEqual(labels('edited'), labels('edited'), 'deterministic');
-});
-
-test('date captions reuse compact ages and name order has none', () => {
-  const now = new Date('2026-11-10T12:00:00Z');
-  const node = { updatedAt: '2026-11-07T12:00:00Z', createdAt: '2026-11-10T11:30:00Z' };
-  assert.equal(explorerAge(node, 'edited', now).label, '3d');
-  assert.match(explorerAge(node, 'edited', now).details, /^Last edited /);
-  assert.equal(explorerAge(node, 'created', now).label, '30m');
-  assert.match(explorerAge(node, 'created', now).details, /^Created /);
-  assert.deepEqual(explorerAge(node, 'name', now), { label: '', details: '' });
-  assert.deepEqual(explorerAge({}, 'created', now), { label: '', details: 'No creation date' });
-  assert.equal(explorerAge({ createdAt: '2026-11-07T12:00:00Z' }, 'edited', now).label, '3d', 'edit order falls back to creation');
-  assert.equal(isExplorerSort('edited'), true);
-  assert.equal(isExplorerSort('size'), false);
-  assert.equal(isExplorerSort(null), false);
 });

@@ -133,7 +133,6 @@ export function createPageHistory(options: { scope(): string | null; storage(): 
 export function installPageNavigation(options: {
   document: Document; window: Window; scope(): string | null;
   href(id: string): string; navigate(url: string): void;
-  fetchPreview?(id: string, signal?: AbortSignal): Promise<{ content: string; title?: string; recognition?: SearchRecognitionMetadata }>;
   fetchAttention?(signal: AbortSignal): Promise<unknown>; attentionScope?(): string | null;
   enabled?(): boolean; writable?(): boolean;
   onAttentionUpdated?(): void;
@@ -147,11 +146,8 @@ export function installPageNavigation(options: {
   const history = createPageHistory({ scope: options.scope, storage: () => window.localStorage, onChange: render });
   let previewScope: string | null = null;
   // `staleVersion` is the attention row version a live observation is known to be newer than.
-  type Preview = { live?: boolean; staleVersion?: string; failed?: boolean; previewVersion?: string; preview?: string; title?: string; updatedAt?: string; editor?: MemoryActor; fetchedAt: number; pending?: boolean };
+  type Preview = { live?: boolean; staleVersion?: string; preview?: string; title?: string; updatedAt?: string; editor?: MemoryActor };
   const previews = new Map<string, Preview>();
-  let previewReads = 0, paused = false;
-  const previewRequests = new Set<AbortController>();
-  function cancelPreviews() { for (const request of previewRequests) request.abort(); previewRequests.clear(); }
   const cacheScope = () => JSON.stringify([options.scope(), options.attentionScope?.()]);
   let recentLimit = 8, settledLimit = 10, revealId: string | undefined;
   const settledShelf = element("sidebar-settled-section") as HTMLDetailsElement;
@@ -168,15 +164,13 @@ export function installPageNavigation(options: {
     const scope = cacheScope();
     if (departure?.scope === scope) return;
     if (departure) { departure.animation?.cancel(); departure = null; }
-    if (scope !== previewScope) { cancelPreviews(); previews.clear(); signatures.clear(); previewScope = scope; revealId = undefined; recentLimit = 8; settledLimit = 10; settledShelf.open = false; }
+    if (scope !== previewScope) { previews.clear(); signatures.clear(); previewScope = scope; revealId = undefined; recentLimit = 8; settledLimit = 10; settledShelf.open = false; }
     const snapshot = { ...history.snapshot(), settled: [] as Page[] };
     const allNotes = [...(attention?.state.notes || []), ...(attention?.state.settled || [])];
-    // A current server sends capped preview text with every attention row, so rows need no
-    // whole-note read. Only an older server (no preview field) falls back to per-row reads.
-    const attentionPreviews = allNotes.some(note => typeof note.preview === "string");
+    // The attention packet carries capped preview text for every row, so rows need no whole-note read.
     for (const note of allNotes) {
       const cached = previews.get(note.id);
-      if (typeof note.preview !== "string" || !cached || cached.pending) continue;
+      if (typeof note.preview !== "string" || !cached) continue;
       // Keep the open note's live text, and a just-left note's until the list has caught up with it.
       if (!(cached.live && (note.id === selected || (note.sourceVersion !== undefined && note.sourceVersion === cached.staleVersion)))) previews.delete(note.id);
     }
@@ -208,18 +202,6 @@ export function installPageNavigation(options: {
           const group = section === "settled" ? "" : pinned ? "Pinned" : attention ? sidebarPageGroup(source) : snapshot.pinned.length ? "Recent" : "";
           return { ...merged, group, ageLabel: sidebarPageAge(merged, new Date(), source) };
         });
-      for (const page of pages) if (options.fetchPreview && !attentionPreviews && previewReads < 4 && !paused && !document.hidden && (!options.attentionScope || options.attentionScope()) && (options.enabled?.() ?? true)
-        && !(previews.get(page.id)?.live && page.id === selected) && !previews.get(page.id)?.pending && (!previews.get(page.id)?.failed || Date.now() - previews.get(page.id)!.fetchedAt >= 10_000) && (page.sourceVersion ? page.sourceVersion !== previews.get(page.id)?.previewVersion : Date.now() - (previews.get(page.id)?.fetchedAt ?? 0) >= 10_000)) {
-        const pending: Preview = { ...previews.get(page.id), fetchedAt: Date.now(), pending: true }; previews.set(page.id, pending); previewReads++;
-        const request = new AbortController(); previewRequests.add(request);
-        void options.fetchPreview(page.id, request.signal).then(packet => {
-          if (cacheScope() !== scope || previews.get(page.id) !== pending) return;
-          previews.set(page.id, { previewVersion: page.sourceVersion, title: packet.title || page.title, preview: readablePreview(packet.content, packet.title || page.title),
-            ...(packet.recognition?.updatedAt ? { updatedAt: packet.recognition.updatedAt } : {}), editor: packet.recognition?.metadataStatus === "current" ? packet.recognition.editor : undefined, fetchedAt: Date.now() });
-        }).catch(() => {
-          if (cacheScope() === scope && previews.get(page.id) === pending) previews.set(page.id, { fetchedAt: Date.now(), failed: true });
-        }).finally(() => { previewRequests.delete(request); previewReads--; render(); });
-      }
       const signature = JSON.stringify(pages.map(({ id }) => ({ id })));
       if (signature !== signatures.get(section)) {
         signatures.set(section, signature); list.replaceChildren();
@@ -325,10 +307,10 @@ export function installPageNavigation(options: {
   });
   window.addEventListener("storage", (event) => history.storageChanged(event));
   if (attention) {
-    const resume = () => { paused = false; void attention.load(); };
+    const resume = () => { void attention.load(); };
     // The first pageshow belongs to the load that already started a read; only a restored page resumes.
     window.addEventListener("focus", resume); window.addEventListener("pageshow", event => { if ((event as PageTransitionEvent).persisted) resume(); });
-    window.addEventListener("pagehide", () => { paused = true; cancelPreviews(); previews.clear(); attention.cancel(); });
+    window.addEventListener("pagehide", () => { previews.clear(); attention.cancel(); });
     document.addEventListener("visibilitychange", () => { if (document.hidden) attention.cancel(); else resume(); });
     void attention.load();
   }
@@ -389,7 +371,7 @@ export function installPageNavigation(options: {
     observe(page: Page, content: string, recognition?: SearchRecognitionMetadata) {
       if (attention) for (const row of [...attention.state.notes, ...attention.state.settled]) if (row.id === page.id) row.title = page.title;
       const listed = attention ? [...attention.state.notes, ...attention.state.settled].find(row => row.id === page.id) : undefined;
-      previews.set(page.id, { live: true, staleVersion: listed?.sourceVersion, title: page.title, preview: readablePreview(content, page.title), fetchedAt: Date.now(),
+      previews.set(page.id, { live: true, staleVersion: listed?.sourceVersion, title: page.title, preview: readablePreview(content, page.title),
         ...(recognition?.updatedAt ? { updatedAt: recognition.updatedAt } : {}), editor: recognition?.metadataStatus === "current" ? recognition.editor : undefined });
       history.rename(page); render();
     },

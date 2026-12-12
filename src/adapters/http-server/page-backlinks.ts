@@ -1,18 +1,16 @@
-import { isValidMemoryDocumentId } from "../../core/document-id-format.js";
 import type { EditorSession } from "./editor-session.js";
 
 export type PageBacklink = { id?: string; title: string; snippet?: string };
 const SHOWN = 5;
 
-/** Accept only this page's backlink packet; older servers ignore `backlinks=1` and return a plain read. */
-export function pageBacklinks(packet: unknown, id: string): { count: number; truncated: boolean; pages: PageBacklink[] } | null {
-  const value = packet as { id?: unknown; count?: unknown; truncated?: unknown; backlinks?: unknown } | null;
-  if (value?.id !== id || !Array.isArray(value.backlinks) || !Number.isSafeInteger(value.count)) return null;
-  const pages = value.backlinks.flatMap((item: { id?: unknown; title?: unknown; snippet?: unknown }) => typeof item?.title !== "string" ? [] : [{
-    ...(isValidMemoryDocumentId(item.id) && item.id !== id ? { id: item.id } : {}),
-    title: item.title || "Untitled", ...(typeof item.snippet === "string" && item.snippet ? { snippet: item.snippet } : {}),
-  }]);
-  return { count: Math.max(value.count as number, pages.length), truncated: value.truncated === true, pages };
+type BacklinkPacket = { count: number; truncated: boolean; backlinks: PageBacklink[] };
+
+/** A self reference is listed but never offered as navigation. */
+function pageBacklinks(packet: BacklinkPacket, id: string) {
+  const pages = packet.backlinks.map(({ id: source, title, snippet }) => ({
+    title: title || "Untitled", snippet, ...(source && source !== id ? { id: source } : {}),
+  }));
+  return { count: packet.count, truncated: packet.truncated, pages };
 }
 
 /** Read-only "Linked from" list; transport, brain fences and save-first navigation stay with the host. */
@@ -73,10 +71,10 @@ export function installPageBacklinks(options: {
     title = state.savedTitle; loadedAt = Date.now();
     void options.load(state.documentId, controller.signal).then(value => {
       if (key !== startedKey || controller.signal.aborted || identity() !== startedKey) return;
-      const packet = pageBacklinks(value, state.documentId);
-      // Unsupported or malformed responses keep the section hidden; failures keep the last list.
-      truncated = packet?.truncated ?? false;
-      render(packet?.pages ?? [], packet?.count);
+      const packet = pageBacklinks(value as BacklinkPacket, state.documentId);
+      // Failures keep the last list.
+      truncated = packet.truncated;
+      render(packet.pages, packet.count);
     }).catch(() => { /* Linking notes are optional context; the note stays usable. */ })
       .finally(() => { win.clearTimeout(timeout); if (request === controller) request = null; });
   }

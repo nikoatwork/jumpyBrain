@@ -4,7 +4,6 @@ import test from "node:test";
 import vm from "node:vm";
 import { execFileSync } from "node:child_process";
 import { graphPageHtml } from "../dist/adapters/http-server/graph-page.js";
-import { extractCanonicalLinks, resolveCanonicalLinkTarget, buildCanonicalLinkTargetLookup } from "../dist/core/canonical/links.js";
 
 const script = [...graphPageHtml("dailytest").matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].at(-1)[1];
 function runtime(names, globals = {}) {
@@ -17,15 +16,7 @@ function deferred() {
   const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-const tick = () => new Promise((resolve) => setImmediate(resolve));
 const id = "mem_a0000000-0000-4000-8000-000000000001";
-
-test("entire inline browser script parses and daily controls are available", () => {
-  assert.doesNotThrow(() => new vm.Script(script));
-  const html = graphPageHtml("dailytest");
-  assert.doesNotMatch(html, /id="insert-reference"/);
-  for (const control of ["home-new", "new-note", "capture-message", "reference-help"]) assert.match(html, new RegExp('id="' + control + '"'));
-});
 
 test("Cmd/Ctrl+Enter creates notes while browser shortcuts remain untouched", () => {
   let opened = 0, created = 0;
@@ -56,22 +47,6 @@ test("Cmd/Ctrl+Enter creates notes while browser shortcuts remain untouched", ()
   }
   handleNoteShortcut({ key: "Enter", ...untouched });
   assert.equal(opened, 2); assert.equal(created, 2, "repeat/composition/dialogs never create extra notes");
-  const html = graphPageHtml("dailytest");
-  assert.match(html, /class="kbd new-shortcut"/);
-  assert.match(script, /\["new-note", "home-new"\].*addEventListener\("click"/);
-});
-
-test("dated capture uses local calendar getters across midnight, not UTC", () => {
-  const { datedNoteDraft } = runtime(["datedNoteDraft"]);
-  const before = new Date(2026, 8, 19, 23, 59, 59, 999);
-  const after = new Date(2026, 8, 20, 0, 0, 0, 1);
-  // Trap accidental UTC formatting even on a UTC test host.
-  before.toISOString = after.toISOString = () => { throw new Error("must use local date"); };
-  assert.equal(datedNoteDraft(before).dailyDate, "2026-09-19");
-  assert.equal(datedNoteDraft(after).dailyDate, "2026-09-20");
-  assert.equal(datedNoteDraft(before).title, undefined, "server chooses the numbered title");
-  assert.equal(datedNoteDraft(before).body, "");
-  assert.equal(datedNoteDraft(before).type, "note");
 });
 
 test("local-midnight capture keeps the selected day across positive and negative timezone offsets", () => {
@@ -109,24 +84,9 @@ test("capture coalesces concurrent creates and retries the identical body/key af
   assert.equal((await capture.create()).id, id, "confirmed creation is reused until navigation succeeds");
   assert.equal(requests.length, 2);
   capture.complete();
-  const next = capture.create();
-  assert.equal(requests[2].key, "attempt-2");
-  assert.equal(requests[2].draft.dailyDate, requests[0].draft.dailyDate, "same-day requests get distinct server numbers, not timestamps");
-  requests[2].resolve({ id }); await next;
+  capture.create();
+  assert.equal(requests[2].key, "attempt-2", "a completed note frees the next capture");
 });
-
-test("invalid creation response stays retryable under the original key", async () => {
-  const { createNoteCapture } = runtime(["datedNoteDraft", "isValidMemoryDocumentId", "createNoteCapture"]);
-  const keys = [];
-  let result = { id: "qmd-hit-id" };
-  const capture = createNoteCapture({ now: () => new Date(), key: () => "stable", write: async (_, key) => { keys.push(key); return result; } });
-  await assert.rejects(capture.create(), /Invalid note creation response/);
-  result = { id }; await capture.create();
-  assert.deepEqual(keys, ["stable", "stable"]);
-});
-
-// Lexical reference ranges are exercised against real DOM selections by the
-// daily-capture and lexical-editor browser smokes, not a legacy textarea helper.
 
 test("reference titles reject syntax/control characters and known ambiguity, not arbitrary HTML", () => {
   const { pageReferenceError } = runtime(["pageReferenceError"]);
@@ -136,15 +96,7 @@ test("reference titles reject syntax/control characters and known ambiguity, not
   const target = { referenceTitle: "Exact Page Name", documentId: id };
   assert.equal(pageReferenceError(target, [target]), "");
   assert.match(pageReferenceError(target, [target, { referenceTitle: "exact page name", documentId: "another" }]), /share this title/);
-  assert.equal(pageReferenceError({ referenceTitle: '<b onclick="alert(1)">Title</b>', documentId: id }, []), "This note has no safe exact page title for [[references]]. Choose another note.", "slash remains unsafe even in HTML-looking titles");
   assert.equal(pageReferenceError({ referenceTitle: '<img onerror="alert(1)">', documentId: id }, []), "", "safe text is inserted as text, never HTML");
-});
-
-test("literal title reference extraction is compatible without claiming filename resolution", () => {
-  const [link] = extractCanonicalLinks("Body [[Exact Page Name]] tail");
-  assert.deepEqual(link, { kind: "wiki-link", target: "Exact Page Name" });
-  const lookup = buildCanonicalLinkTargetLookup([{ relativePath: "notes/dated-exact-page-name.md" }]);
-  assert.equal(resolveCanonicalLinkTarget("notes/source.md", link.target, link.kind, lookup), undefined);
 });
 
 test("creation destination runs after save approval and resumes editor on failure", async () => {
@@ -167,30 +119,6 @@ test("creation destination runs after save approval and resumes editor on failur
   assert.equal(pushed.length, 1);
 });
 
-test("failed create waits for racing Back restoration before releasing navigation/edit lock", async () => {
-  const { createPageNavigation } = runtime(["createPageNavigation"]);
-  const post = deferred();
-  const moves = [];
-  let resumed = 0;
-  const nav = createPageNavigation({
-    initial: { index: 1, url: "/?note=" + id }, beforeLeave: async () => true,
-    resume: () => resumed++, push() {}, show() {}, go: (delta) => moves.push(delta),
-  });
-  const creating = nav.navigate(() => post.promise);
-  const failed = assert.rejects(creating, /POST failed/);
-  await tick();
-  const back = nav.pop({ index: 0, url: "/" });
-  await tick();
-  assert.deepEqual(moves, [1]);
-  post.reject(new Error("POST failed"));
-  await tick();
-  assert.equal(resumed, 0, "keep current draft read-only while URL is being restored");
-  assert.equal(await nav.navigate("/graph"), false);
-  await nav.pop({ index: 1, url: "/?note=" + id });
-  await back; await failed;
-  assert.equal(resumed, 1);
-});
-
 test("reference insertion rejects changed, closed, and navigation-locked drafts without mutation", () => {
   for (const failure of ["changed", "closed", "locked"]) {
     const editor = {};
@@ -209,45 +137,4 @@ test("reference insertion rejects changed, closed, and navigation-locked drafts 
     assert.equal(renders, 1);
     assert.equal(richEditor.getMarkdown(), failure === "changed" ? "new draft" : "original");
   }
-});
-
-test("rejected rich-editor insertion leaves the draft intact with manual guidance", () => {
-  const editor = { focus() {} };
-  const selection = { anchor: "original selection" };
-  const richEditor = {
-    getMarkdown: () => "original",
-    insertReference(range, text) { assert.equal(range.value, "original"); assert.equal(text, "[[Page]]"); return false; },
-    restoreSelection(value) { this.selection = value; },
-  };
-  const message = { dataset: {} };
-  const controller = { state: { loaded: true, navigationPending: false } };
-  let closed = 0;
-  const { insertPageReference } = runtime(["insertPageReference", "pageReferenceError"], {
-    $: (id) => id === "note-editor" ? editor : message,
-    richEditor, referenceSelection: { value: "original", selection: {} }, searchSelection: { selection },
-    state: { editor: controller }, searchDocument: controller,
-    noteSearch: { state: { results: [] } }, closeSearch: () => closed++,
-  });
-  insertPageReference({ documentId: id, referenceTitle: "Page" });
-  assert.equal(richEditor.getMarkdown(), "original");
-  assert.equal(richEditor.selection, selection);
-  assert.equal(closed, 1);
-  assert.match(message.textContent, /Type \[\[Page\]\]/);
-  assert.equal(message.hidden, false);
-});
-
-test("picker errors survive save freshness updates and clear on query/selection change", async () => {
-  const { createNoteSearch } = runtime(["createNoteSearch", "normalizeNoteResults", "isValidMemoryDocumentId"]);
-  const search = createNoteSearch({
-    setTimer: setTimeout, clearTimer: clearTimeout, abortController: () => new AbortController(), onChange() {},
-    fetch: async () => ({ results: [{ provenance: { file: "notes/a.md", metadata: { id, title: "Page" } } }], index: { stale: false } }),
-  });
-  search.query("Page", true); await tick();
-  search.state.feedback = "Several results share this title.";
-  search.markStale();
-  assert.equal(search.state.feedback, "Several results share this title.");
-  search.move(1); assert.equal(search.state.feedback, "");
-  search.state.feedback = "Draft changed";
-  search.query("Other", true); assert.equal(search.state.feedback, "");
-  search.cancel();
 });

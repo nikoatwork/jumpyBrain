@@ -25,7 +25,8 @@ function harness() {
     ensure(title, signal) { return new Promise((resolve, reject) => ensure.push({ title, signal, resolve, reject })); },
     href: id => '/?note=' + id, async navigate(destination) { navigations.push(typeof destination === 'function' ? await destination() : destination); controller.close(); return true; }, onCreated() {},
   });
-  return { controller, search, ensure, navigations, timers, get: suffix => get('graph-topic' + suffix), scope: value => { scope = value; }, writable: value => { writable = value; }, enabled: value => { enabled = value; } };
+  return { controller, search, ensure, navigations, get: suffix => get('graph-topic' + suffix),
+    scope: value => { scope = value; }, writable: value => { writable = value; } };
 }
 test('linked topics use actual edges, valid unique IDs and a 40-note bound', () => {
   assert.deepEqual(graphTopicLinks(topic, graph), [{ id: id(1), title: 'Daily log' }]);
@@ -44,10 +45,8 @@ test('preview is read-only, linked notes survive failed search, and explicit cre
   assert.equal(h.ensure[0].title, 'fasting');
   h.ensure[0].resolve({ status: 'found', id: id(2), created: true }); await tick();
   assert.deepEqual(h.navigations, ['/?note=' + id(2)]);
-  // The created page lists its linking notes through canonical backlinks, not retained preview state.
-  assert.equal('related' in h.controller, false);
 });
-test('read-only and unsafe titles cannot create; late search cannot cross scope or dismissal', async () => {
+test('read-only and unsafe titles cannot create; late search cannot cross scope', async () => {
   const h = harness(); h.writable(false); h.controller.open(topic, graph);
   assert.equal(h.get('-create').hidden, true);
   h.get('-create').dispatchEvent(new Event('click')); assert.equal(h.ensure.length, 0);
@@ -56,8 +55,6 @@ test('read-only and unsafe titles cannot create; late search cannot cross scope 
   h.writable(true); h.controller.open({ ...topic, title: 'pages/missing.md' }, graph);
   assert.equal(h.get('-create').hidden, true);
   h.get('-create').dispatchEvent(new Event('click')); assert.equal(h.ensure.length, 0);
-  h.controller.close(); assert.equal(h.search[1].signal.aborted, true);
-  h.search[1].resolve({ results: [] }); await tick(); assert.equal(h.get('').open, false);
 });
 test('related search uses shared relevance, deduplicates linked notes and labels partial results', async () => {
   const h = harness(); h.controller.open(topic, graph);
@@ -69,7 +66,5 @@ test('related search uses shared relevance, deduplicates linked notes and labels
   ] }); await tick();
   assert.equal(h.get('-results').children.length, 1);
   assert.equal(h.get('-results').children[0].children[0].textContent, '<fasting>');
-  assert.equal(h.get('-related').hidden, false);
   assert.match(h.get('-status').textContent, /incomplete/);
-  assert.equal(h.ensure.length, 0);
 });

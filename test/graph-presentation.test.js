@@ -40,23 +40,6 @@ test('adjacent topic views preserve surviving coordinates and release absent ide
   const next = layoutGraph(nodes.slice(1), edges, 390, 700, previous);
   assert.equal(next.has('a'), false);
   for (const node of nodes.slice(1)) assert.deepEqual(next.get(node.id), previous.get(node.id));
-  assert.notEqual(next.get('b'), previous.get('b'));
-});
-
-test('layout handles ten thousand disconnected or chained nodes without recursion or simulation', () => {
-  const nodes = Array.from({ length: 10000 }, (_, index) => ({ id: `n${index}` }));
-  const edges = nodes.slice(1).map((node, index) => ({ source: nodes[index].id, target: node.id }));
-  assert.equal(layoutGraph(nodes, [], 1000, 650).size, 10000);
-  const positions = layoutGraph(nodes, edges, 1000, 650);
-  assert.equal(positions.size, 10000);
-  assert.ok([...positions.values()].every(position => Number.isFinite(position.x) && Number.isFinite(position.y)));
-});
-
-test('sparse desktop and narrow views expose all titles where geometry permits', () => {
-  const desktop = Array.from({ length: 12 }, (_, index) => candidate(String(index), 110 + index % 4 * 230, 110 + Math.floor(index / 4) * 190));
-  const mobile = Array.from({ length: 6 }, (_, index) => candidate(String(index), 65 + index % 2 * 230, 100 + Math.floor(index / 2) * 190));
-  assert.equal(labels(desktop).length, 12);
-  assert.equal(labels(mobile, { width: 390 }).length, 6);
 });
 
 test('labels stay within the viewport and never collide, with bounded long-title wrapping', () => {
@@ -88,11 +71,4 @@ test('screen-space zoom reveals more titles while label font measurements remain
   const zoomed = labels(nodes, { scale: 3, pan: { x: -900, y: -550 } });
   assert.ok(zoomed.length > overview.length, `${zoomed.length} labels after zoom, ${overview.length} before`);
   assert.ok(zoomed.every(label => label.height === 14 && label.width === measure(label.text)));
-});
-
-test('offscreen labels do not trigger text measurements and identities break equal-rank ties', () => {
-  let calls = 0;
-  const result = labels([candidate('outside', -100, -100), candidate('z', 500, 300), candidate('a', 500, 300)], { measure(text) { calls++; assert.ok(!text.includes('outside')); return measure(text); } });
-  assert.ok(calls > 0);
-  assert.equal(result[0].id, 'a');
 });

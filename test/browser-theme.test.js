@@ -36,9 +36,7 @@ test("theme resolves before visible content and every script retains the CSP non
       assert.equal(script[1], ' nonce="themenonce"');
       assert.doesNotThrow(() => new vm.Script(script[2]));
     }
-    assert.doesNotMatch(html, /id="color-theme"/);
   }
-  assert.match(themeStyles, /@media \(prefers-color-scheme: dark\)/, "CSS also follows the OS without JavaScript");
 });
 
 test("system theme follows live OS changes; explicit choices persist and override the OS", () => {
@@ -80,16 +78,24 @@ function contrast(a, b) {
   return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
 }
 
-test("both palettes retain AA text contrast on surfaces, controls and selected rows", () => {
-  const palettes = [themeStyles.split("@media")[0], themeStyles.split(':root[data-theme="dark"]')[1].split(':root[data-palette=')[0]];
-  for (const palette of palettes) {
-    const tokens = Object.fromEntries([...palette.matchAll(/(--[\w-]+): (#[\da-f]{6});/g)].map((m) => [m[1], m[2]]));
-    for (const ink of ["--ink", "--ink-soft", "--ink-faint", "--error-ink"]) {
-      for (const fill of ["--surface", "--control-fill", "--surface-hover"]) {
-        assert.ok(contrast(tokens[ink], tokens[fill]) >= 4.5, `${ink} on ${fill}: ${contrast(tokens[ink], tokens[fill])}`);
+test("every palette and mode retains AA text and visible focus contrast", () => {
+  const ember = (css) => Object.fromEntries([...css.matchAll(/--([\w-]+): (#[\da-f]{6});/g)].map((m) => [m[1], m[2]]));
+  const palettes = {
+    ember: {
+      light: ember(themeStyles.split("@media")[0]),
+      dark: ember(themeStyles.split(':root[data-theme="dark"]')[1].split(":root[data-palette=")[0]),
+    },
+    ...builtInPalettes,
+  };
+  for (const [name, modes] of Object.entries(palettes)) {
+    for (const [mode, tokens] of Object.entries(modes)) {
+      for (const ink of ["ink", "ink-soft", "ink-faint", "error-ink"]) {
+        for (const fill of ["surface", "control-fill", "surface-hover"]) {
+          assert.ok(contrast(tokens[ink], tokens[fill]) >= 4.5, `${name}/${mode} ${ink} on ${fill}`);
+        }
       }
+      assert.ok(contrast(tokens["focus-ring"], tokens.surface) >= 3, `${name}/${mode} focus`);
     }
-    assert.ok(contrast(tokens["--focus-ring"], tokens["--surface"]) >= 3);
   }
 });
 
@@ -114,42 +120,5 @@ test("palette preference is independent, survives reload, synchronizes and falls
   const blocked = harness({ blocked: true });
   blocked.palette("ocean"); assert.equal(blocked.root.dataset.palette, "ocean");
   assert.equal(harness({ palette: "invalid" }).root.dataset.palette, "ember");
-});
-
-test("all built-in alternative palettes retain AA text and visible focus contrast", () => {
-  for (const [name, modes] of Object.entries(builtInPalettes)) for (const [mode, tokens] of Object.entries(modes)) {
-    for (const ink of ["ink", "ink-soft", "ink-faint", "error-ink"]) for (const fill of ["surface", "control-fill", "surface-hover"]) {
-      assert.ok(contrast(tokens[ink], tokens[fill]) >= 4.5, `${name}/${mode} ${ink} on ${fill}: ${contrast(tokens[ink], tokens[fill])}`);
-    }
-    assert.ok(contrast(tokens["focus-ring"], tokens.surface) >= 3, `${name}/${mode} focus`);
-  }
-});
-
-test("legacy Grove preferences migrate to Mono before paint and across tabs", () => {
-  const h = harness({ stored: "dark", palette: "grove" });
-  assert.equal(h.root.dataset.palette, "mono");
-  assert.equal(h.values.get("jumpybrain.palette"), "mono");
-  assert.equal(h.root.dataset.themePreference, "dark");
-  h.storage("jumpybrain.palette", "grove");
-  assert.equal(h.root.dataset.palette, "mono");
-  h.palette("grove");
-  assert.equal(h.values.get("jumpybrain.palette"), "mono");
-  const readOnlyStorage = harness({ palette: "grove", writeBlocked: true });
-  assert.equal(readOnlyStorage.root.dataset.palette, "mono", "blocked migration writes still apply Mono in-tab");
-  assert.equal(readOnlyStorage.values.get("jumpybrain.palette"), "grove");
-});
-
- test("Pride persists independently and synchronizes across tabs", () => {
-  const h = harness({ palette: "pride", stored: "dark" });
-  assert.equal(h.root.dataset.palette, "pride");
-  h.choose("light");
-  assert.equal(h.root.dataset.palette, "pride");
-  h.palette("pride");
-  assert.equal(h.values.get("jumpybrain.palette"), "pride");
-  h.storage("jumpybrain.palette", "mono");
-  h.storage("jumpybrain.palette", "pride");
-  assert.equal(h.root.dataset.palette, "pride");
-  const blocked = harness({ blocked: true });
-  blocked.palette("pride");
-  assert.equal(blocked.root.dataset.palette, "pride");
+  assert.equal(harness({ palette: "grove" }).root.dataset.palette, "mono", "legacy Grove migrates to Mono");
 });

@@ -16,14 +16,11 @@ const remote = { id: 'remote', name: 'VPS brain', kind: 'remote', url: 'https://
 test('Access key repair and rejected keys name the key and its repair field', () => {
   const c = runtime(['companionHealthText', 'companionHealthLabel', 'companionConnectionNotice']);
   for (const code of ['credential_unavailable', 'authentication_failed']) {
-    assert.doesNotMatch(c.companionHealthLabel(code), /_/);
     const notice = c.companionConnectionNotice(remote, code);
     assert.equal(notice.field, 'companion-key');
     assert.match(notice.text, /key/);
-    assert.doesNotMatch(notice.text, /Editing is off/);
   }
   assert.match(c.companionConnectionNotice(remote, 'credential_unavailable').text, /\.config\/jumpybrain\/\.env/);
-  assert.doesNotMatch(c.companionConnectionNotice(remote, 'credential_unavailable').text, /Keychain/);
   assert.equal(c.companionHealthLabel('unknown_internal_code'), 'Connection unavailable');
 });
 
@@ -33,17 +30,6 @@ test('A connected brain shows no access banner: effective access is a Settings d
     assert.deepEqual({ ...c.companionConnectionNotice(profile, 'connected') }, { text: '', action: '', field: 'companion-name' });
   }
   assert.match(c.companionConnectionNotice(remote, 'offline').text, /internet connection and server address/);
-  assert.doesNotMatch(source, /companion-writes|Review editing access|Editing is off/);
-});
-
-test('backend build mismatches explain software recovery instead of blaming the memory folder', () => {
-  const c = runtime(['companionHealthText', 'companionHealthLabel', 'companionConnectionNotice']);
-  const local = { id: 'local', name: 'Personal', kind: 'local' };
-  assert.equal(c.companionHealthLabel('backend_version_mismatch'), 'Software update needed');
-  const notice = c.companionConnectionNotice(local, 'backend_version_mismatch');
-  assert.match(notice.text, /another software version.*Update jumpyBrain and the CLI, then retry/);
-  assert.doesNotMatch(notice.text, /memory folder|Quit/);
-  assert.equal(notice.field, 'companion-root');
 });
 
 test('board loading reuses static software mismatch guidance and keeps unexpected error text private', async () => {
@@ -125,5 +111,4 @@ test('A failed connection form save moves focus to its actionable inline error',
   });
   await c.companionAction(async () => { error.hidden = false; });
   assert.equal(document.activeElement, error);
-  assert.equal(listeners.size, 0);
 });

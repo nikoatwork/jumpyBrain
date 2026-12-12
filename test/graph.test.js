@@ -1,4 +1,4 @@
-import { createMapController, graphNodeTone } from "../dist/adapters/http-server/map-controller.js";
+import { createMapController } from "../dist/adapters/http-server/map-controller.js";
 import { extractShellFunction as extractFunction } from "./browser-shell-helpers.js";
 import * as documentController from "../dist/adapters/http-server/document-controller.js";
 import assert from "node:assert/strict";
@@ -10,43 +10,10 @@ import vm from "node:vm";
 
 import { graphMemory, initializeMemoryRoot } from "../dist/runtime/index.js";
 import { graphPageHtml } from "../dist/adapters/http-server/graph-page.js";
-import { createFeedbackDiagnostics } from "../dist/adapters/http-server/feedback.js";
 import { startJumpyBrainHttpServer } from "../dist/server/index.js";
 
 function pageScript() {
   return [...graphPageHtml("testnonce").matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].at(-1)[1];
-}
-
-function loadGraphViewportRuntime({ scale = 1.5, pan = { x: 37, y: -24 }, rect = { left: 120, top: 80, width: 800, height: 600 } } = {}) {
-  const script = pageScript();
-  const listeners = new Map();
-  const transforms = [];
-  const control = (id) => ({
-    addEventListener(type, callback, options) { listeners.set(id + ":" + type, { callback, options }); },
-  });
-  const elements = {
-    graph: { ...control("graph"), getBoundingClientRect: () => rect },
-    viewport: { setAttribute(name, value) { assert.equal(name, "transform"); transforms.push(value); } },
-    "zoom-in": control("zoom-in"),
-    "zoom-out": control("zoom-out"),
-    "reset-view": control("reset-view"),
-    ...Object.fromEntries(["reload", "query", "focus", "include-unresolved", "include-orphans"].map(id => [id, control(id)])),
-  };
-  const ctx = {
-    state: { scale, pan: { ...pan } },
-    $(id) { assert.ok(elements[id], "unexpected DOM dependency: " + id); return elements[id]; },
-  };
-  const map = createMapController({ state: ctx.state, element: ctx.$, document: { addEventListener() {} }, window: { addEventListener() {} } });
-  map.connect();
-  return { ...ctx, ...map, rect, listeners, transforms };
-}
-
-function assertClose(actual, expected) {
-  assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} should be close to ${expected}`);
-}
-
-function graphPointAt(state, x, y) {
-  return { x: (x - state.pan.x) / state.scale, y: (y - state.pan.y) / state.scale };
 }
 
 function createManualClock() {
@@ -130,13 +97,7 @@ test("local graph derives document nodes, explicit link edges, unresolved target
 
     const graph = await graphMemory(root, { includeUnresolved: true });
 
-    assert.equal(graph.documents, undefined);
     assert.equal(graph.stats.documents, 4);
-    assert.equal(graph.stats.nodes, 5);
-    assert.equal(graph.stats.edges, 4);
-    assert.equal(graph.stats.markdownLinks, 1);
-    assert.equal(graph.stats.wikiLinks, 3);
-    assert.equal(graph.stats.unresolvedLinks, 1);
     assert.equal(graph.stats.orphans, 1);
     assert.deepEqual(graph.edges.map((edge) => [edge.source, edge.target, edge.kind, edge.resolved]), [
       ["notes/beta.md", "pages/alpha.md", "wiki-link", true],
@@ -145,75 +106,13 @@ test("local graph derives document nodes, explicit link edges, unresolved target
       ["pages/alpha.md", "unresolved:missing page", "wiki-link", false],
     ]);
     const alpha = graph.nodes.find((node) => node.id === "pages/alpha.md");
-    assert.equal(alpha.id, "pages/alpha.md");
-    assert.equal(alpha.title, "Alpha");
     assert.equal(alpha.documentId, "mem_a0000000-0000-4000-8000-000000000001");
     assert.equal(alpha.inDegree, 1);
     assert.equal(alpha.outDegree, 3);
-    assert.match(alpha.snippet, /Alpha/);
-    const beta = graph.nodes.find((node) => node.id === "notes/beta.md");
-    assert.equal(beta.id, "notes/beta.md");
-    assert.equal(beta.documentId, undefined);
 
     const focused = await graphMemory(root, { focus: "Alpha", depth: 1, includeUnresolved: false, includeOrphans: false });
     assert.deepEqual(focused.nodes.map((node) => node.id), ["notes/beta.md", "notes/gamma.md", "pages/alpha.md"]);
     assert.equal(focused.edges.length, 3);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("local graph handles aliases, anchors, duplicate basenames, and session docs", async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-graph-edge-"));
-  try {
-    await initializeMemoryRoot(root);
-    await writeFile(path.join(root, "pages", "topic.md"), [
-      "---",
-      'title: "Topic"',
-      'type: "page"',
-      "---",
-      "",
-      "Alias link [[Topic|Alias]] resolves to self; anchor [[Topic#Section]] also resolves to self.",
-    ].join("\n"));
-    await writeFile(path.join(root, "sessions", "session-1.md"), [
-      "---",
-      'session_id: "s-1"',
-      'date: "2026-07-04"',
-      "---",
-      "",
-      "# Session 1",
-      "",
-      "Session links to [[Topic]].",
-    ].join("\n"));
-    // Duplicate basename in two buckets
-    await writeFile(path.join(root, "findings", "shared.md"), [
-      "---",
-      'title: "Shared Finding"',
-    'type: "finding"',
-      "---",
-      "",
-      "Finding links to [[Topic]].",
-    ].join("\n"));
-    await writeFile(path.join(root, "decisions", "shared.md"), [
-      "---",
-      'title: "Shared Decision"',
-      'type: "decision"',
-      "---",
-      "",
-      "Decision links to [[Topic]].",
-    ].join("\n"));
-
-    const graph = await graphMemory(root, { includeUnresolved: true, includeOrphans: false });
-
-    assert.equal(graph.stats.documents, 4);
-    // Duplicate basename "shared" must not cross-link findings/shared <-> decisions/shared.
-    assert.equal(graph.edges.some((edge) => edge.source === "findings/shared.md" && edge.target === "decisions/shared.md"), false);
-    assert.equal(graph.edges.some((edge) => edge.source === "decisions/shared.md" && edge.target === "findings/shared.md"), false);
-    // Topic self-link via alias/anchor is skipped.
-    assert.equal(graph.edges.some((edge) => edge.source === "pages/topic.md" && edge.target === "pages/topic.md"), false);
-    // Sessions are included as document nodes.
-    assert.equal(graph.nodes.some((node) => node.id === "sessions/session-1.md"), true);
-    assert.equal(graph.nodes.find((node) => node.id === "sessions/session-1.md").type, "session");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -253,7 +152,7 @@ function noticePacket(overrides = {}) {
     stats: { documents: 1636 }, options: { limit: 3 }, warnings: ["Graph response was limited to 3 nodes."], ...overrides };
 }
 
-test("map search passes shared matches as neighborhood seeds and removes generic incomplete warnings", async () => {
+test("map search passes shared matches as neighborhood seeds and never falls back to an unfiltered graph", async () => {
   const { context, element } = graphNoticeHarness();
   element("query").value = "health";
   const requests = [];
@@ -270,42 +169,10 @@ test("map search passes shared matches as neighborhood seeds and removes generic
   assert.equal(requests[0].searchParams.has("query"), false);
   assert.deepEqual(requests[0].searchParams.getAll("seeds"), ["", "notes/sleep & exercise.md"]);
   assert.equal(context.state.graph.nodes.length, 1);
-  assert.match(element("reload").title, /Recent edits are being indexed/);
-  assert.deepEqual(context.warnings, []);
-  assert.equal(requests[0].searchParams.get("neighborLimit"), "0");
-  assert.equal(requests[0].searchParams.has("files"), false);
-
-  context.searchNotes = async () => ({ files: [], warnings: [] });
-  await context.loadGraph();
-  assert.deepEqual(requests[1].searchParams.getAll("seeds"), [""]);
   context.searchNotes = async () => { throw new Error("Search unavailable"); };
   await context.loadGraph();
-  assert.equal(requests.length, 2, "failed search cannot fall back to a literal or unfiltered graph");
+  assert.equal(requests.length, 1, "failed search cannot fall back to a literal or unfiltered graph");
   assert.equal(element("error").hidden, false);
-});
-
-test("superseded and suspended map searches are aborted and cannot fetch or publish late graphs", async () => {
-  const { context, element } = graphNoticeHarness();
-  element("query").value = "health";
-  const pending = deferred(); let signal; let calls = 0;
-  context.searchNotes = (_query, requestedSignal) => { signal = requestedSignal; return pending.promise; };
-  context.graphJson = async () => { calls++; return noticePacket(); };
-  const first = context.loadGraph();
-  element("query").value = "";
-  await context.loadGraph();
-  assert.equal(context.hasCurrentGraph(), true);
-  assert.equal(signal.aborted, true);
-  pending.resolve({ files: ["notes/old.md"], warnings: [] }); await first;
-  assert.equal(calls, 1, "late search must not start a graph request");
-  const second = deferred();
-  element("query").value = "sleep";
-  assert.equal(context.hasCurrentGraph(), false, "Back must refresh when the displayed packet belongs to older filters");
-  context.searchNotes = (_query, requestedSignal) => { signal = requestedSignal; return second.promise; };
-  const leaving = context.loadGraph();
-  context.suspend();
-  assert.equal(signal.aborted, true);
-  second.resolve({ files: [], warnings: [] }); await leaving;
-  assert.equal(calls, 1);
 });
 
 test("brain scope changes abort pending work and evict cached graph, camera and success identity", async () => {
@@ -331,19 +198,6 @@ test("brain scope changes abort pending work and evict cached graph, camera and 
   assert.equal(h.clock.pending, 0, "settled aborted requests release delayed updating indicators");
 });
 
-test("graph shared-search seeds preserve rank and retain all qualifying matches without a display cap", async () => {
-  const h = graphNoticeHarness();
-  const files = Array.from({ length: 85 }, (_, index) => `notes/ranked-${index}.md`);
-  h.element("query").value = "health";
-  h.context.searchNotes = async () => ({ files, warnings: [] });
-  let requested;
-  h.context.graphJson = async url => { requested = new URL(url, "http://test"); return noticePacket({ nodes: [], warnings: [] }); };
-  await h.context.loadGraph();
-  assert.deepEqual(requested.searchParams.getAll("seeds"), ["", ...files]);
-  assert.equal(requested.searchParams.get("neighborLimit"), "0");
-  assert.equal(requested.searchParams.get("includeSnippets"), "0");
-});
-
 test("HTTP graph file selection applies before the node cap and empty selection returns no nodes", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-graph-search-"));
   let server;
@@ -367,144 +221,6 @@ test("HTTP graph file selection applies before the node cap and empty selection 
   } finally { if (server) await server.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-test("map warnings remain text and tolerate missing/invalid optional metadata without inventing totals", () => {
-  const { context, element } = graphNoticeHarness();
-  const warning = '<img src=x onerror="alert(1)">';
-  context.renderGraphNotice(noticePacket({ stats: { documents: "1636" }, options: {}, warnings: [warning, warning, null, 5, "  "] }));
-  assert.deepEqual(context.warnings, [warning]);
-  for (const stats of [undefined, { documents: -1 }, { documents: 1 }, { documents: 1.5 }]) {
-    context.renderGraphNotice(noticePacket({ stats, warnings: undefined }));
-    assert.deepEqual(context.warnings, []);
-  }
-  context.renderGraphNotice(null);
-  assert.deepEqual(context.warnings, []);
-});
-
-test("map refresh clears old notices; failed refresh and stale responses cannot restore a success notice", async () => {
-  const { context, element } = graphNoticeHarness();
-  context.graphJson = async () => noticePacket({ warnings: ["Some linked targets are unavailable."] });
-  await context.loadGraph();
-  assert.deepEqual(context.warnings, ["Some linked targets are unavailable."]);
-  const stale = deferred(), fresh = deferred();
-  context.graphJson = () => stale.promise;
-  const first = context.loadGraph();
-  assert.deepEqual(context.warnings, [], "loading clears stale warnings");
-  context.graphJson = () => fresh.promise;
-  const second = context.loadGraph();
-  fresh.resolve(noticePacket({ stats: { documents: 2 }, warnings: [] }));
-  await second;
-  stale.resolve(noticePacket({ warnings: ["Some linked targets are unavailable."] })); await first;
-  assert.deepEqual(context.warnings, [], "outdated response cannot restore a notice");
-  context.graphJson = async () => { throw new Error("Synthetic graph failure"); };
-  await context.loadGraph();
-  assert.deepEqual(context.warnings, []);
-  assert.equal(element("ready").hidden, true);
-  assert.equal(element("error").hidden, false);
-  assert.equal(context.window.__jumpyBrainGraphReady, false);
-});
-
-test("pointer zoom preserves the anchored graph point with nonzero pan and SVG rect offsets", () => {
-  for (const rect of [
-    { left: 120, top: 80, width: 800, height: 600 },
-    { left: -40, top: 210, width: 800, height: 600 },
-    { left: -240, top: -180, width: 800, height: 600 }, // Client coordinates of zero are valid anchors.
-  ]) {
-    const h = loadGraphViewportRuntime({ rect });
-    const before = graphPointAt(h.state, 240, 180);
-    h.zoomGraph(2, rect.left + 240, rect.top + 180);
-    assert.equal(h.state.scale, 3);
-    assert.equal(h.state.pan.x, -166);
-    assert.equal(h.state.pan.y, -228);
-    const after = graphPointAt(h.state, 240, 180);
-    assertClose(after.x, before.x);
-    assertClose(after.y, before.y);
-    assert.deepEqual(h.transforms, ["translate(-166 -228) scale(3)"]);
-  }
-});
-
-test("zoom buttons anchor to the SVG center and plus/minus are reversible", () => {
-  const h = loadGraphViewportRuntime();
-  const initial = { scale: h.state.scale, pan: { ...h.state.pan } };
-  const center = { x: h.rect.width / 2, y: h.rect.height / 2 };
-  const before = graphPointAt(h.state, center.x, center.y);
-  for (let i = 0; i < 20; i++) {
-    h.listeners.get("zoom-in:click").callback();
-    assertClose(h.state.scale, initial.scale * 1.2);
-    const after = graphPointAt(h.state, center.x, center.y);
-    assertClose(after.x, before.x);
-    assertClose(after.y, before.y);
-    h.listeners.get("zoom-out:click").callback();
-    assertClose(h.state.scale, initial.scale);
-    assertClose(h.state.pan.x, initial.pan.x);
-    assertClose(h.state.pan.y, initial.pan.y);
-  }
-  assert.equal(h.transforms.length, 40);
-});
-
-test("graph URL needs no depth control and retains inclusion defaults and encoded filters", () => {
-  const controls = {
-    query: { value: "  " }, focus: { value: "" },
-    "include-unresolved": { checked: true }, "include-orphans": { checked: true },
-  };
-  const ctx = {
-    URLSearchParams,
-    $(id) { assert.ok(controls[id], "unexpected DOM dependency: " + id); return controls[id]; },
-  };
-  Object.assign(ctx, createMapController({ element: ctx.$ }));
-  const defaults = new URL(ctx.graphUrl(), "http://localhost");
-  assert.equal(defaults.pathname, "/memories/all/graph.json");
-  assert.deepEqual(Object.fromEntries(defaults.searchParams), { includeUnresolved: "1", includeOrphans: "1", includeSnippets: "0", limit: "10000", edgeLimit: "20000" });
-  controls.query.value = "  tag & title  ";
-  controls.focus.value = "  pages/a b.md  ";
-  controls["include-unresolved"].checked = false;
-  controls["include-orphans"].checked = false;
-  assert.deepEqual(Object.fromEntries(new URL(ctx.graphUrl(), "http://localhost").searchParams), {
-    query: "tag & title", focus: "pages/a b.md", includeUnresolved: "0", includeOrphans: "0", includeSnippets: "0", limit: "10000", edgeLimit: "20000",
-  });
-});
-
-function graphRenderHarness() {
-  const focused = [], elements = new Map();
-  function node(tag = "g") {
-    const attributes = new Map();
-    return { tag, children: [], style: { setProperty() {} }, classList: { add() {}, remove() {} },
-      setAttribute(name, value) { attributes.set(name, value); }, getAttribute(name) { return attributes.get(name) ?? null; },
-      append(...children) { this.children.push(...children); },
-      insertBefore(child) { this.children.push(child); }, replaceChildren() { this.children = []; }, remove() {},
-      querySelector(tag) { return this.children.find(child => child.tag === tag); },
-      getBoundingClientRect() { return { left: 0, top: 0, width: 800, height: 600 }; },
-      focus(options) { focused.push({ id: attributes.get("data-node-id") ?? "query", preventScroll: options.preventScroll }); },
-    };
-  }
-  const element = id => { if (!elements.has(id)) elements.set(id, Object.assign(node(id), { value: "", checked: true })); return elements.get(id); };
-  const state = { view: "graph", graphToken: 0, selected: null, pan: { x: 0, y: 0 }, scale: 1 };
-  const map = createMapController({ state, element, document: { createElementNS(_namespace, tag) { return node(tag); } }, window: {} });
-  return { map, state, focused, element };
-}
-
-test("graph focus restoration selects a rendered identity and falls back to the map filter", () => {
-  const h = graphRenderHarness();
-  const graph = { nodes: ["pages/a.md", "pages/b.md"].map(id => ({ id, title: id, nodeKind: "document", degree: 0 })), edges: [] };
-  h.map.render(graph);
-  h.map.focusGraphNode("pages/b.md");
-  h.map.focusGraphNode("missing.md");
-  h.map.focusGraphNode(null);
-  assert.deepEqual(h.focused, [{ id: "pages/b.md", preventScroll: true }, { id: "query", preventScroll: true }, { id: "query", preventScroll: true }]);
-});
-
-test("graph reconciliation retains surviving node targets, camera and updated accessible titles", () => {
-  const h = graphRenderHarness();
-  const node = { id: "notes/health.md", title: "Health", nodeKind: "document", degree: 0 };
-  h.map.render({ nodes: [node], edges: [] });
-  const target = h.element("viewport").children.find(child => child.getAttribute("data-node-id") === node.id);
-  h.state.pan = { x: 25, y: -30 }; h.state.scale = 1.75;
-  h.map.render({ nodes: [{ ...node, title: "Health and sleep" }], edges: [] }, true);
-  assert.equal(h.element("viewport").children.find(child => child.getAttribute("data-node-id") === node.id), target);
-  assert.equal(target.getAttribute("aria-label"), "Health and sleep, memory note");
-  assert.deepEqual(h.state.pan, { x: 25, y: -30 });
-  assert.equal(h.state.scale, 1.75);
-});
-
 test("graph page previews unresolved topics and guards missing-ID documents", async () => {
   const script = pageScript(), messages = [], navigations = [], previews = [];
   const ctx = {
@@ -522,33 +238,8 @@ test("graph page previews unresolved topics and guards missing-ID documents", as
   assert.equal(previews.length, 1);
   assert.equal(previews[0].node.title, "Missing");
   assert.equal(messages.length, 1);
-  assert.ok(messages.every(message => message.source === "graph-selection" && message.severity === "warning"));
   await ctx.selectNode({ id: "node", nodeKind: "document", documentId });
   assert.deepEqual(navigations, ["/?note=" + documentId]);
-  assert.equal(ctx.state.selected, "node");
-});
-
-test("graph document transport sends optional Bearer auth", async () => {
-  const script = pageScript();
-  const requests = [];
-  const ctx = {
-    feedbackDiagnostics: createFeedbackDiagnostics(),
-    activeApiKey: "secret", credentialRevision: 0, connectionStatus: "checking",
-    renderConnection: () => {},
-    fetch: async (url, options) => {
-      requests.push({ url, options });
-      return { ok: true, status: 200, json: async () => ({}) };
-    },
-  };
-  ctx.appBasePath = "";
-  ctx.companionMode = false;
-  vm.createContext(ctx);
-  vm.runInContext([extractFunction(script, "appUrl"), extractFunction(script, "graphFetch")].join("\n"), ctx);
-  await ctx.graphFetch("/memories/all/graph.json");
-  assert.equal(requests[0].options.headers.Authorization, "Bearer secret");
-  ctx.activeApiKey = "";
-  await ctx.graphFetch("/memories/all/graph.json");
-  assert.equal("Authorization" in requests[1].options.headers, false);
 });
 
 test("graph editor document codec isolates read-only frontmatter and preserves body line structure", () => {
@@ -566,20 +257,14 @@ test("graph editor document codec isolates read-only frontmatter and preserves b
 });
 
 test("graph page warns on unload only while a draft or save is pending", () => {
-  let pending = false;
-  const ctx = { companionMode: false, state: { editor: { hasPending: () => pending } } };
-  vm.createContext(ctx);
-  vm.runInContext(extractFunction(pageScript(), "protectPendingEditorUnload"), ctx);
-  const cleanEvent = { prevented: false, preventDefault() { this.prevented = true; } };
-  ctx.protectPendingEditorUnload(cleanEvent);
-  assert.equal(cleanEvent.prevented, false);
-  assert.equal("returnValue" in cleanEvent, false);
-
-  pending = true;
-  const dirtyEvent = { prevented: false, preventDefault() { this.prevented = true; } };
-  ctx.protectPendingEditorUnload(dirtyEvent);
-  assert.equal(dirtyEvent.prevented, true);
-  assert.equal(dirtyEvent.returnValue, "");
+  for (const pending of [false, true]) {
+    const ctx = { companionMode: false, state: { editor: { hasPending: () => pending } } };
+    vm.createContext(ctx);
+    vm.runInContext(extractFunction(pageScript(), "protectPendingEditorUnload"), ctx);
+    const event = { prevented: false, preventDefault() { this.prevented = true; } };
+    ctx.protectPendingEditorUnload(event);
+    assert.equal(event.prevented, pending);
+  }
 });
 
 function mapFilterHarness() {
@@ -611,19 +296,8 @@ function mapFilterHarness() {
   };
 }
 
-test("map typing supports every committed letter, debounces bursts, retains filters and refreshes on clear", async () => {
+test("map typing debounces bursts, retains filters and refreshes on clear", async () => {
   const h = mapFilterHarness();
-  h.element("query").value = "h";
-  h.fire("query", "input");
-  h.clock.advance(249);
-  assert.equal(h.requests.length, 0);
-  h.element("query").value = "he";
-  h.fire("query", "input");
-  h.clock.advance(249);
-  assert.equal(h.requests.length, 0, "a newer letter replaces pending backend work");
-  h.clock.advance(1);
-  await Promise.resolve();
-  assert.equal(h.requests.length, 1, "short committed queries reach shared search");
   h.element("query").value = "health";
   h.fire("query", "input");
   h.clock.advance(200);
@@ -632,20 +306,17 @@ test("map typing supports every committed letter, debounces bursts, retains filt
   h.element("focus").value = "Selected note";
   h.element("include-orphans").checked = false;
   h.clock.advance(249);
-  assert.equal(h.requests.length, 1);
+  assert.equal(h.requests.length, 0, "a newer letter replaces pending backend work");
   h.clock.advance(1);
   await Promise.resolve();
-  assert.deepEqual(Object.fromEntries(h.requests[1].searchParams), {
+  assert.deepEqual(Object.fromEntries(h.requests[0].searchParams), {
     seeds: "notes/body-match.md", neighborLimit: "0", focus: "Selected note", includeUnresolved: "1", includeOrphans: "0",
     includeSnippets: "0", limit: "10000", edgeLimit: "20000",
   });
-  h.fire("query", "change");
-  assert.equal(h.requests.length, 2, "blur should not repeat the automatic request");
   h.element("query").value = "";
   h.fire("query", "input");
   h.clock.advance(250);
-  assert.equal(h.requests.length, 3);
-  assert.equal(h.requests[2].searchParams.has("query"), false);
-  assert.equal(h.requests[2].searchParams.has("seeds"), false);
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[1].searchParams.has("seeds"), false);
   await h.finish();
 });

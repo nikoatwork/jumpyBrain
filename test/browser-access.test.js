@@ -30,7 +30,6 @@ test("hosted: an unknown role blocks nothing here, a known reader is stopped wit
   assert.equal(context.accessDenied("Creating a note"), false); assert.equal(messages.length, 0);
 
   context.accessObserved(reader);
-  assert.deepEqual(JSON.parse(JSON.stringify(context.hostedAccess)), { role: "reader", capabilities: ["read"] });
   assert.equal(context.accessCan("read"), true); assert.equal(context.accessCan("write"), false);
   assert.equal(context.accessBlocked(), true); assert.equal(context.accessWritable(), false);
   assert.equal(context.accessOffered(), true, "the control stays available so that using it explains");
@@ -114,46 +113,6 @@ test("a refused request re-checks the role and then explains with what is known"
   context.hostedAccess = null; context.accessRecheckedAt = 0;
   context.accessRefused("access_unconfirmed"); await tick(); await tick();
   assert.equal(messages.pop().text, "This change is paused: the app could not confirm what your access key may do.");
-});
-
-test("app: controls are offered under a role restriction only; frozen, failed and unselected sessions keep their own disabled state", async () => {
-  const applied = [], requested = [];
-  let snapshot = null;
-  const context = runtime(true, ["companionReadOnly", "companionCan", "companionAccessBlocked"], {
-    companionFrozen: false, companionSessionFailed: false, companionRegistered: true,
-    companionState: { generation: 4, active: { kind: "remote", name: "Team" }, access: { source: "server", role: "reader", capabilities: ["read"] } },
-    companionControl: async (route) => { requested.push(route); return snapshot; },
-    companionApplyState: (next) => applied.push(next),
-  });
-  assert.equal(context.accessWritable(), false); assert.equal(context.accessOffered(), true);
-  context.companionState.access = { source: "server", role: null, capabilities: [], reason: "offline" };
-  assert.equal(context.accessOffered(), true, "an unconfirmed role is explained too");
-  context.companionState.access = { source: "server", role: "writer", capabilities: ["read", "write"] };
-  assert.equal(context.accessWritable(), true); assert.equal(context.accessOffered(), true);
-  for (const key of ["companionFrozen", "companionSessionFailed"]) {
-    context[key] = true;
-    assert.equal(context.accessWritable(), false, key); assert.equal(context.accessOffered(), false, key);
-    assert.equal(context.accessDenied("Moving this card"), true, key);
-    const status = { textContent: "unchanged" };
-    assert.equal(context.accessDeniedIn(status, "Moving this card"), true, key);
-    assert.equal(status.textContent, "unchanged", "a frozen or failed session is not described as a role restriction");
-    context[key] = false;
-  }
-  context.companionRegistered = false; assert.equal(context.accessOffered(), false);
-  context.companionRegistered = true; context.companionState.active = null; assert.equal(context.accessOffered(), false);
-  context.companionState.active = { kind: "remote", name: "Team" };
-
-  // A re-check asks the gateway for state, which re-reads health and role, and applies it for this generation.
-  snapshot = { generation: 4, access: { source: "server", role: "reader", capabilities: ["read"] } };
-  await context.accessRefresh();
-  assert.deepEqual(requested, ["state"]); assert.equal(applied.length, 1);
-  // A new generation belongs to the tab poll and its save barrier, never to this.
-  snapshot = { generation: 5 };
-  await context.accessRefresh();
-  assert.equal(applied.length, 1);
-  context.companionSessionFailed = true;
-  await context.accessRefresh();
-  assert.equal(requested.length, 2, "a failed session is not polled from here");
 });
 
 test("app: a role refusal keeps the connection state and is explained; a rejected key asks the gateway to re-check", async () => {

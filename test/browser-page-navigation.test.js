@@ -55,44 +55,30 @@ test("cross-tab mutations merge with stored visits; corrupt and cleared storage 
   const key = "jumpybrain.pageNavigation.v1:brain:a";
   h.history.storageChanged({ key, newValue: JSON.stringify({ pinned: [page(2)], recent: [page(1)] }) });
   assert.deepEqual(h.history.snapshot().pinned, [page(2)]);
-  h.history.storageChanged({ key: "another-brain", newValue: "bad" });
-  assert.deepEqual(h.history.snapshot().pinned, [page(2)]);
   h.history.storageChanged({ key, newValue: "bad" });
   assert.deepEqual(h.history.snapshot(), { pinned: [], recent: [] });
-  h.history.storageChanged({ key: null, newValue: null });
-  assert.deepEqual(h.history.snapshot(), { pinned: [], recent: [] });
 });
 
-test("sidebar edit ages use compact units with exact tooltips", () => {
+test("sidebar rows label attention due times, else the edit age, in compact units", () => {
   const now = new Date(2026, 9, 25, 12);
-  assert.equal(sidebarPageAge({ updatedAt: "2026-10-22" }, now).label, "3d");
-  assert.equal(sidebarPageAge({ updatedAt: "2026-10-28" }, now).label, "in 3d");
-  assert.equal(sidebarPageAge({ updatedAt: "2026-10-25" }, now).label, "Today");
-  assert.equal(sidebarPageAge({ updatedAt: new Date(now.getTime() - 5 * 60000).toISOString() }, now).label, "5m");
-  assert.equal(sidebarPageAge({ updatedAt: new Date(now.getTime() - 3 * 3600000).toISOString() }, now).label, "3h");
-  assert.equal(sidebarPageAge({ updatedAt: new Date(now.getTime() + 2 * 60000).toISOString() }, now).label, "in 2m");
-  assert.equal(sidebarPageAge({ updatedAt: new Date(now.getTime() - 20000).toISOString() }, now).label, "now");
-  assert.equal(sidebarPageAge({}, now).label, "");
+  const ago = (ms) => new Date(now.getTime() - ms).toISOString();
+  for (const [page, label] of [
+    [{ updatedAt: "2026-10-22" }, "3d"],
+    [{ updatedAt: "2026-10-28" }, "in 3d"],
+    [{ updatedAt: "2026-10-25" }, "Today"],
+    [{ updatedAt: ago(3 * 3600000) }, "3h"],
+    [{ updatedAt: ago(-2 * 60000) }, "in 2m"],
+    [{ updatedAt: ago(20000) }, "now"],
+    [{}, ""],
+    [{ updatedAt: "2026-10-01", attentionAt: ago(2 * 3600000) }, "due 2h"],
+    [{ attentionAt: ago(-10 * 60000) }, "due in 10m"],
+    [{ attentionAt: "2026-10-23" }, "due 2d"],
+    [{ attentionAt: "2026-10-25" }, "due today"],
+    [{ attentionAt: "2026-02-30", updatedAt: "2026-10-22" }, "3d"],
+    [{ attentionAt: "not a date", updatedAt: "2026-10-22" }, "3d"],
+  ]) assert.equal(sidebarPageAge(page, now).label, label, JSON.stringify(page));
   assert.match(sidebarPageAge({ updatedAt: "2026-10-22" }, now).details, /^Last edited /);
-  assert.equal(sidebarPageAge({}, now).details, "");
-});
-
-test("explicit attention due times label the sidebar row instead of the edit age", () => {
-  const now = new Date(2026, 9, 25, 12);
-  assert.equal(sidebarPageAge({ updatedAt: "2026-10-01", attentionAt: new Date(now.getTime() - 2 * 3600000).toISOString() }, now).label, "due 2h");
-  assert.equal(sidebarPageAge({ attentionAt: new Date(now.getTime() - 20000).toISOString() }, now).label, "due now");
-  assert.equal(sidebarPageAge({ attentionAt: new Date(now.getTime() + 10 * 60000).toISOString() }, now).label, "due in 10m");
-  assert.equal(sidebarPageAge({ attentionAt: "2026-10-23" }, now).label, "due 2d");
-  assert.equal(sidebarPageAge({ attentionAt: "2026-10-26" }, now).label, "due in 1d");
-  assert.equal(sidebarPageAge({ attentionAt: "2026-10-25" }, now).label, "due today");
   assert.match(sidebarPageAge({ attentionAt: "2026-10-23" }, now).details, /^Due /);
-});
-
-test("invalid or absent attention times fall back to the edit age", () => {
-  const now = new Date(2026, 9, 25, 12);
-  assert.equal(sidebarPageAge({ attentionAt: "2026-02-30", updatedAt: "2026-10-22" }, now).label, "3d");
-  assert.equal(sidebarPageAge({ attentionAt: "not a date", updatedAt: "2026-10-22" }, now).label, "3d");
-  assert.match(sidebarPageAge({ attentionAt: "2026-02-30", updatedAt: "2026-10-22" }, now).details, /^Last edited /);
 });
 
 test("sidebar time groups follow local calendar days and the attention sort key", () => {

@@ -1436,7 +1436,6 @@ const sidebarPages = JumpyBrainBrowser.installPageNavigation({
   attentionScope: () => activeApiKey ? String(credentialRevision) + ":" + (companionMode ? String(companionState?.generation) : "hosted") : null,
   enabled: () => state.view !== "settings" && (!companionMode || (companionRegistered && !companionFrozen && !companionSessionFailed)),
   writable: () => Boolean(activeApiKey) && accessOffered() && !documentActions?.isBusy(),
-  fetchPreview: (id, signal) => readGraphDocument(id, { signal }),
   fetchAttention: (signal) => graphJson("/memories/all/attention", { signal }),
   onAttentionUpdated: () => noteAttention.sync(),
   onAction: (action, page, anchor) => { if (!accessDenied(action === "snooze" ? "Snoozing this note" : action === "settle" ? "Settling this note" : "Bringing this note back")) noteAttention.act(action, page, anchor); },

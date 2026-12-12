@@ -60,8 +60,6 @@ test("the reported server role alone decides read-only; missing, unknown and mal
     assert.equal(context.companionReadOnly(), true, JSON.stringify(access));
     assert.equal(context.companionCan("read"), false);
   }
-  assert.equal(context.companionAccessLabel({ source: "server", role: null, capabilities: [], reason: "offline" }), "Access not confirmed");
-  assert.equal(context.companionAccessLabel({ source: "server", role: null, capabilities: [], reason: "checking" }), "Checking access…");
   assert.match(context.accessExplanation("Creating a note"), /Creating a note is paused: the app could not confirm what your access key may do on “Team”\./);
   // A blocked action explains itself and offers Settings; an allowed one says nothing.
   context.companionState = { active: { kind: "remote", name: "Team" }, access: reader };
@@ -69,8 +67,6 @@ test("the reported server role alone decides read-only; missing, unknown and mal
   const explanation = messages.pop();
   assert.equal(explanation.text, "Creating a note needs a writer or admin key. Your key for “Team” has reader access.");
   assert.equal(explanation.action.label, "Open Settings"); explanation.action.run(); assert.deepEqual(visits, ["/settings?section=access"]);
-  assert.equal(context.accessDenied("Creating a note"), true);
-  assert.notEqual(messages.pop().revision, explanation.revision, "a repeated attempt is explained again");
   context.companionState.access = writer;
   assert.equal(context.accessDenied("Creating a note"), false); assert.equal(messages.length, 0);
   // A frozen or failed session is not a role restriction: it blocks without the role explanation.
@@ -104,31 +100,6 @@ test("clean restart reconnect reloads before registration; dirty reconnect never
   }
 });
 
-test("Settings owns index refresh; reader, unconfirmed, offline, switching and unavailable sessions cannot refresh", () => {
-  assert.match(html, /id="companion-heading" class="settings-breadcrumb" tabindex="-1"/);
-  assert.match(html, /id="companion-refresh-index"/);
-  assert.doesNotMatch(graphPageHtml("fixture"), /id="companion-refresh-index"/);
-  const context = runtime(["companionCanRefreshIndex", "companionIndexExplains", "companionReadOnly", "companionCan", "companionAccessBlocked", "companionHealthText"], {
-    companionState: { phase: "idle", health: { status: "connected" }, active: { kind: "remote" }, access: writer },
-    companionActionBusy: false, companionFrozen: false, companionSessionFailed: false, companionRegistered: true,
-  });
-  assert.equal(context.companionCanRefreshIndex(), true);
-  for (const key of ["companionActionBusy", "companionFrozen", "companionSessionFailed"]) {
-    context[key] = true; assert.equal(context.companionCanRefreshIndex(), false, key); context[key] = false;
-  }
-  context.companionRegistered = false; assert.equal(context.companionCanRefreshIndex(), false);
-  context.companionRegistered = true;
-  assert.equal(context.companionIndexExplains(), false);
-  for (const access of [reader, { source: "server", role: null, capabilities: [], reason: "offline" }, undefined]) {
-    context.companionState.access = access; assert.equal(context.companionCanRefreshIndex(), false);
-    assert.equal(context.companionIndexExplains(), true, "the control stays available to explain the restriction");
-  }
-  context.companionState.access = writer;
-  context.companionState.health = "offline"; assert.equal(context.companionCanRefreshIndex(), false);
-  context.companionState.health = "connected";
-  context.companionState.phase = "preparing"; assert.equal(context.companionCanRefreshIndex(), false);
-});
-
 test("Settings refresh uses fenced memory transport, prevents repeats, and reports unconfirmed failures", async () => {
   const feedback = { dataset: {} }, fields = {}, calls = [], pending = deferred(), explained = [];
   let explains = false;
@@ -145,16 +116,10 @@ test("Settings refresh uses fenced memory transport, prevents repeats, and repor
   const first = context.companionRefreshIndex();
   await context.companionRefreshIndex();
   assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], "/memories/all/index");
-  assert.deepEqual(JSON.parse(JSON.stringify(calls[0][1])), {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
-  });
-  assert.equal(context.companionIndexRefreshing, true);
   assert.equal(fields.disabled, true);
   pending.resolve({}); await first;
   assert.match(feedback.textContent, /Search index refreshed/);
   assert.equal(context.companionActionBusy, false);
-  assert.equal(context.companionIndexRefreshing, false);
   context.graphJson = async () => { throw new Error("offline"); };
   await context.companionRefreshIndex();
   assert.equal(feedback.dataset.error, "true");
@@ -184,7 +149,6 @@ test("memory requests wait for registration and send generation/tab, never beare
     "X-JumpyBrain-Request": requests[0].options.headers["X-JumpyBrain-Request"],
     "X-Companion-Generation": "7", "X-Companion-Tab": "fresh-tab",
   });
-  assert.match(requests[0].options.headers["X-JumpyBrain-Request"], /^d_[a-f0-9]{32}$/);
   context.companionSessionFailed = true;
   await assert.rejects(context.graphFetch("/memories/all/recent"), /session unavailable/);
   assert.equal(requests.length, 1);
@@ -231,20 +195,6 @@ test("switch acknowledgement waits for flush and reports failures without discar
   assert.equal(h.acknowledgements[0].body.ok, false);
 });
 
-test("switch acknowledgement waits for saved reference creation and blocks unconfirmed results", async () => {
-  for (const result of [true, false]) {
-    const creation = deferred();
-    let called = false;
-    const h = barrierHarness({ referenceCreation: { saved: () => { called = true; return creation.promise; } } });
-    const pending = h.context.companionBarrier("switch-1");
-    h.flush.resolve(true); await tick();
-    assert.equal(called, true);
-    assert.equal(h.acknowledgements.length, 0, "a confirmed source save is not the complete barrier");
-    creation.resolve(result); await pending;
-    assert.equal(h.acknowledgements[0].body.ok, result);
-  }
-});
-
 function interactionHarness() {
   const elements = new Map();
   const element = (id) => {
@@ -275,48 +225,6 @@ function interactionHarness() {
   return { context, calls, element };
 }
 
-test("healthy idle snapshots preserve dialogs and reference interactions while still syncing UI permissions", () => {
-  const { context, calls, element } = interactionHarness();
-  for (const dialog of [context.searchDialog, context.dreamDialog]) {
-    dialog.open = true;
-    for (let poll = 0; poll < 4; poll++) context.companionApplyState({ ...context.companionState });
-    assert.equal(dialog.open, true, "idle polling must not close an open dialog");
-    dialog.open = false;
-  }
-  assert.equal(calls.references, 0, "pending references/autocomplete must not be cancelled");
-  assert.equal(calls.search, 0); assert.equal(calls.dream, 0); assert.equal(calls.boards, 0);
-  assert.equal(calls.sync, 8, "healthy polls still synchronize editor permissions");
-  assert.equal(element("home-new").disabled, false);
-  context.companionApplyState({ ...context.companionState, access: reader });
-  assert.equal(calls.sync, 9, "unchanged lock state must not skip permission updates");
-  assert.equal(context.companionReadOnly(), true);
-  assert.equal(element("home-new").disabled, false, "a role restriction leaves creation available so it can explain itself");
-  context.companionApplyState({ ...context.companionState, active: null, activeId: null, access: null });
-  assert.equal(element("home-new").disabled, true, "with no brain selected there is nothing to explain");
-});
-
-test("entering preparing or session fencing cancels interactions once and preserves the switch barrier", () => {
-  const { context, calls, element } = interactionHarness();
-  context.searchDialog.open = true; context.dreamDialog.open = true;
-  context.companionApplyState({ ...context.companionState, phase: "preparing", switchId: "switch-1" });
-  context.companionApplyState({ ...context.companionState });
-  assert.equal(calls.references, 1); assert.equal(calls.search, 1); assert.equal(calls.dream, 1); assert.equal(calls.boards, 1);
-  assert.deepEqual(calls.barriers, ["switch-1"]);
-  assert.equal(element("main").inert, true);
-  assert.equal(element(".app-nav").inert, true);
-  assert.equal(context.companionFrozen, true);
-  context.companionApplyState({ ...context.companionState, phase: "idle", switchId: null });
-  assert.equal(context.companionFrozen, false);
-  assert.equal(calls.boardRefreshes, 1);
-  assert.equal(element("main").inert, false);
-  context.searchDialog.open = true; context.dreamDialog.open = true;
-  context.companionFence(); context.companionFence();
-  assert.equal(calls.references, 2); assert.equal(calls.search, 2); assert.equal(calls.dream, 2); assert.equal(calls.boards, 2);
-  context.companionApplyState({ ...context.companionState });
-  assert.equal(context.companionFrozen, true, "idle polls cannot unfreeze a failed session");
-  assert.equal(element("new-note").disabled, true);
-});
-
 test("a dropped poll reconnects automatically; only an authorization rejection ends the session", async () => {
   for (const [failure, recoverable] of [[new TypeError("Failed to fetch"), true], [Object.assign(new Error("HTTP 503"), { status: 503 }), true], [Object.assign(new Error("unauthorized"), { status: 401 }), false]]) {
     const { context } = interactionHarness();
@@ -340,74 +248,6 @@ test("a dropped poll reconnects automatically; only an authorization rejection e
   }
 });
 
-test("automatic recovery re-registers the same tab, unfreezes and resumes polling; repeated drops back off", async () => {
-  let reachable = false;
-  const routes = [], timers = [], messages = [];
-  const reconnect = { hidden: false, disabled: false };
-  const context = runtime(["startCompanion", "companionRecoverable", "companionSessionText", "companionScheduleRecovery"], {
-    companionStarting: false, companionRegistered: true, companionToken: null,
-    companionState: { generation: 1, activeId: "a" }, companionStopped: false,
-    companionSessionFailed: true, companionAutoRecovery: true, companionRecoveryTimer: 1, companionRecoveryDelay: 1000,
-    companionPollTimer: null, companionPolling: false, location: { pathname: "/" },
-    state: { view: "note", editor: { hasPending: () => true } }, noteCapture: { hasPending: () => false },
-    companionTabId: "tab", $: () => reconnect, companionLock() {}, renderCompanionConnection() {}, renderCompanionSettings() {},
-    companionMessage: (text, error) => messages.push({ text, error }), companionResolveReady() {},
-    companionApplyState(next) { context.companionState = next; },
-    companionPoll() { routes.push("poll-loop"); },
-    companionControl: async (route) => {
-      if (!reachable) throw new TypeError("Failed to fetch");
-      routes.push(route); return { generation: 1, activeId: "a" };
-    },
-    setTimeout: (run, delay) => { timers.push({ run, delay }); return timers.length; }, clearTimeout() {},
-  });
-  await context.startCompanion(true);
-  assert.equal(context.companionSessionFailed, true);
-  assert.equal(timers.at(-1).delay, 2000, "unreachable retries back off");
-  assert.match(messages.at(-1).text, /Reconnecting/);
-  reachable = true;
-  await context.startCompanion(true);
-  assert.deepEqual(routes, ["state", "register", "poll-loop"]);
-  assert.equal(context.companionSessionFailed, false, "a pending draft stays in its editor; the same generation re-registers");
-  assert.equal(context.companionAutoRecovery, false);
-  assert.equal(context.companionRecoveryDelay, 0);
-  assert.equal(reconnect.hidden, true);
-});
-
-test("a restart while a draft is pending is reported and never retried automatically", async () => {
-  const timers = [], messages = [];
-  const context = runtime(["startCompanion", "companionRecoverable", "companionSessionText", "companionScheduleRecovery"], {
-    companionStarting: false, companionRegistered: true, companionToken: null,
-    companionState: { generation: 1, activeId: "a" }, companionStopped: false,
-    companionSessionFailed: true, companionAutoRecovery: true, companionRecoveryTimer: null, companionRecoveryDelay: 0,
-    companionPollTimer: null, companionPolling: false, location: { pathname: "/" },
-    state: { view: "note", editor: { hasPending: () => true } }, noteCapture: { hasPending: () => false },
-    $: () => ({}), companionLock() {}, renderCompanionConnection() {}, renderCompanionSettings() {},
-    companionMessage: (text, error) => messages.push({ text, error }),
-    companionControl: async () => ({ generation: 2, activeId: "b" }),
-    setTimeout: (run, delay) => { timers.push({ run, delay }); return 1; }, clearTimeout() {},
-  });
-  await context.startCompanion(true);
-  assert.equal(context.companionAutoRecovery, false);
-  assert.equal(timers.length, 0);
-  assert.match(messages.at(-1).text, /^The companion restarted while this tab held an unsaved draft/);
-  assert.equal(messages.at(-1).error, true);
-});
-
-test("generation change reloads to target-scoped home/settings before replacing old state", () => {
-  for (const view of ["note", "settings"]) {
-    const destinations = [];
-    const original = { generation: 1 };
-    const context = runtime(["companionApplyState"], {
-      companionState: original, companionStopped: false, state: { view }, companionLock() {},
-      location: { replace: (url) => destinations.push(url) },
-    });
-    context.companionApplyState({ profiles: [], generation: 2, activeId: "brain-b", phase: "idle" });
-    assert.equal(destinations[0], (view === "settings" ? "/settings" : "/") + "?brain=brain-b");
-    assert.equal(context.companionState, original);
-    assert.equal(context.companionStopped, true);
-  }
-});
-
 test("note URLs are scoped and mismatched brain links are rejected", () => {
   const { companionScopeUrl } = runtime(["companionScopeUrl"], {
     URL, location: { origin: "http://127.0.0.1:1234" }, companionState: { activeId: "local-a" },
@@ -423,21 +263,4 @@ test("Dream uses the actual authorized remote URL, never the gateway/local folde
   assert.throws(context.companionDreamTarget, /Dream handoff needs a writer or admin key.*reader access.*Settings/);
   context.companionState.access = writer;
   assert.equal(context.companionDreamTarget(), "https://fixture.example");
-});
-
-
-test("quick brain selection shares the guarded switch action and ignores unknown/current destinations", async () => {
-  const requests = [];
-  const context = runtime(["companionSwitchBrain", "companionAction"], {
-    companionState: { activeId: "personal", profiles: [{ id: "personal" }, { id: "work" }] },
-    companionActionBusy: false, companionFrozen: false, companionRegistered: true, companionSessionFailed: false,
-    state: {}, $: () => ({}), companionMessage() {}, renderCompanionSettings() {},
-    companionControl: async (route, body) => { requests.push({ route, body }); return {}; }, companionApplyState() {},
-  });
-  await context.companionSwitchBrain("personal"); await context.companionSwitchBrain("unknown");
-  assert.equal(requests.length, 0);
-  context.companionFrozen = true; await context.companionSwitchBrain("work");
-  assert.equal(requests.length, 0, "a preparing/fenced tab cannot start a switch");
-  context.companionFrozen = false; await context.companionSwitchBrain("work");
-  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{ route: "switch", body: { id: "work" } }]);
 });

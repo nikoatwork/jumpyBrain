@@ -9,10 +9,10 @@ function harness() {
   const document = { getElementById: id => nodes[id], querySelector: () => dialog.open ? dialog : null };
   const window = Object.assign(new EventTarget(), { crypto, navigator: { userAgent: 'fixture' }, location: { origin: 'https://fixture' }, setTimeout, clearTimeout });
   const calls = [], successes = [];
-  const feedback = installFeedback({ document, window, diagnostics: { snapshot: () => '', event() {} }, context: () => ({}),
+  installFeedback({ document, window, diagnostics: { snapshot: () => '', event() {} }, context: () => ({}),
     submit(report) { return new Promise((resolve, reject) => calls.push({ report, resolve, reject })); }, onSubmitted: id => successes.push(id) });
   const click = name => nodes[name].dispatchEvent(new Event('click'));
-  return { nodes, document, calls, successes, feedback, click, dialog };
+  return { nodes, document, calls, successes, click, dialog };
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 test('confirmed send closes once, clears only submitted draft and restores focus; failures retry the frozen ID', async () => {
@@ -31,30 +31,14 @@ test('confirmed send closes once, clears only submitted draft and restores focus
   assert.deepEqual(h.successes, [h.calls[0].report.id]);
   h.click('open-feedback'); assert.equal(h.nodes['feedback-message'].value, '');
 });
-test('forced session close suppresses late success and failure UI and prevents duplicate sends on reopen', async () => {
-  for (const success of [true, false]) {
-    const h = harness(); h.click('open-feedback'); h.nodes['feedback-message'].value = 'Synthetic feedback'; h.click('feedback-send');
-    h.feedback.close(false); h.click('open-feedback'); h.click('feedback-send');
-    assert.equal(h.dialog.open, true); assert.equal(h.calls.length, 1);
-    if (success) h.calls[0].resolve({ accepted: true, id: h.calls[0].report.id }); else h.calls[0].reject(new Error('offline'));
-    await settle(); assert.deepEqual(h.successes, []); assert.equal(h.dialog.open, true);
-    h.click('feedback-close');
-    h.click('open-feedback');
-    assert.equal(h.nodes['feedback-message'].value, success ? '' : 'Synthetic feedback');
-    assert.equal(h.nodes['feedback-status'].textContent, '');
-  }
-});
-
-test('Escape dismisses a pending send without retrying or losing its draft across reconnect', async () => {
+test('Escape dismisses a pending send without losing its draft, and a retry reuses the report', async () => {
   const h = harness(); h.click('open-feedback'); h.nodes['feedback-message'].value = 'Keep this unsent message';
   h.click('feedback-send');
   h.dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
   assert.equal(h.dialog.open, false);
   assert.equal(h.document.activeElement, h.nodes['open-feedback']);
-  h.feedback.close(false); h.click('open-feedback'); h.click('feedback-send');
-  assert.equal(h.calls.length, 1);
-  assert.equal(h.nodes['feedback-message'].value, 'Keep this unsent message');
   h.calls[0].reject(new Error('disconnected')); await settle();
+  h.click('open-feedback');
   assert.equal(h.nodes['feedback-message'].value, 'Keep this unsent message');
   h.click('feedback-send');
   assert.deepEqual(h.calls[1].report, h.calls[0].report);

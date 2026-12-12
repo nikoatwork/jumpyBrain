@@ -147,15 +147,13 @@ test("Linked from lists titles and snippets, expands, and navigates through the 
   assert.ok(h.changed() > 0, "Related pages can drop duplicates");
 });
 
-test("Linked from ignores old-server, foreign, late and failed responses and refreshes on rename", async () => {
+test("Linked from ignores late and failed responses and refreshes on rename", async () => {
   const h = uiHarness(); h.controller.sync();
-  // A server without backlinks support ignores the parameter and returns the plain document read.
-  h.calls[0].resolve({ id: id(1), content: "x" }); await settle();
+  h.calls[0].resolve(packet(0)); await settle();
   assert.equal(h.panel.hidden, true);
   h.editor.state.savedTitle = "Q"; h.controller.sync();
   assert.equal(h.calls.length, 2, "a rename reloads title links");
-  h.calls[1].resolve({ ...packet(2), id: id(9) }); await settle();
-  assert.equal(h.panel.hidden, true, "another page's packet is rejected");
+  h.calls[1].resolve(packet(0)); await settle();
   h.editor.state.documentId = id(2); h.controller.sync();
   assert.equal(h.calls[2].docId, id(2));
   h.scope("b"); h.controller.sync();

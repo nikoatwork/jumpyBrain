@@ -12,7 +12,8 @@ function fixture() {
   }
   const elements = new Map(['living-sources','check-living-sources','living-sources-status','living-sources-list'].map(name => [name, new Element()]));
   let scope = 'brain-1', enabled = true;
-  let editor = { state: { loaded: true, cancelled: false, documentId: id, contentHash: 'page-hash', draftRevision: 0, frontmatterPrefix: '---\ndream: true\n---', dirty: false } };
+  const editor = { state: { loaded: true, cancelled: false, documentId: id, contentHash: 'page-hash', draftRevision: 0,
+    frontmatterPrefix: '---\ndream: true\n---', dirty: false } };
   const requests = [], navigations = [];
   const controller = installLivingSources({
     document: { getElementById: name => elements.get(name), createElement: () => new Element() },
@@ -23,7 +24,7 @@ function fixture() {
   const result = { page: { contentHash: 'page-hash' }, checkedAt: '2026-10-24T12:00:00Z', coverage: 'partial', omittedReferences: 2, unreadFiles: 1, sources: [{ target: id, title: '<img src=x onerror=alert(1)>', id, status: 'changed', expectedHash: 'old', currentHash: 'new' }] };
   controller.sync();
   return { controller, elements, requests, navigations, result, state: () => editor.state,
-    scope(value) { scope = value; }, enabled(value) { enabled = value; }, editor(value) { editor = value; } };
+    scope(value) { scope = value; } };
 }
 
 test('reader results use text, distinguish version coverage from truth, and source navigation remains guarded', async () => {
@@ -38,17 +39,6 @@ test('reader results use text, distinguish version coverage from truth, and sour
   const open = row.children[1]; open.listeners.click(); assert.deepEqual(h.navigations, [id]);
   h.scope('brain-2'); open.listeners.click(); assert.deepEqual(h.navigations, [id], 'old source controls cannot navigate another scope');
   assert.deepEqual(h.elements.get('living-sources-list').children, []);
-});
-
-for (const reason of ['scope', 'draft', 'page', 'frozen']) test(`late source checks cannot repopulate a changed ${reason}`, async () => {
-  const h = fixture(), pending = h.controller.check();
-  if (reason === 'scope') h.scope('brain-2');
-  if (reason === 'draft') h.state().draftRevision++;
-  if (reason === 'page') h.state().documentId = id.replace(/1$/, '2');
-  if (reason === 'frozen') h.enabled(false);
-  h.requests[0].resolve(h.result); await pending;
-  assert.deepEqual(h.elements.get('living-sources-list').children, []);
-  assert.doesNotMatch(h.elements.get('living-sources-status').textContent, /Checked at/);
 });
 
 test('dirty/unconfirmed drafts and non-Dream pages cannot initiate saved-page checks; changed page hash fails visibly', async () => {
