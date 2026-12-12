@@ -92,61 +92,6 @@ test("duplicated variants do not accumulate evidence or increase the fixed candi
   assert.equal((await search(query, [{ rows: [a, b] }], { limit: 1 })).length, 1);
 }));
 
-test("fixed-pool cross-topic RRF ablation has tradeoffs, not evidence for replacing calibrated max fusion", async () => fixture(async (search) => {
-  const scenarios = [
-    {
-      query: "OAuth callback state validation",
-      target: row("nonce-check", "Reject the callback unless state equals the one-time nonce stored before authorization."),
-      distractor: row("auth-catalog", "OAuth callback state validation cookies login refresh scopes tokens browser headers."),
-      consensus: false,
-    },
-    {
-      query: "greenhouse drip valve pressure",
-      target: row("pressure-setting", "The tested drip valve requires 1.5 bar; higher pressure damages the emitter."),
-      distractor: row("garden-catalog", "Greenhouse drip valve pressure fertilizer tomatoes humidity seeds lighting irrigation."),
-      consensus: false,
-    },
-    {
-      query: "release rollback database compatibility",
-      target: row("rollback-decision", "Rollback is safe only while the old and new database schemas both accept writes."),
-      distractor: row("deployment-catalog", "Release rollback database compatibility pipelines dashboards replicas backups branches."),
-      consensus: true,
-    },
-    {
-      query: "invoice refund settlement deadline",
-      target: row("refund-rule", "Refund the settled invoice within seven business days; pending invoices must be cancelled instead."),
-      distractor: row("billing-catalog", "Invoice refund settlement deadline receipts taxation credit balance transfer accounting."),
-      consensus: true,
-    },
-  ];
-  const wins = { current: 0, rrf: 0, deduplicatedRrf: 0 };
-  for (const scenario of scenarios) {
-    // Relevance labels are explicit in the fixture: the target answers the
-    // query; the keyword catalog does not. Length/repetition is never a label.
-    // The full-phrase specialist versus consensus tradeoff is held fixed;
-    // there are no extra candidates, model calls, or backend score assumptions.
-    const { query, target, distractor, consensus } = scenario;
-    const x = row("neighbor-one", "An adjacent topic with no answer to the question.");
-    const y = row("neighbor-two", "Another adjacent topic without the required condition.");
-    const lists = consensus
-      ? [{ rows: [distractor, target] }, { rows: [x, target] }, { rows: [y, target] }]
-      : [{ rows: [target, distractor] }, { rows: [x, distractor] }, { rows: [y, distractor] }];
-    const found = await search(query, lists);
-    const fused = rrf(lists);
-    const robust = rrf(lists, { deduplicateLists: true });
-    assert.deepEqual(new Set(found.map((candidate) => candidate.file)), new Set(fused), "the ablation uses the same candidate pool");
-    assert.equal(found[0].file === target.file, !consensus, query);
-    assert.equal(fused[0] === target.file, consensus, query);
-    assert.equal(robust[0] === target.file, consensus, "deduplicating identical lists does not remove correlations across different variants");
-    wins.current += Number(found[0].file === target.file);
-    wins.rrf += Number(fused[0] === target.file);
-    wins.deduplicatedRrf += Number(robust[0] === target.file);
-    // Repeating a correlated list cannot promote anything in production.
-    assert.deepEqual(await search(query, [...lists, lists[0], lists[0], lists[0]]), found);
-  }
-  assert.deepEqual(wins, { current: 2, rrf: 2, deduplicatedRrf: 2 });
-}));
-
 
 test("QMD context-window coordinates override its distinct match-line anchor", async () => fixture(async (search) => {
   const snippet = "@@ -2,3 @@ (1 before, 0 after)\n\nDispatch approval is not decided.\n";

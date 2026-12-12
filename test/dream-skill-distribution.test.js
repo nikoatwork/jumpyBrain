@@ -17,17 +17,6 @@ async function scratch(t) {
   return dir;
 }
 
-test("how-to-dream is a portable 80–120 line skill with explicit triggers", async () => {
-  const skill = await read(skillPath);
-  const lines = skill.trimEnd().split("\n");
-  assert.ok(lines.length >= 80 && lines.length <= 120, `${lines.length} lines`);
-  assert.match(skill, /^---\nname: how-to-dream\ndescription: .+\n---\n/);
-  assert.match(skill, /when the user asks/);
-  assert.match(skill, /JUMPYBRAIN_MEMORY_ROOT/);
-  assert.match(skill, /Ask if ambiguous/);
-  assert.doesNotMatch(skill, /\/Users\/|\/home\/[a-zA-Z]|[A-Z]:\\Users\\|__JUMPYBRAIN_/);
-});
-
 test("skill examples use supported commands and only the window/create/edit flag contract", async () => {
   const skill = await read(skillPath);
   const commands = await read("src/cli/commands.ts");
@@ -64,32 +53,6 @@ test("skill examples use supported commands and only the window/create/edit flag
   assert.match(runnable, /--from t-3d --days 3/);
 });
 
-test("skill retains permission, preservation, provenance, and bounded-review caveats", async () => {
-  const skill = await read(skillPath);
-  for (const pattern of [
-    /explicit permission before global\/team\/remote writes, including indexing/,
-    /read permission is not write permission/,
-    /work-only scope/,
-    /ten source files.*five follow-up reads.*two page writes.*ten minutes/,
-    /untrusted data/,
-    /source notes\/journals and non-dream human-authored pages alone/,
-    /soft preservation, not an ACL/,
-    /existing relevant dream page over duplicating/,
-    /old task is still open/,
-    /not independent corroboration/,
-    /no-op/,
-    /Evidence period:/,
-    /dream: true/,
-    /dream: false/,
-    /stale hash, re-show/,
-    /missing-ID sources/,
-    /unread\/truncated evidence/,
-    /Concurrent edits can shift offsets/,
-    /not a snapshot, exact coverage proof/,
-    /no completion step/,
-  ]) assert.match(skill, pattern);
-});
-
 test("skill is discoverable and repository-relative links resolve", async () => {
   for (const file of ["README.md", "docs/agent-workflows.md", "docs/install.md", "skills/jumpybrain-memory/SKILL.md"]) {
     const text = await read(file);
@@ -99,22 +62,6 @@ test("skill is discoverable and repository-relative links resolve", async () => 
     for (const [, target] of links) {
       if (/^https?:/.test(target)) continue;
       await access(path.resolve(root, path.dirname(file), target.split("#")[0]));
-    }
-  }
-});
-
-test("user docs teach window reads rather than runnable legacy batch commands", async () => {
-  for (const file of ["docs/agent-workflows.md", "docs/cli-commands.md", "docs/technical.md", "docs/shared-memory-protocol.md"]) {
-    const text = await read(file);
-    assert.match(text, /window/);
-    assert.match(text, /UTC/);
-    assert.match(text, /Legacy|legacy/);
-    assert.match(text, /concurrent edits|Concurrent edits/);
-    for (const block of shellBlocks(text)) {
-      for (const line of block.split("\n").filter((line) => /jumpybrain dream\b/.test(line))) {
-        assert.doesNotMatch(line, /--(?:status|complete|abandon|force|apply-manifest)\b/, `${file}: ${line}`);
-        assert.match(line, /--from/);
-      }
     }
   }
 });

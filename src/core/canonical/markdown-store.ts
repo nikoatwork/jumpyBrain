@@ -770,7 +770,7 @@ async function withDocumentLock<T>(location: CanonicalMemoryDocumentLocation, op
   }
 }
 
-async function fsyncDirectoryBestEffort(dir: string): Promise<void> {
+export async function fsyncDirectoryBestEffort(dir: string): Promise<void> {
   let handle;
   try {
     handle = await open(dir, "r");

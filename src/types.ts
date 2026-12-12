@@ -690,18 +690,6 @@ export interface DreamState {
   updatedAt?: string;
 }
 
-export interface DreamApplyManifest {
-  version: 1;
-  batchId: string;
-  summary?: string;
-  updates: Array<{
-    id: string;
-    ifMatch: MemoryDocumentContentHash | string;
-    contentFile: string;
-  }>;
-  skippedDocumentIds?: string[];
-}
-
 export type MemoryDocumentEditErrorCode =
   | "invalid_id"
   | "missing_id"

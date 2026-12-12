@@ -22,6 +22,15 @@ test('every command, namespace operation and recipe answers early help under neg
   } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
+test('help and --help print one short overview naming every top-level command', () => {
+  const help = spawnSync(process.execPath, [cli, 'help'], { encoding: 'utf8' }).stdout;
+  assert.equal(spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' }).stdout, help);
+  for (const name of ["recall", "search", "expand", "show", "remember", "update", "delete", "wrapup", "init", "status", "index", "tree", "process", "dream", "doctor", "serve", "backend", "access", "collaborate", "board", "extensions", "migrate", "identity", "feedback", "instructions", "run", "version"]) {
+    assert.match(help, new RegExp(`\\b${name}\\b`));
+  }
+  assert.match(help, /jumpybrain <command> --help/);
+});
+
 test('root help stays short; command help keeps flags, update modes and recipe targeting useful', () => {
   assert.ok(usage().split('\n').length <= 15);
   assert.match(commandUsage(['recall']), /--compact.*--max-bytes/u);

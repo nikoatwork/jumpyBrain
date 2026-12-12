@@ -14,11 +14,7 @@ const repoRoot = path.resolve(testDir, "..");
 const cliPath = path.join(repoRoot, "dist/cli.js");
 
 test("canonical link extraction finds Markdown and Obsidian wiki links without external URLs", () => {
-  assert.deepEqual(extractCanonicalLinks([
-    "See [[Beta]] and [[Gamma#Heading|Gamma Alias]].",
-    "Also [Delta](../notes/delta.md) and [external](https://example.com).",
-    "Skip image ![Diagram](diagram.png) and embed ![[Attachment.png]].",
-  ].join("\n")), [
+  assert.deepEqual(extractCanonicalLinks(`See [[Beta]] and [[Gamma#Heading|Gamma Alias]].\nAlso [Delta](../notes/delta.md) and [external](https://example.com).\nSkip image ![Diagram](diagram.png) and embed ![[Attachment.png]].`), [
     { kind: "wiki-link", target: "Beta" },
     { kind: "wiki-link", target: "Gamma" },
     { kind: "markdown-link", target: "../notes/delta.md" },
@@ -89,27 +85,8 @@ async function writeFixtureMemory(root) {
     "Alpha links to [[Beta]] and [Gamma](../notes/gamma.md).",
     "A missing link [[Missing]] and an external [site](https://example.com) do not become resolved edges.",
   ].join("\n"));
-  await writeFile(path.join(root, "notes", "beta.md"), [
-    "---",
-    'title: "Beta"',
-    'type: "note"',
-    'tags: ["graph"]',
-    "---",
-    "",
-    "# Beta",
-    "",
-    "secret body phrase beta",
-  ].join("\n"));
-  await writeFile(path.join(root, "notes", "gamma.md"), [
-    "---",
-    'title: "Gamma"',
-    'type: "note"',
-    "---",
-    "",
-    "# Gamma",
-    "",
-    "secret body phrase gamma",
-  ].join("\n"));
+  await writeFile(path.join(root, "notes", "beta.md"), `---\ntitle: "Beta"\ntype: "note"\ntags: ["graph"]\n---\n\n# Beta\n\nsecret body phrase beta`);
+  await writeFile(path.join(root, "notes", "gamma.md"), `---\ntitle: "Gamma"\ntype: "note"\n---\n\n# Gamma\n\nsecret body phrase gamma`);
 }
 
 test("overview safely summarizes uninitialized and incompatible roots", async () => {

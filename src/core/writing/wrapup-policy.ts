@@ -5,8 +5,6 @@ export const WRAPUP_REQUIRED_SECTIONS = [
   "Open Questions",
 ] as const;
 
-export type WrapupRequiredSection = typeof WRAPUP_REQUIRED_SECTIONS[number];
-
 export interface WrapupValidation {
   valid: boolean;
   missingSections: string[];

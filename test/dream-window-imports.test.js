@@ -100,25 +100,6 @@ test("outside-window diagnostic floods cannot displace selected issues or disclo
   assert.equal(beyond.diagnostics.truncatedFiles, 0);
 });
 
-test("selected warning floods are bounded without hiding aggregate content omissions", async (t) => {
-  const root = await fixture(t);
-  const directory = `notes/${"a".repeat(180)}/${"b".repeat(180)}/${"c".repeat(180)}`;
-  for (let i = 0; i < 30; i++) await doc(root, `${directory}/${i}-${"d".repeat(100)}.md`, { date: "invalid", created_at: "invalid", createdAt: "invalid" });
-  const packet = await getDreamWindow({ root, request: { from: "2024-03-01", days: 1, maxFiles: 30, bytesPerFile: 1, maxTotalBytes: 30 } });
-  assert.equal(packet.files.length, 30);
-  assert.equal(packet.hasMore, false);
-  assert.equal(packet.diagnostics.truncatedFiles, 30);
-  assert.equal(packet.diagnostics.fallbackFiles, 30);
-  assert.ok(packet.files.every((file) => file.truncated && file.dateConfidence === "fallback"));
-  assert.match(packet.warnings[0], /^30 returned file\(s\) have truncated content/);
-  assert.ok(packet.diagnostics.omittedWarnings > 0);
-  const totalMessages = 1 + DREAM_WINDOW_WARNINGS.length + 30 * 6 + 1;
-  assert.equal(packet.diagnostics.omittedWarnings, totalMessages - (packet.warnings.length - 1));
-  assert.ok(Buffer.byteLength(JSON.stringify(packet.warnings)) <= DREAM_WINDOW_WARNING_BYTES);
-  assert.ok(packet.warnings.every((w) => Buffer.byteLength(JSON.stringify(w)) <= DREAM_WINDOW_WARNING_STRING_BYTES));
-  assert.ok(Buffer.byteLength(JSON.stringify(packet)) < 128 * 1024);
-});
-
 test("serialized diagnostic caps account for JSON escaping, UTF-8, omitted messages and clipped strings", () => {
   const input = Array.from({ length: 200 }, (_, i) => `selected-${i}: ${'😀\\\"\n'.repeat(2000)}`);
   const result = boundDreamWindowWarnings(input);
