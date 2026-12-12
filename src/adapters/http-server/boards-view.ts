@@ -46,7 +46,6 @@ ${boardsSidebarStyles}
 .board-card:is(:hover,:focus-within) .board-card-actions {opacity:1;pointer-events:auto}
 #note-board-message:empty {display:none}
 #board-notice {color:var(--ink-soft);font-size:var(--text-caption)}
-#sidebar-boards-compatibility {margin:var(--space-2) var(--space-3);font-size:var(--text-caption)}
 @media ${media.narrow} {.board-columns{grid-template-columns:1fr}.board-card-actions{opacity:1;pointer-events:auto}}
 `;
 export const boardsMarkup = String.raw`
@@ -64,7 +63,6 @@ ${boardsSidebarScript}
 ${createBoardName.toString()}
 const boardsUI = (() => {
   let formBusy=false, support='unknown';
-  const unsupportedMessage='This server does not support boards yet. Update the remote server to use boards.';
   let packet = {boards:[],hashes:{}}, bound = '', busy = false, sequence = 0, selected = null, composer = null, rename = null, creation = null;
   const names = new Map(), previews = new Map(), pageStates = new Map();
   let titleSequence=0,titleController=null;
@@ -79,12 +77,6 @@ const boardsUI = (() => {
   // kind: 'icon' (ghost icon button, glyph set by caller), 'plain' (transparent text row) or default (secondary).
   const button = (text, run, label, kind) => { const b=document.createElement('button');b.type='button';b.className=kind==='icon'?'icon-button':kind==='plain'?'quiet-button quiet-button--plain':'quiet-button';b.textContent=text;if(label){b.setAttribute('aria-label',label);if(kind==='icon')b.title=label;}b.onclick=run;return b; };
   const notice = text => { $('board-notice').textContent=text; toast.show('boards',text,{action:{label:'Retry',run:load}}); };
-  function compatibilityMessage(host) {
-    // Keep the retry control stable across background reads and failed retries.
-    if(host.querySelector('[data-board-retry]'))return;
-    const retry=button('Check again',load);retry.dataset.boardRetry='';host.replaceChildren(document.createTextNode(unsupportedMessage+' '),retry);
-  }
-  const compatibility=document.createElement('div');compatibility.id='sidebar-boards-compatibility';compatibility.className='callout';compatibility.setAttribute('role','status');compatibility.hidden=true;$('sidebar-boards').after(compatibility);
   function syncNote() {
     const host=$('note-board-memberships'),editor=state.editor;
     const id=state.view==='note'&&editor?.state.loaded&&!editor.state.cancelled?editor.state.documentId:null;
@@ -102,9 +94,7 @@ const boardsUI = (() => {
   }
   function render() {
     syncNote();
-    sidebarUI.render();if(support!=='unsupported')settingsUI.render();
-    compatibility.hidden=support!=='unsupported';
-    if(support==='unsupported'){compatibilityMessage(compatibility);compatibilityMessage($('settings-boards-list'));}
+    sidebarUI.render();settingsUI.render();
     // A role restriction leaves board controls available so that using one explains why.
     $('note-add-to-board').disabled=support!=='supported'||!accessOffered()||busy||formBusy||companionFrozen||!scope();
     for(const id of ['new-board','settings-new-board'])$(id).disabled=support!=='supported'||!accessOffered()||busy||formBusy||companionFrozen||!scope()||bound!==scope();
@@ -114,7 +104,6 @@ const boardsUI = (() => {
     if(rename&&(!available||rename.boardId!==selected||rename.scope!==scope()))rename=null;
     if(columns.dataset.board!==selected){columns.replaceChildren();columns.dataset.board=selected||'';}
     if(!selected){columns.replaceChildren();return;}
-    if(support==='unsupported'){$('board-title').textContent='Boards unavailable';columns.replaceChildren();compatibilityMessage($('board-notice'));return;}
     renderTitle($('board-title'),board?.name||'Board unavailable',null,!!available);
     if(!available){columns.replaceChildren();$('board-notice').textContent=board?'Settled. Restore it in ':'Board unavailable. ';$('board-notice').append(button('Settings → Boards',()=>navigation.navigate('/settings?section=boards')));return;}
     board.columns.forEach((column,index)=>{
@@ -176,12 +165,9 @@ const boardsUI = (() => {
     input.onblur=()=>finish(false);input.onkeydown=e=>{if(e.isComposing)return;if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();finish(e.key==='Escape');}};
   }
   async function load(){const s=scope();if(!s)return;if(bound!==s){bound=s;support='unknown';packet={boards:[],hashes:{}};names.clear();previews.clear();pageStates.clear();dismissComposer(false);rename=null;creation=null;render();}const token=++sequence;
-    try{const p=await graphJson('/memories/all/boards');if(s!==scope()||token!==sequence)return;const recovered=support==='unsupported';support='supported';packet=p;if(recovered)$('board-notice').textContent='';render();await titles(s,token);return true;}
+    try{const p=await graphJson('/memories/all/boards');if(s!==scope()||token!==sequence)return;support='supported';packet=p;render();await titles(s,token);return true;}
     catch(e){if(s!==scope()||token!==sequence)return;
-      // Only the collection read establishes feature support. A missing note or
-      // individual board, authentication failure, or temporary outage does not.
-      if(e.status===404||e.status===405){support='unsupported';packet={boards:[],hashes:{}};names.clear();previews.clear();pageStates.clear();dismissComposer(false);rename=null;creation=null;toast.clear('boards');render();}
-      else notice(e.code==='backend_version_mismatch'?companionConnectionNotice(companionState?.active,e.code).text:'Could not load boards. Try again.');
+      notice(e.code==='backend_version_mismatch'?companionConnectionNotice(companionState?.active,e.code).text:'Could not load boards. Try again.');
     }
   }
   async function titles(s,token){
@@ -343,7 +329,7 @@ const boardsUI = (() => {
     $('note-board-select').replaceChildren();$('note-board-column').replaceChildren();$('note-board-message').textContent='Loading boards…';
     const loaded=await load();
     if(!destinationValid()||!$('note-board-dialog').open)return;
-    if(!loaded){$('note-board-message').textContent=support==='unsupported'?unsupportedMessage:'Could not load boards. Close and try again.';return;}
+    if(!loaded){$('note-board-message').textContent='Could not load boards. Close and try again.';return;}
     destinationBoards();($('note-board-select').disabled?$('note-board-cancel'):$('note-board-select')).focus();
   };
   $('note-board-select').onchange=destinationColumns;

@@ -450,10 +450,7 @@ function createDrawingsUI(host) {
         session.name = record.name; session.hash = record.contentHash;
         nameInput.value = record.name;
         host.replaceUrl("/?drawing=" + encodeURIComponent(record.name));
-        // An older server renames the file only and reports no mentions.
-        if (!record.mentions) { host.message("Renamed. Update notes that mention the old name.", false); return; }
-        const mentions = record.mentions;
-        const updated = Array.isArray(mentions.updated) ? mentions.updated.length : 0, failed = Array.isArray(mentions.failed) ? mentions.failed : [];
+        const updated = record.mentions.updated.length, failed = record.mentions.failed;
         if (updated && host.notesChanged) host.notesChanged();
         const plural = (count) => count === 1 ? "1 note" : count + " notes";
         if (failed.length) {
