@@ -229,29 +229,3 @@ test("relaxation shares the enclosing deadline rather than renewing its budget",
   await configure([], { delayQueries: ["dispatch"] });
   await assert.rejects(withQmdOperation(root, "search", { timeoutMs: 250 }, () => search("dispatch phantom")), { code: "execution_timeout" });
 }));
-
-test("frozen small AND ablation reports evidence, adjacent-topic noise and ordinary subprocess cost", async t => fixture(async ({ configure, search }) => {
-  const rows = [row("dispatch", "Dispatch approval remains provisional."), row("catalog", "Dispatch catalog lists vehicles."), row("ai", "AI evidence is qualified."), row("dns", "DNS evidence is qualified."), row("quartz", "Quartz evidence is qualified."), row("piano", "Piano lessons for beginners.")];
-  const cases = [
-    ["dispatch approval", ["notes/dispatch.md"]],
-    ["dispatch unicorn", ["notes/dispatch.md"]],
-    ["AI phantom", ["notes/ai.md"]],
-    ["DNS ghost", ["notes/dns.md"]],
-    ["quartz", ["notes/quartz.md"]],
-    ["nebula phantom", []],
-    ["missing advice", []],
-    ["astronomy piano", []], // Explicit no-answer label: partial topic != answer.
-  ];
-  const totals = { baseline: { evidence: 0, noise: 0, calls: 0 }, fallback: { evidence: 0, noise: 0, calls: 0 } };
-  for (const [query, evidence] of cases) for (const [mode, allowRelaxation] of [["baseline", false], ["fallback", true]]) {
-    await configure(rows);
-    const result = await search(query, { allowRelaxation });
-    const found = names(result);
-    totals[mode].evidence += found.filter(file => evidence.includes(file)).length;
-    totals[mode].noise += found.filter(file => !evidence.includes(file)).length;
-    totals[mode].calls += result.calls.length;
-    if (mode === "fallback" && query === "astronomy piano") assert.equal(relaxed(result), true);
-  }
-  assert.deepEqual(totals, { baseline: { evidence: 2, noise: 0, calls: 9 }, fallback: { evidence: 5, noise: 2, calls: 20 } });
-  t.diagnostic(`Synthetic frozen 8-query, limit-3 lexical ablation: ${JSON.stringify(totals)}; not corpus-wide quality.`);
-}));

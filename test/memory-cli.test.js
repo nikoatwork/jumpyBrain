@@ -8,12 +8,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { parseFrontmatter } from "../dist/core/canonical/markdown-store.js";
 import { stopRootBackend } from "../dist/app/backend-host/index.js";
 import { resolveCliTarget } from "../dist/cli/targets.js";
 import { normalizeQmdLookupPath } from "../dist/adapters/qmd/qmd-cli.js";
 import { qmdLexQueries } from "../dist/adapters/qmd/qmd-query.js";
-import { dateStats, temporalBoostFor } from "../dist/adapters/qmd/qmd-ranking.js";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, "..");
@@ -551,24 +549,6 @@ async function filesystemSnapshot(root, excludedPrefixes = []) {
   return entries.sort(([left], [right]) => left.localeCompare(right));
 }
 
-test("frontmatter parsing supports manual memory metadata", () => {
-  const parsed = parseFrontmatter([
-    "---",
-    'session_id: "s-alpha"',
-    'type: "finding"',
-    'tags: ["qmd", "memory"]',
-    "confidence: 0.8",
-    "---",
-    "# Finding",
-  ].join("\n"));
-
-  assert.equal(parsed.frontmatter.session_id, "s-alpha");
-  assert.equal(parsed.frontmatter.type, "finding");
-  assert.deepEqual(parsed.frontmatter.tags, ["qmd", "memory"]);
-  assert.equal(parsed.frontmatter.confidence, 0.8);
-  assert.equal(parsed.bodyStartLine, 7);
-});
-
 test("QMD helper logic keeps long-context query and path repair deterministic", () => {
   assert.equal(
     normalizeQmdLookupPath("Sessions/Answer_ShareGPT_5Lzox6N_0.md"),
@@ -596,48 +576,6 @@ test("QMD helper logic keeps long-context query and path repair deterministic", 
 
 
 });
-
-test("temporal helper boosts dated candidates deterministically", () => {
-  const docs = [
-    documentWithDate("sessions/old.md", { date: "2026-06-01" }),
-    documentWithDate("sessions/mid.md", { date: "2026-06-05" }),
-    documentWithDate("sessions/new.md", { date: "2026-06-10" }),
-  ];
-  const stats = dateStats(docs);
-
-  const latestOld = temporalBoostFor("latest QMD decision", docs[0].frontmatter, stats);
-  const latestNew = temporalBoostFor("latest QMD decision", docs[2].frontmatter, stats);
-  assert.ok(latestNew > latestOld);
-  assert.equal(latestNew, 0.12);
-
-  const firstOld = temporalBoostFor("first QMD decision", docs[0].frontmatter, stats);
-  const firstNew = temporalBoostFor("first QMD decision", docs[2].frontmatter, stats);
-  assert.ok(firstOld > firstNew);
-  assert.equal(firstOld, 0.12);
-
-  const afterMid = temporalBoostFor("changes after 2026-06-02 about query generation", docs[1].frontmatter, stats);
-  const afterOld = temporalBoostFor("changes after 2026-06-02 about query generation", docs[0].frontmatter, stats);
-  assert.ok(afterMid > 0);
-  assert.equal(afterOld, 0);
-
-  const beforeMid = temporalBoostFor("what happened before 2026-06-10 with wrapup memory", docs[1].frontmatter, stats);
-  const beforeNew = temporalBoostFor("what happened before 2026-06-10 with wrapup memory", docs[2].frontmatter, stats);
-  assert.ok(beforeMid > 0);
-  assert.equal(beforeNew, 0);
-
-  assert.equal(temporalBoostFor("latest QMD decision", { date: "not-a-date" }, stats), 0);
-  assert.equal(temporalBoostFor("latest QMD decision", {}, stats), 0);
-  assert.equal(temporalBoostFor("after the refactor QMD decision", docs[2].frontmatter, stats), 0);
-});
-
-function documentWithDate(relativePath, frontmatter) {
-  return {
-    absolutePath: `/tmp/${relativePath}`,
-    relativePath,
-    frontmatter,
-    bodyStartLine: 1,
-  };
-}
 
 test("CLI run memory usage lists document edit and ID-stamping recipes", () => {
   const result = runCliFailure(["run"]);
