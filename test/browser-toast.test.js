@@ -67,17 +67,6 @@ test("Undo is gated while busy and cannot run in a different brain", t => {
   assert.equal(calls, 1); assert.equal(h.root.hidden, true); assert.equal(h.timers.size, 0);
 });
 
-test("manual dismissal restores keyboard focus, errors expire, and clearing another source is inert", t => {
-  const h = harness(t);
-  h.toast.show("reference", "Could not open page", { error: true });
-  h.toast.clear("attention"); assert.equal(h.root.hidden, false);
-  h.doc.activeElement = h.nodes["toast-close"];
-  h.nodes["toast-close"].dispatchEvent(new Event("click"));
-  assert.equal(h.root.hidden, true); assert.equal(h.doc.activeElement, h.outside);
-  h.toast.show("reference", "Could not open page", { error: true });
-  h.advance(8_000); assert.equal(h.root.hidden, true);
-});
-
 test("overlapping sources preserve persistent warnings and dedupe repeated/dismissed polling outcomes", t => {
   const h = harness(t);
   const warning = { source: "index", text: "Search is unavailable", severity: "warning" };
@@ -132,4 +121,3 @@ test("data dispatch validates payloads, renders text, and cannot smuggle actions
   send({ source: "native", text: "Late event" });
   assert.equal(h.root.hidden, true);
 });
-

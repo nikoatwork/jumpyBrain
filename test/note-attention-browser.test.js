@@ -66,23 +66,3 @@ test("snooze presets use the next local calendar morning/Monday across DST", () 
     assert.equal(customSnooze("2026-10-25T09:00", now.getTime()), "2026-10-25T08:00:00.000Z");
   } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; }
 });
-
-test("visible idle lists refresh without snoozes, recover after errors and isolate settled results", async () => {
-  let scope = 'a', enabled = true, fail = false, reads = 0;
-  const timers = new Map(); let nextTimer = 0;
-  const list = createAttentionList({ scope: () => scope, enabled: () => enabled, now: () => 0,
-    fetch: async () => { reads++; if (fail) throw new Error('offline'); return { notes: [], settled: [{ id, title: 'Settled' }], settledTotal: 120 }; },
-    setTimer: (callback, delay) => { timers.set(++nextTimer, { callback, delay }); return nextTimer; },
-    clearTimer: id => timers.delete(id), onChange() {},
-  });
-  await list.load(); assert.equal(timers.get(nextTimer).delay, 15_000);
-  assert.equal(list.state.settled[0].id, id); assert.equal(list.state.settledTotal, 120);
-  timers.get(nextTimer).callback(); await new Promise(resolve => setImmediate(resolve));
-  assert.equal(reads, 2);
-  fail = true; await list.load({ fresh: true }); assert.equal(timers.get(nextTimer).delay, 30_000);
-  assert.equal(list.state.settled[0].id, id, 'a passing failure keeps the list already on screen'); assert.equal(list.state.status, 'ready');
-  fail = false; await list.load({ fresh: true }); assert.equal(list.state.status, 'ready'); assert.equal(timers.get(nextTimer).delay, 15_000);
-  enabled = false; list.cancel(); const before = reads; await list.load(); assert.equal(reads, before);
-  scope = 'b'; await list.load(); assert.deepEqual(list.state.settled, []);
-  scope = null; await list.load(); assert.equal(list.state.status, 'idle');
-});

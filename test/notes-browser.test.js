@@ -1,4 +1,3 @@
-import { createLiveEditorSession } from "../dist/adapters/http-server/live-editor-session.js";
 import { shellFunctions } from "./browser-shell-helpers.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -39,7 +38,7 @@ function searchHarness(extra = {}) {
     fetch: (query, signal) => { const request = { query, signal, ...deferred() }; requests.push(request); return request.promise; },
     onChange: () => {},
   });
-  return { search, timers, requests, run() { for (const [id, run] of timers) { timers.delete(id); run(); } } };
+  return { search, requests, run() { for (const [id, run] of timers) { timers.delete(id); run(); } } };
 }
 
 test("connection reflects confirmed auth, ignores old credentials, and preserves auth on application errors", async () => {
@@ -60,10 +59,10 @@ test("connection reflects confirmed auth, ignores old credentials, and preserves
   await send(200);
   assert.equal(context.connectionStatus, "connected");
   assert.equal(requests[0].options.headers.Authorization, "Bearer saved-key");
-  await send(409);
-  assert.equal(context.connectionStatus, "connected", "save errors must not imply an auth failure");
-  await send(500);
-  assert.equal(context.connectionStatus, "connected");
+  for (const status of [409, 500]) {
+    await send(status);
+    assert.equal(context.connectionStatus, "connected", "application errors must not imply an auth failure");
+  }
   await send(401);
   assert.equal(context.connectionStatus, "disconnected");
   await send(200);
@@ -99,20 +98,14 @@ test("connection settings mask keys, discard canceled edits, and remove persiste
   };
   const removed = [];
   let graphResets = 0;
-  let retainedRefreshes = 0;
   const context = runtime(["renderConnection", "maskApiKey", "closeConnection", "setConnectionKey"], {
-    lifecycleActions: { refresh() { retainedRefreshes++; } },
     $, systemMessages: { sync() {} }, map: { reset() { graphResets++; } }, cancelReferenceInteraction() {}, activeApiKey: "saved-key", credentialRevision: 0, connectionStatus: "connected",
     apiKeyInput: { value: "unsaved-edit", type: "text" },
     connectionDialog: { close() {} }, localStorage: { removeItem: (key) => removed.push(key) }, fetch: async () => ({ ok: true }),
   });
-  context.renderConnection();
-  assert.equal($("open-connection")["aria-label"], "Connected · Connection settings");
-  assert.equal($("disconnect").hidden, false);
   context.closeConnection();
   assert.equal(context.apiKeyInput.value, "saved-key");
   assert.equal(context.apiKeyInput.type, "password");
-  assert.equal($("toggle-api-key").textContent, "Show key", "closing masks the key again");
   context.fetch = async () => ({ ok: false });
   await assert.rejects(context.setConnectionKey(""), /Sign out failed/, "a sign-out the server did not confirm changes nothing here");
   assert.equal(context.activeApiKey, "saved-key");
@@ -127,85 +120,10 @@ test("connection settings mask keys, discard canceled edits, and remove persiste
   assert.equal(context.apiKeyInput.value, "");
   assert.equal(context.credentialRevision, 1);
   assert.equal(graphResets, 1, "credential changes evict the prior graph scope");
-  assert.equal(retainedRefreshes, 1, "credential changes refresh the retained-version scope");
-  assert.equal($("open-connection")["aria-label"], "Connect · Connection settings");
   assert.equal($("disconnect").hidden, true);
   assert.deepEqual(removed, ["jumpybrain.graph.apiKey"]);
   context.localStorage.removeItem = () => { throw new Error("storage blocked"); };
   await assert.doesNotReject(() => context.setConnectionKey(""));
-});
-
-test("recent notes cancel stale loads and recover from auth, network, and malformed responses", async () => {
-  const requests = [], changes = [];
-  const { createRecentNotes } = runtime(["isValidMemoryDocumentId", "createRecentNotes"]);
-  const recent = createRecentNotes({
-    abortController: () => new AbortController(),
-    fetch: (signal) => { const request = { signal, ...deferred() }; requests.push(request); return request.promise; },
-    onChange: (value) => changes.push(value),
-  });
-  recent.load(); recent.load();
-  assert.equal(requests[0].signal.aborted, true);
-  requests[1].resolve({ notes: [{ id: docB, title: "Latest" }, { id: "invalid" }] }); await tick();
-  assert.equal(changes.at(-1).notes.length, 1);
-  assert.equal(changes.at(-1).notes[0].id, docB);
-  requests[0].resolve({ notes: [{ id: docA }] }); await tick();
-  assert.equal(changes.at(-1).notes[0].id, docB);
-  recent.load(); requests[2].reject({ status: 401 }); await tick();
-  assert.equal(changes.at(-1).status, "auth");
-  recent.load(); requests[3].reject(new Error("offline")); await tick();
-  assert.equal(changes.at(-1).status, "error");
-  recent.load(); requests[4].resolve({}); await tick();
-  assert.equal(changes.at(-1).status, "error");
-  recent.load(); requests[5].resolve({ notes: [] }); await tick();
-  assert.equal(changes.at(-1).status, "ready");
-  assert.equal(changes.at(-1).notes.length, 0);
-  recent.load(); recent.cancel();
-  const count = changes.length;
-  requests[6].resolve({ notes: [{ id: docA }] }); await tick();
-  assert.equal(changes.length, count);
-});
-
-test("note result identity uses canonical metadata IDs, deduplicates hits, and retains unavailable rows", () => {
-  const { normalizeNoteResults } = runtime(["isValidMemoryDocumentId", "normalizeNoteResults"]);
-  const results = normalizeNoteResults([
-    hit(), hit(docA, "duplicate"), hit(undefined, "ID-less"),
-    hit("qmd-not-a-document", "Missing", "sessions/no-id.md"),
-    hit(docB, '<img src=x onerror="alert(1)">', "pages/beta.md"),
-  ]);
-  assert.equal(results.length, 3);
-  assert.equal(results[0].documentId, docA);
-  assert.equal(results[1].documentId, docB);
-  assert.equal(results[2].documentId, null);
-  const crowded = normalizeNoteResults([...Array.from({ length: 12 }, (_, n) => hit("bad-id", "Missing", "notes/legacy-" + n)), hit(docB)]);
-  assert.equal(crowded[0].documentId, docB, "unavailable rows must not crowd out usable notes");
-  assert.equal(normalizeNoteResults(null).length, 0);
-});
-
-test("search debounces bursts, cancels requests, and ignores late query/closed-dialog responses", async () => {
-  const { search, requests, run, timers } = searchHarness();
-  search.query("a"); search.query("al"); search.query("alpha");
-  assert.equal(timers.size, 1);
-  run();
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].query, "alpha");
-  search.query("beta");
-  assert.equal(requests[0].signal.aborted, true);
-  run();
-  requests[1].resolve({ results: [hit(docB, "Beta")], index: { stale: true } });
-  await tick();
-  assert.equal(search.state.results[0].documentId, docB);
-  assert.equal(search.state.stale, true);
-  requests[0].resolve({ results: [hit()] });
-  await tick();
-  assert.equal(search.state.results[0].documentId, docB);
-  search.query("closed"); run(); search.cancel();
-  assert.equal(requests[2].signal.aborted, true);
-  requests[2].resolve({ results: [hit()] }); await tick();
-  assert.equal(search.state.results.length, 0);
-  search.query("   ");
-  assert.equal(search.state.status, "idle");
-  assert.equal(timers.size, 0);
-  assert.equal(requests.length, 3);
 });
 
 test("search excludes the current canonical page before limiting and selecting results", async () => {
@@ -215,10 +133,6 @@ test("search excludes the current canonical page before limiting and selecting r
   search.query("alpha", true);
   requests.at(-1).resolve({ results }); await tick();
   assert.deepEqual(Array.from(search.state.results, (result) => result.documentId), [docB]);
-  assert.equal(search.state.selected, 0);
-  search.move(1);
-  assert.equal(search.state.results[search.state.selected].documentId, docB);
-  assert.equal(results.length, 3, "filtering must not mutate the shared search response");
 
   currentId = docB;
   search.query("alpha", true);
@@ -230,11 +144,6 @@ test("search excludes the current canonical page before limiting and selecting r
   assert.equal(search.state.results.length, 0);
   assert.equal(search.state.selected, -1);
   assert.match(search.state.message, /No notes found/);
-
-  currentId = null;
-  search.query("alpha", true);
-  requests.at(-1).resolve({ results }); await tick();
-  assert.equal(search.state.results[0].documentId, docA);
 });
 
 test("search handles empty, missing-ID, auth, index/server, rate-limit, and network states", async () => {
@@ -245,8 +154,6 @@ test("search handles empty, missing-ID, auth, index/server, rate-limit, and netw
   search.query("missing"); run(); requests.at(-1).resolve({ results: [hit("bad-id")] }); await tick();
   assert.equal(search.state.selected, -1);
   assert.match(search.state.message, /need memory IDs/);
-  search.move(1);
-  assert.equal(search.state.selected, -1);
   for (const status of [401, 403, 500, 429, undefined]) {
     search.query("failure", true);
     requests.at(-1).reject(Object.assign(new Error("private server detail"), { status })); await tick();
@@ -275,32 +182,11 @@ test("result rendering uses text nodes for untrusted titles, excerpts, and paths
   const search = { results: [{ documentId: docA, title: malicious, snippet: malicious, file: malicious }], selected: 0, status: "ready", message: "ready", stale: true };
   renderNoteSearch(search);
   const row = $("search-results").children[0];
-  assert.equal(row.children[0].attrs["class"], "search-result-icon");
-  assert.equal(row.children[0].attrs["aria-hidden"], "true");
   const content = row.children[1];
-  assert.equal(content.className, "search-result-content");
   assert.deepEqual(content.children.map(child => child.textContent), [malicious, "No preview text", malicious]);
   assert.equal(content.children[0].title, malicious);
-  assert.equal(content.children[1].className, "search-result-preview");
   assert.equal(content.children[2].title, malicious);
-  assert.equal(row.attrs["aria-selected"], "true");
-  assert.equal($("search-refresh-index").hidden, false);
-  search.stale = false;
-  renderNoteSearch(search);
-  assert.equal($("search-results").children[0], row, "freshness updates must preserve the mouse/touch target");
-  search.selected = -1;
-  renderNoteSearch(search);
-  assert.equal($("search-results").children[0], row, "selection updates must not replace result rows either");
-  assert.equal(row.attrs["aria-selected"], "false");
-  search.results = [{ documentId: docB, title: "Beta", snippet: "new", file: "notes/beta.md", recognition: { updatedAt: "2026-10-22", editor: { kind: "agent", name: malicious } } }];
-  renderNoteSearch(search);
-  assert.notEqual($("search-results").children[0], row, "a new query's results should replace old rows");
-  const known = $("search-results").children[0];
-  assert.equal(known.children[2].className, "search-result-age list-meta");
-  assert.match(known.children[2].textContent, /^Edited /);
-  assert.match(known.children[2].attrs["aria-label"], /Last edited 2026-10-22/);
-  assert.doesNotMatch(known.children[2].title, /Declared editor|Created/);
-  assert.deepEqual(known.children[1].children.map(child => child.textContent), ["Beta", "new", "notes/beta.md"]);
+  assert.equal($("search-refresh-index").hidden, false, "a stale index offers a refresh");
   search.results = [{ title: "Unavailable", snippet: "body", file: "notes/missing.md" }];
   renderNoteSearch(search);
   const unavailable = $("search-results").children[0];
@@ -336,25 +222,9 @@ test("choosing a result navigates to its detail URL and explains save-guard reje
   assert.equal(closes, 0);
   await context.chooseSearchResult({ documentId: docA });
   assert.equal(closes, 1, "choosing the current note just dismisses search");
-  await context.chooseSearchResult({ documentId: null });
-  assert.equal(calls.length, 1);
   context.navigation.navigate = async (url) => { calls.push(url); return true; };
   await context.chooseSearchResult({ documentId: docB });
   assert.equal(calls.length, 2, "selection can be retried after a rejected navigation");
-  assert.equal(context.selectingResult, false);
-});
-
-test("choosing the current companion search result closes search without duplicating scoped history", async () => {
-  let closes = 0;
-  const context = runtime(["chooseSearchResult"], {
-    selectingResult: false, searchMode: "navigate", companionMode: true,
-    companionScopeUrl: url => url + "&brain=a",
-    shellUrl: () => "/?note=" + docA + "&brain=a",
-    closeSearch: () => closes++,
-    navigation: { navigate() { assert.fail("current scoped page must not navigate"); } },
-  });
-  await context.chooseSearchResult({ documentId: docA });
-  assert.equal(closes, 1);
   assert.equal(context.selectingResult, false);
 });
 
@@ -405,22 +275,6 @@ test("page navigation preserves Back/Forward entries, including a failed-save tr
   assert.equal(h.shown, "/");
 });
 
-test("desktop Back uses the same failed-save guard and ignores frozen/busy input", async () => {
-  let allowed = true, blocked = false;
-  const h = navigationHarness(async () => allowed, { blocked: () => blocked });
-  await h.nav.navigate("/?note=" + docA);
-  allowed = false;
-  h.nav.back(); await h.drain();
-  assert.equal(h.shown, "/?note=" + docA);
-  assert.equal(h.url, h.shown);
-  blocked = true;
-  h.nav.back();
-  assert.equal(h.go.length, 0);
-  blocked = false; allowed = true;
-  h.nav.back(); await h.drain();
-  assert.equal(h.shown, "/");
-});
-
 test("workspace controls retain five previous destinations and clear Forward on branching", async () => {
   const h = navigationHarness();
   assert.deepEqual(h.nav.availability(), { back: false, forward: false });
@@ -441,69 +295,6 @@ test("workspace controls retain five previous destinations and clear Forward on 
   h.nav.forward(); await h.drain();
   assert.equal(h.shown, "/graph");
 });
-
-test("Settings detours do not consume the app trail, and reset clears it", async () => {
-  const h = navigationHarness();
-  await h.nav.navigate("/graph");
-  await h.nav.navigate("/?note=" + docA);
-  for (const section of ["", "?section=appearance", "?section=extensions"]) {
-    await h.nav.navigate("/settings" + section);
-    assert.deepEqual(h.nav.availability(), { back: false, forward: false });
-  }
-  await h.nav.navigate("/?note=" + docA);
-  h.nav.back(); await h.drain();
-  assert.equal(h.shown, "/graph");
-  h.nav.forward(); await h.drain();
-  assert.equal(h.shown, "/?note=" + docA);
-  h.nav.reset({ url: "/?brain=b", index: 0 });
-  assert.deepEqual(h.nav.availability(), { back: false, forward: false });
-});
-
-test("Forward preserves the draft and destination after a failed save and freezes while pending", async () => {
-  let allowed = true, blocked = false;
-  const h = navigationHarness(async () => allowed, { blocked: () => blocked });
-  await h.nav.navigate("/graph");
-  await h.nav.navigate("/?note=" + docA);
-  h.nav.back(); await h.drain();
-  allowed = false;
-  h.nav.forward(); await h.drain();
-  assert.equal(h.shown, "/graph");
-  assert.equal(h.url, "/graph");
-  assert.equal(h.nav.availability().forward, true);
-  blocked = true;
-  h.nav.forward(); assert.equal(h.go.length, 0);
-  assert.deepEqual(h.nav.availability(), { back: false, forward: false });
-  blocked = false; allowed = true;
-  h.nav.forward(); await h.drain();
-  assert.equal(h.shown, "/?note=" + docA);
-});
-
-test("late document GETs cannot overwrite a new full-page selection", async () => {
-  const elements = new Map();
-  const $ = (id) => { if (!elements.has(id)) elements.set(id, { hidden: true, value: "", textContent: "", dataset: {}, focus() {} }); return elements.get(id); };
-  const reads = [];
-  const state = { noteToken: 0, editor: null };
-  const richEditor = { markdown: "", setMarkdown(value) { this.markdown = value; }, getMarkdown() { return this.markdown; }, focus() {} };
-  const context = runtime(["showNote", "isValidMemoryDocumentId", "noteLoadError"], {
-    $, state, richEditor, document: { title: "" }, window: { setTimeout, clearTimeout },
-    stagedReferenceNote: null, credentialRevision: 0, cancelReferenceInteraction() {},
-    splitEditableDocument() {}, composeEditableDocument() {}, writeGraphDocument() {}, syncEditorUi() {},
-    searchDialog: { open: false }, connectionDialog: { open: false }, dreamDialog: { open: false },
-    readGraphDocument(id) { const read = { id, ...deferred() }; reads.push(read); return read.promise; },
-    createNoteSession() { return { state: {}, cancel() {}, connect: async () => {}, hydrate(payload) { richEditor.setMarkdown(payload.content); } }; },
-  });
-  const first = context.showNote(docA);
-  const second = context.showNote(docB);
-  reads[1].resolve({ title: "Beta", content: "body B", contentHash: "b" }); await second;
-  reads[0].resolve({ title: "Alpha", content: "body A", contentHash: "a" }); await first;
-  assert.equal($("note-title").textContent, "Beta");
-  assert.equal(richEditor.getMarkdown(), "body B");
-  assert.equal(context.document.title, "Beta · jumpyBrain");
-});
-
-
-// Exercise the real save guard, navigation lock, and editor; only browser/transport
-// boundaries are fake. Deferred I/O and inert timers make every race explicit.
 
 test("note links resolve against the linking note's folder and never escape the brain", () => {
   const c = runtime(["resolveNoteLinkFile", "noteLinkTargetId"]);

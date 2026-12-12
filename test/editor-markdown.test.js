@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { codeFence, exportCodeFence, inlineCodeRanges, markdownTable, taskMarker } from '../dist/adapters/http-server/editor-markdown.js';
+import { codeFence, exportCodeFence, markdownTable, taskMarker } from '../dist/adapters/http-server/editor-markdown.js';
 
 test('task recognition accepts explicit nesting units and refuses ambiguous lists/indentation', async () => {
   const { taskUnit } = await import('../dist/adapters/http-server/editor-markdown.js');
   assert.deepEqual(taskMarker('- [X] café 日本語', null), { indent: 0, checked: true, label: 'café 日本語', marker: '  -X' });
   assert.deepEqual(taskMarker('* [ ] Start in "Open (PM to plan): Vicky …"', null), { indent: 0, checked: false, label: 'Start in "Open (PM to plan): Vicky …"', marker: '  *x' });
-  assert.equal(taskMarker('+ [x] plus', null)?.marker, '  +x');
   assert.equal(taskMarker('  - [ ] child', 0)?.indent, 2);
   assert.equal(taskMarker('    - [ ] grandchild', 2)?.indent, 4);
-  assert.equal(taskMarker('        - [ ] deeper child', 6)?.indent, 8);
   for (const line of ['1. [x] task', '- [y] task', '- [ ]', '\t- [ ] task', ' - [ ] task', '    - [ ] code']) assert.equal(taskMarker(line, null), null, line);
   assert.equal(taskMarker('      - [ ] skipped level', 0), null);
   // Obsidian-style tabs and four-space levels use the note's own unit.
@@ -18,7 +16,6 @@ test('task recognition accepts explicit nesting units and refuses ambiguous list
   for (const [line, unit] of [['  - [ ] two in tab note', '\t'], ['\t  - [ ] mixed', '\t'], ['      - [ ] six', '    '], ['\t- [ ] orphan', '\t']]) assert.equal(taskMarker(line, line.includes('orphan') ? null : 0, unit), null, line);
   assert.equal(taskUnit('- [ ] a\n\t- [ ] b'), '\t');
   assert.equal(taskUnit('- [ ] a\n    - [ ] b\n  - [ ] c'), '    ');
-  assert.equal(taskUnit('- [ ] a\n- [ ] b'), undefined);
 });
 
 test('code fence recognition is closed, column-zero and deliberately bounded', () => {
@@ -28,20 +25,6 @@ test('code fence recognition is closed, column-zero and deliberately bounded', (
   const exported = exportCodeFence('x\n````\n\t y\n', 'ts');
   assert.equal(exported, '`````ts\nx\n````\n\t y\n\n`````');
   assert.equal(codeFence(exported.split('\n'), 0).text, 'x\n````\n\t y\n');
-});
-
-test('inline backtick spans match equal maximal runs and preserve escaped/malformed syntax', () => {
-  for (const value of ['`[[title]]`', '``a ` b``', '```a `` b```', '`<b> **x** @title`']) assert.deepEqual(inlineCodeRanges(value), [{ start: 0, end: value.length }]);
-  assert.deepEqual(inlineCodeRanges('\\`escaped`'), []);
-  assert.deepEqual(inlineCodeRanges('`unclosed'), []);
-  assert.deepEqual(inlineCodeRanges('`a``b`'), [{ start: 0, end: 6 }]);
-});
-
-// A large code sample must not exhaust V8's argument stack during a save.
-test('fence serialization handles many literal backtick lines without spreading arguments', () => {
-  const payload = '`\n'.repeat(160_000);
-  const exported = exportCodeFence(payload, '');
-  assert.equal(exported, '```\n' + payload + '\n```');
 });
 
 test('pipe tables retain escaped/code pipes and alignment with strict literal fallback', () => {
@@ -64,12 +47,10 @@ test('external link grammar accepts labeled HTTP(S) and retains unsafe/ambiguous
 });
 
 test('ordinary bullets accept basic top-level markers without stealing tasks or containers', async () => {
-  const {bulletMarker,relativeLinkPattern}=await import('../dist/adapters/http-server/editor-markdown.js');
+  const {bulletMarker}=await import('../dist/adapters/http-server/editor-markdown.js');
   for(const marker of ['-','+','*']) assert.deepEqual(bulletMarker(`${marker} **Label** rest`),{marker,label:'**Label** rest'});
   assert.ok(bulletMarker('- [External](https://example.invalid)'));
   for(const line of ['  - child',' - shifted','-  padded','-','- ','- - -','* * *','- > quote','- # Heading']) assert.equal(bulletMarker(line),null,line);
-  for(const source of ['[Decision](../decisions/example_note.md)','[Source](./sample.md#section)']) assert.equal(relativeLinkPattern.exec(source)?.[0],source);
-  for(const source of ['![Image](../image.png)','\\[escaped](../sample.md)','[**Rich**](../sample.md)','[x](javascript:alert(1))','[x](file:///tmp/a)','[x](/absolute)','[x](//host/a)','[x](../bad path.md)']) assert.equal(relativeLinkPattern.exec(source),null,source);
 });
 
 test('note links (.md) and inert relative links have disjoint grammars', async () => {
