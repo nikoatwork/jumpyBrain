@@ -267,8 +267,7 @@ test("client enforces UTF-8 wire bytes, canonical JSON plus LF, identity, and de
     assert.equal(calls, 1);
   };
   for (const change of [
-    { maxBytes: 8192 }, { id: missingId }, { contentHash: "sha256:" + "0".repeat(64) },
-    { filePath: "/private/server/notes/evidence.md" }, { endLine: 0 }, { partial: true, omittedLines: 0 },
+    { maxBytes: 8192 }, { id: missingId }, { contentHash: "sha256:" + "0".repeat(64) }, { endLine: 0 },
   ]) await invoke(JSON.stringify({ ...packet, ...change }) + "\n");
   const unicode = JSON.stringify({ ...packet, text: "😀".repeat(180) }) + "\n";
   assert.ok(unicode.length < 1024 && Buffer.byteLength(unicode) > 1024);
@@ -308,148 +307,26 @@ function recallPacket() {
   };
 }
 
-test("client binds expansion scope, explicit endpoints, defaults, and section anchors to the request", async t => {
-  const { root, options } = await fixture(t);
-  const range = { ...options, startLine: 6, endLine: 7 };
-  const packet = await expandMemoryDocument(root, range);
-  assert.deepEqual(await packetTransport(packet).expandMemoryDocument(range), packet);
-  for (const request of [
-    { ...options }, { ...options, startLine: 6 }, { ...options, endLine: 7 },
-    { ...options, startLine: 7, endLine: 8 }, { ...options, startLine: 6, endLine: 8 },
-    { ...options, sectionLine: 6 }, { ...range, startLine: null },
-  ]) await assert.rejects(packetTransport(packet).expandMemoryDocument(request), unsupportedPacket);
-  // Each omitted endpoint has its own default, not the returned packet's range.
-  for (const request of [{ ...options }, { ...options, startLine: 6 }, { ...options, endLine: 7 }]) {
-    const honest = await expandMemoryDocument(root, request);
-    assert.deepEqual(await packetTransport(honest).expandMemoryDocument(request), honest);
-  }
-  const sectionRequest = { ...options, sectionLine: 50, maxBytes: 1024 };
-  const section = await expandMemoryDocument(root, sectionRequest);
-  assert.equal(section.partial, true);
-  assert.ok(section.endLine < sectionRequest.sectionLine, "a bounded prefix need not reach the requested anchor");
-  assert.deepEqual(await packetTransport(section).expandMemoryDocument(sectionRequest), section);
-  for (const request of [
-    { ...sectionRequest, sectionLine: section.requestedStartLine - 1 },
-    { ...sectionRequest, sectionLine: section.requestedEndLine + 1 },
-    { ...sectionRequest, startLine: section.requestedStartLine },
-    { ...sectionRequest, endLine: section.requestedEndLine },
-    { ...options, startLine: section.requestedStartLine, endLine: section.requestedEndLine, maxBytes: 1024 },
-  ]) await assert.rejects(packetTransport(section).expandMemoryDocument(request), unsupportedPacket);
-});
-
-test("client validates exact expansion line counts, whole lines, and closed schemas", async t => {
+test("client accepts matching packets and rejects mismatched identity, query and shape", async t => {
   const { root, options } = await fixture(t);
   const request = { ...options, startLine: 6, endLine: 7 };
-  const packet = await expandMemoryDocument(root, request);
-  for (const change of [
-    { text: "one line\n" }, { text: "one\ntwo\nthree\n" }, { text: "" },
-    { text: "one\ntwo" }, // Not a whole non-final source line.
-    { root: "/private/server/root" }, { diagnostics: {} }, { content: "full document" },
-    { continuationLine: null }, { requestedStartLine: 5 }, { requestedEndLine: 8 },
-  ]) await assert.rejects(packetTransport({ ...packet, ...change }).expandMemoryDocument(request), unsupportedPacket);
-  // Preserve CRLF and don't count its trailing LF as a phantom third line.
-  for (const text of ["one\ntwo\n", "one\r\ntwo\r\n"]) {
-    const valid = { ...packet, text };
-    assert.deepEqual(await packetTransport(valid).expandMemoryDocument(request), valid);
+  const expansion = await expandMemoryDocument(root, request);
+  assert.deepEqual(await packetTransport(expansion).expandMemoryDocument(request), expansion);
+  for (const change of [{ text: 1 }, { startLine: "6" }, { version: 2 }]) {
+    await assert.rejects(packetTransport({ ...expansion, ...change }).expandMemoryDocument(request), unsupportedPacket);
   }
-  const final = { ...packet, totalLines: 7, text: "one\ntwo" };
-  assert.deepEqual(await packetTransport(final).expandMemoryDocument(request), final);
-  for (const invalidId of ["qmd-hit", "/private/server/id", "mem_not-a-uuid"]) {
-    await assert.rejects(packetTransport({ ...packet, id: invalidId }).expandMemoryDocument({ ...request, id: invalidId }), unsupportedPacket);
-  }
-});
-
-test("client binds recall query/depth and rejects unrequested packet and passage diagnostics", async () => {
   const packet = recallPacket();
   assert.deepEqual(await packetTransport(packet).compactSearchMemory("Unicode", 5), packet);
-  for (const [query, options] of [["different", {}], ["Unicode ", {}], ["Unicode", { depth: "deep" }],
-    ["Unicode", { depth: "shallow" }], ["Unicode", { depth: null }]]) {
-    await assert.rejects(packetTransport(packet).compactSearchMemory(query, 5, options), unsupportedPacket);
-  }
-  const deep = { ...packet, depth: "deep" };
-  assert.deepEqual(await packetTransport(deep).compactSearchMemory("Unicode", 5, { depth: "deep" }), deep);
+  await assert.rejects(packetTransport(packet).compactSearchMemory("different", 5), unsupportedPacket);
   for (const modify of [
-    p => { p.diagnostics = { candidateResults: 1, candidatePassages: 1, budgetOmittedPassages: 0 }; },
-    p => { p.passages[0].diagnostics = { hitId: "qmd-hit", score: 1 }; },
-  ]) {
-    const extra = structuredClone(packet);
-    modify(extra);
-    for (const options of [{}, { diagnostics: false }]) {
-      await assert.rejects(packetTransport(extra).compactSearchMemory("Unicode", 5, options), unsupportedPacket);
-    }
-    assert.deepEqual(await packetTransport(extra).compactSearchMemory("Unicode", 5, { diagnostics: true }), extra);
-  }
-});
-
-test("client rejects extra recall fields, invalid calendar dates, and inconsistent canonical identities", async () => {
-  const mutations = [
-    p => { p.root = "/private/server/root"; },
-    p => { p.readiness.root = "/private/server/root"; },
-    p => { p.retrieval.diagnostics = "unexpected"; },
-    p => { p.omitted.secret = "unexpected"; },
-    p => { p.passages[0].root = "/private/server/root"; },
-    p => { p.passages[0].date.root = "/private/server/root"; },
-    p => { p.passages[0].expansion.root = "/private/server/root"; },
-    p => { p.passages[0].date.value = "not a date"; },
-    p => { p.passages[0].date.value = "2023-02-29"; },
-    p => { p.passages[0].date.value = "2024-04-31"; },
-    p => { p.passages[0].date.value = "2024-01-01T25:00:00Z"; },
-    p => { p.passages[0].date.value = "0000-01-01"; },
-    p => { p.passages[0].date.field = "updated_at"; },
-    p => { p.passages[0].date = { basis: "unknown", value: "2024-01-01" }; },
-    p => { p.passages[0].documentId = "qmd-hit"; },
-    p => { p.passages[0].documentId = missingId; },
-    p => { delete p.passages[0].documentId; },
-    p => { p.passages[0].expansion.id = "not-canonical"; },
-    p => { p.passages[0].pathBasis = "index_root"; },
-    p => { p.passages[0].expansion.startLine = 5; },
-    p => { p.passages[0].expansion.endLine = 8; },
-    p => { p.passages[0].expansion = { available: false, reason: "missing_id" }; },
-    p => { p.passages[0].expansion = { available: false, reason: "source_changed", id }; },
-    p => { p.passages[0].expansion = { available: false, reason: "arbitrary" }; },
-    p => { p.readiness.lastFailure = { code: "index_failed", at: "2024-02-30" }; },
-    p => { p.readiness.lastFailure = { code: "arbitrary", at: "2024-02-29" }; },
-    p => { p.readiness.lastFailure = { code: "index_failed", at: "2024-02-29", root: "/private" }; },
-  ];
-  for (const modify of mutations) {
-    const packet = recallPacket();
-    modify(packet);
-    await assert.rejects(packetTransport(packet).compactSearchMemory("Unicode", 5), unsupportedPacket, String(modify));
-  }
-  const packet = recallPacket();
-  packet.readiness.lastFailure = { code: "interrupted_update", at: "2024-02-29T23:59:59Z" };
-  packet.passages[0].date = { basis: "unknown" };
-  packet.passages[0].expansion = { available: false, reason: "source_changed" };
-  assert.deepEqual(await packetTransport(packet).compactSearchMemory("Unicode", 5), packet);
-  delete packet.passages[0].documentId;
-  packet.passages[0].expansion.reason = "outside_canonical_root";
-  packet.passages[0].pathBasis = "index_root";
-  assert.deepEqual(await packetTransport(packet).compactSearchMemory("Unicode", 5), packet);
-});
-
-test("client permits only documented, validated optional diagnostics fields", async () => {
-  const packet = recallPacket();
-  packet.diagnostics = { candidateResults: 1, candidatePassages: 1, budgetOmittedPassages: 0 };
-  packet.passages[0].diagnostics = {
-    hitId: "qmd-hit", score: 0.9,
-    scoreBreakdown: { qmdScore: 0.9, exactMatchBoost: 0, metadataBoost: 0, finalScore: 0.9, driver: "lexical",
-      titleMatchBoost: 0, temporalRelevance: 0, memoryStrength: 0, provenanceConfidence: 0,
-      depthPolicyBoost: 0, dreamBoost: 0, retrievalDepth: "normal" },
-    metadata: { arbitrary_frontmatter: "permitted only by explicit diagnostics", tags: ["test"], count: 1, dream: false },
-  };
-  assert.deepEqual(await packetTransport(packet).compactSearchMemory("Unicode", 5, { diagnostics: true }), packet);
-  for (const modify of [
-    p => { p.diagnostics.root = "/private/server"; },
-    p => { p.diagnostics.candidateResults = "1"; },
-    p => { p.passages[0].diagnostics.root = "/private/server"; },
-    p => { p.passages[0].diagnostics.score = null; },
-    p => { p.passages[0].diagnostics.scoreBreakdown.root = "/private/server"; },
-    p => { p.passages[0].diagnostics.scoreBreakdown.qmdScore = "1"; },
-    p => { p.passages[0].diagnostics.metadata.bad = { nested: "not frontmatter" }; },
+    p => { p.passages = {}; },
+    p => { p.passages[0].text = null; },
+    p => { delete p.retrieval; },
+    p => { p.passages[0].evidenceDate = { basis: "declared", value: "2024-01-01" }; },
   ]) {
     const invalid = structuredClone(packet);
     modify(invalid);
-    await assert.rejects(packetTransport(invalid).compactSearchMemory("Unicode", 5, { diagnostics: true }), unsupportedPacket);
+    await assert.rejects(packetTransport(invalid).compactSearchMemory("Unicode", 5), unsupportedPacket, String(modify));
   }
 });
 

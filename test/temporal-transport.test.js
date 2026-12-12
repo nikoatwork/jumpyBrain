@@ -41,8 +41,8 @@ test("compact temporal schema, scope binding, explicit declarations and whole-by
   assert.equal(value.passages[0].evidenceDate.value, "2025-01-02");
   assert.equal(validBoundedPacket(value, "recall", 8192, { query: "calibration" }), false);
   for (const mutate of [p => delete p.temporal, p => p.temporal.interval.from = "2020-01-01T00:00:00.000Z",
-    p => p.temporal.coverage.extra = 0, p => p.passages[0].evidenceDate.basis = ["declared"], p => p.passages[0].evidenceDate.value = "2024-01-01",
-    p => p.passages[0].relationships.inferred = "yes", p => p.passages[0].relationships.supersedes = 3]) {
+    p => p.temporal.coverage.extra = 0, p => p.passages[0].evidenceDate.basis = ["declared"],
+    p => p.passages[0].evidenceDate.value = "2024-01-01"]) {
     const bad = structuredClone(value); mutate(bad);
     assert.equal(validBoundedPacket(bad, "recall", 8192, request), false);
   }

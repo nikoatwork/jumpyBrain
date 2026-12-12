@@ -23,16 +23,7 @@
 
 `maxBytes` defaults to 8192, with integer bounds 1024–65536, using core's shared serialized-budget validator and size check. Validate budgets before sending, stream-bound successful responses, and validate version/kind, packet shape, declared budget, and compact JSON-plus-LF size before returning. Unsupported 404/405/501 or malformed packets give upgrade guidance with **no full-document fallback**. Expansion's `missing_id` 404 remains a document error, not an unsupported-server error. Existing rich recall and document methods are unchanged.
 
-Bind recall to the exact query and requested depth (default `normal`). Bind expansion to canonical ID/hash, scope, and inclusive requested endpoints (defaults: line 1 through `totalLines`). A section anchor must lie within the requested section, not necessarily within its budget-truncated returned prefix. Validate whole-line counts, LF/CRLF framing, omissions, and continuation consistency. These are protocol checks, not independent verification of source bytes or section boundaries without the full document.
-
-V1 packet/nested schemas reject unknown fields, including server-root/envelope fields. Canonical IDs, expansion-token identity/path basis, and strict ISO calendar dates share core validation. Recall excerpts can flatten source lines, so only expansion text has exact line-count validation. Reserved optional fields are:
-
-- `readiness.lastFailure`: only `{ code: "index_failed" | "interrupted_update", at: <ISO date/timestamp> }`.
-- Passage `documentId`: canonical ID consistent with the expansion token when available; may remain on a canonical-root `source_changed` passage.
-- Expansion `continuationLine`: required for partial packets, absent for complete packets.
-- With **requested** `diagnostics: true` only: packet `{ candidateResults, candidatePassages, budgetOmittedPassages }` nonnegative integer counts; passage `{ hitId, score, scoreBreakdown?, metadata? }`. Score breakdown requires numeric `qmdScore`, `exactMatchBoost`, `metadataBoost` (always `0` from current servers), `finalScore` and string `driver`; optional numeric `titleMatchBoost`, `temporalRelevance`, `memoryStrength`, `provenanceConfidence` (older servers only), `depthPolicyBoost`, `dreamBoost`, and enum `retrievalDepth` retain the shared scoring contract. Explicit diagnostic `metadata` is the sole open-key record: canonical frontmatter values are strings, finite numbers, booleans, or string arrays, never nested arbitrary objects. Diagnostics are optional even when requested; unsolicited diagnostics are rejected.
-
-`retrieval.warnings` stays an open list of string codes inside the closed `retrieval` record, so advisory codes such as `no_matches_try_fewer_keywords` pass validation without a schema change and are returned exactly as the server sent them. The client adds, removes and interprets none of them except the required `read_only_index` acknowledgement.
+The client checks only what callers rely on: version/kind/budget, the recall query, string passage text and file paths, a `retrieval.warnings` list, and for expansion the requested canonical ID/hash, string text and positive line numbers. Other fields (diagnostics, dates, readiness) are passed through as the server sent them; server and client ship together. The client interprets no warning code except the required `read_only_index` acknowledgement.
 
 Bounded-read error bodies have a separate fixed **8192-byte** stream cap, with cancellation on overflow and strict UTF-8/JSON parsing. Preserve HTTP status and short token-shaped error codes, but never echo remote messages/details. Known expansion errors receive static actionable guidance; malformed/oversized errors use static HTTP errors. Unsupported-status upgrade guidance still applies, except a well-formed expansion `missing_id` 404. These error limits do not redefine legacy rich endpoint behavior.
 
@@ -59,7 +50,7 @@ Local transport `signal`/`timeoutMs` options on index/search/compact recall cont
 
 ## Temporal scope verification
 
-Rich and compact searches forward optional `temporal` after core validation. `temporal-response.ts` compares every resolved interval field against `resolveTemporalQuery(request.temporal)` and validates coverage counts: missing/mismatched scopes fail with upgrade guidance, never unfiltered fallback. Compact V1 additionally requires in-scope `evidenceDate` on temporal passages and closed string/string-array `relationships`; these fields and the temporal envelope are rejected without a temporal request. Written dates remain independent. See [protocol](../../../docs/shared-memory-protocol.md#temporal-retrieval-options).
+Rich and compact searches forward optional `temporal` after core validation. `temporal-response.ts` compares every resolved interval field against `resolveTemporalQuery(request.temporal)` and validates coverage counts: missing/mismatched scopes fail with upgrade guidance, never unfiltered fallback. Compact recall additionally requires in-scope `evidenceDate` on temporal passages; it and the temporal envelope are rejected without a temporal request. Written dates remain independent. See [protocol](../../../docs/shared-memory-protocol.md#temporal-retrieval-options).
 
 ## Deletion transport
 
