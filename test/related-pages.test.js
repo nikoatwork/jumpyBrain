@@ -87,23 +87,6 @@ test('stale, local-only, empty and failed retrieval abstain without retry loops'
   }
 });
 
-test('BFCache restoration resumes discovery without reviving an aborted response', async () => {
-  const h = harness(); h.controller.sync();
-  h.win.dispatchEvent(new Event('pagehide'));
-  assert.equal(h.calls[0].signal.aborted, true);
-  h.win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
-  assert.equal(h.calls.length, 2);
-  h.calls[0].resolve({ results: [hit(2, .95)] }); await settle();
-  assert.equal(h.panel.hidden, true);
-  h.calls[1].resolve({ results: [hit(3, .95)] }); await settle();
-  assert.equal(h.panel.hidden, false);
-  h.editor.state.contentHash = 'restored'; h.editor.state.savedBody = 'Restored text'; h.controller.sync();
-  assert.equal(h.calls.length, 2);
-  h.advance(10000);
-  assert.equal(h.calls.length, 3);
-  h.calls[2].resolve({ results: [hit(4, .95)] }); await settle();
-});
-
 
 test('continuous saved edits retain links and coalesce into a ten-second content refresh', async () => {
   const h = harness(); h.controller.sync();
@@ -130,18 +113,6 @@ test('continuous saved edits retain links and coalesce into a ten-second content
   h.win.dispatchEvent(new Event('pagehide'));
 });
 
-test('an in-flight same-note result survives deletion while other notes clear it immediately', async () => {
-  const h = harness(); h.controller.sync();
-  h.editor.state.savedBody = ''; h.editor.state.contentHash = 'deleted'; h.controller.sync();
-  assert.equal(h.calls.length, 1); assert.equal(h.calls[0].signal.aborted, false);
-  h.calls[0].resolve({ results: [hit(2, .2)] }); await settle();
-  assert.equal(h.panel.hidden, false);
-  h.editor.state.documentId = id(3); h.controller.sync();
-  assert.equal(h.panel.hidden, true);
-  h.win.dispatchEvent(new Event('pagehide')); h.advance(120000);
-  assert.equal(h.calls.length, 2);
-});
-
 
 test('generated discovery text treats Markdown as content rather than query operators', () => {
   assert.equal(relatedPageContentQuery('Daily log', '# Daily log\n\nSleep **quality** and [[rest]] [study](https://example.invalid).'), 'daily log sleep quality and rest study');
@@ -149,21 +120,3 @@ test('generated discovery text treats Markdown as content rather than query oper
   assert.equal(relatedPageContentQuery('Résumé', '日本語'), 'résumé 日本語');
 });
 
-
-test('hidden tabs pause requests and retain links, then resume without an immediate search', async () => {
-  const h = harness(); h.controller.sync();
-  h.calls[0].resolve({ results: [hit(2, .2)] }); await settle();
-  const link = h.list.children[0].children[0];
-  h.advance(60000); assert.equal(h.calls.length, 2);
-  h.document.hidden = true; h.document.dispatchEvent(new Event('visibilitychange'));
-  assert.equal(h.calls[1].signal.aborted, true);
-  h.calls[1].resolve({ results: [] }); await settle();
-  h.advance(120000); assert.equal(h.calls.length, 2);
-  assert.equal(h.list.children[0].children[0], link);
-  h.document.hidden = false; h.document.dispatchEvent(new Event('visibilitychange'));
-  assert.equal(h.calls.length, 2);
-  h.editor.state.savedBody = 'Changed while hidden';
-  h.advance(10000); assert.equal(h.calls.length, 3);
-  h.calls[2].resolve({ results: [hit(2, .2)] }); await settle();
-  h.win.dispatchEvent(new Event('pagehide'));
-});

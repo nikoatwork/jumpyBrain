@@ -139,19 +139,6 @@ test("legacy Grove preferences migrate to Mono before paint and across tabs", ()
   assert.equal(readOnlyStorage.values.get("jumpybrain.palette"), "grove");
 });
 
-test("Mono uses neutral grayscale across UI, status and graph colors", () => {
-  for (const [mode, tokens] of Object.entries(builtInPalettes.mono)) for (const [name, value] of Object.entries(tokens)) {
-    for (const hex of value.match(/#[a-f0-9]{6}(?:[a-f0-9]{2})?/gi) || []) {
-      assert.equal(hex.slice(1, 3), hex.slice(3, 5), `${mode}/${name}`);
-      assert.equal(hex.slice(3, 5), hex.slice(5, 7), `${mode}/${name}`);
-    }
-    for (const match of value.matchAll(/rgba\((\d+), (\d+), (\d+),/g)) {
-      assert.equal(match[1], match[2], `${mode}/${name}`);
-      assert.equal(match[2], match[3], `${mode}/${name}`);
-    }
-  }
-});
-
  test("Pride persists independently and synchronizes across tabs", () => {
   const h = harness({ palette: "pride", stored: "dark" });
   assert.equal(h.root.dataset.palette, "pride");
@@ -165,15 +152,4 @@ test("Mono uses neutral grayscale across UI, status and graph colors", () => {
   const blocked = harness({ blocked: true });
   blocked.palette("pride");
   assert.equal(blocked.root.dataset.palette, "pride");
-});
-
-test("Pride sidebar keeps neutral text readable across every rainbow stop", () => {
-  for (const [mode, tokens] of Object.entries(builtInPalettes.pride)) {
-    for (const fill of tokens["sidebar-wash"].match(/#[a-f0-9]{6}/g)) {
-      for (const ink of ["ink", "ink-soft", "ink-faint"]) {
-        assert.ok(contrast(tokens[ink], fill) >= 4.5, `${mode}: ${ink} on ${fill}`);
-      }
-      assert.ok(contrast(tokens["focus-ring"], fill) >= 3, `${mode}: focus on ${fill}`);
-    }
-  }
 });

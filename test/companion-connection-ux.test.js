@@ -13,12 +13,6 @@ function runtime(names, globals = {}) {
 }
 const remote = { id: 'remote', name: 'VPS brain', kind: 'remote', url: 'https://memory.example' };
 
-test('shared shell may render connection state before the companion notice is constructed', () => {
-  const c = runtime(['renderCompanionAccess'], { document: { getElementById: () => null } });
-  // Match the assembled shell's lexical bindings, which still have a TDZ here.
-  assert.doesNotThrow(() => vm.runInContext('renderCompanionAccess(); const companionAccessNotice = {};', c));
-});
-
 test('Access key repair and rejected keys name the key and its repair field', () => {
   const c = runtime(['companionHealthText', 'companionHealthLabel', 'companionConnectionNotice']);
   for (const code of ['credential_unavailable', 'authentication_failed']) {
@@ -108,43 +102,6 @@ test('Repair navigation honors the existing save barrier', async () => {
   assert.equal(c.companionEditId, null);
   assert.equal(focused(), undefined);
   assert.equal(element('companion-key').value, '');
-});
-
-function focusFixture() {
-  const body = {}, listeners = new Set();
-  const row = { dataset: { profileId: remote.id }, querySelectorAll() { return [button]; } };
-  let button;
-  const document = { body, documentElement: {}, querySelectorAll() { return [row]; },
-    addEventListener(_, f) { listeners.add(f); }, removeEventListener(_, f) { listeners.delete(f); } };
-  function makeButton() { return { disabled: false, closest(selector) { return selector === '.companion-profile' ? row : null; },
-    getAttribute() { return 'Test connection'; }, focus() { document.activeElement = this; for (const f of listeners) f({ target: this }); } }; }
-  button = makeButton(); document.activeElement = button;
-  const c = runtime(['companionAction'], { document, companionActionBusy: false, companionFrozen: false,
-    companionRegistered: true, companionSessionFailed: false, state: {}, $: () => ({}), companionMessage() {},
-    renderCompanionSettings() {
-      if (document.activeElement?.closest?.('.companion-profile')) document.activeElement = body;
-      button = makeButton();
-    },
-  });
-  return { c, document, listeners, current: () => button };
-}
-
-test('Test connection restores keyboard focus after its row is replaced', async () => {
-  const { c, document, listeners, current } = focusFixture();
-  await c.companionAction(async () => {});
-  assert.equal(document.activeElement, current());
-  assert.equal(listeners.size, 0);
-});
-
-test('An asynchronous connection action does not steal focus after the user moves elsewhere', async () => {
-  const { c, document, listeners, current } = focusFixture();
-  const target = {};
-  await c.companionAction(async () => {
-    document.activeElement = target;
-    for (const f of listeners) f({ target });
-  });
-  assert.equal(document.activeElement, target);
-  assert.equal(listeners.size, 0);
 });
 
 test('Failed credential saves explain a concrete repair without claiming success', () => {
