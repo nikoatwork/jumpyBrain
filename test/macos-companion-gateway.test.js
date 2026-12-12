@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createServer, request as httpRequest } from 'node:http';
 import { PassThrough } from 'node:stream';
+import { createServer as createHttpsServer } from 'node:https';
+import { gzipSync } from 'node:zlib';
 import { startCompanionGateway, nativeCredentials, appCredentials } from '../integrations/macos-companion/gateway.mjs';
 import { SwitchCoordinator } from '../integrations/macos-companion/switch-coordinator.mjs';
 import { createServerMemoryRuntime, startJumpyBrainHttpServer } from '../dist/server/index.js';
@@ -459,4 +461,157 @@ test('app credentials keep remote keys in the shared .env file across a gateway 
   assert.equal(refused.status, 503);
   const body = await refused.text();
   assert.match(body, /credential_unavailable/); assert.match(body, /chmod 600/); assert.doesNotMatch(body, /remote-test-key/);
+});
+
+test('unknown, unconfirmed, revoked and offline roles fail closed; an advertised role never grants a server write', async (t) => {
+  let capabilities = null; const forwarded = [];
+  const f = await fixture(t, { fetchImpl: async (url, options = {}) => {
+    const route = new URL(url).pathname;
+    if (new URL(url).origin === f.remote.url && route === '/capabilities' && capabilities) return capabilities();
+    if ((options.method || 'GET') !== 'GET') forwarded.push(route);
+    return fetch(url, options);
+  } });
+  const reader = await f.issue('reader'), writer = await f.issue('writer');
+  const saved = await f.save({ name: 'Remote', kind: 'remote', url: f.remote.url, key: reader.token });
+  const remote = saved.profiles.find((profile) => profile.kind === 'remote');
+  const json = (packet, status = 200) => () => new Response(JSON.stringify(packet), { status, headers: { 'Content-Type': 'application/json' } });
+  const noteFile = path.join(f.roots[2], 'notes', 'fixture.md'), before = await readFile(noteFile, 'utf8');
+  const notes = async () => (await readdir(path.join(f.roots[2], 'notes'), { recursive: true })).sort();
+  const untouched = await notes();
+  let generation, key = reader.token, attempt = 0;
+  // Each case restarts the connection so nothing is remembered from the previous one.
+  const reconnect = async () => {
+    if (generation !== undefined) f.gateway.coordinator.unregister('tab', generation);
+    const state = await f.save({ id: remote.id, name: 'Remote', kind: 'remote', url: f.remote.url, key });
+    if (state.activeId !== remote.id) assert.equal((await f.native('/companion/switch', { id: remote.id })).status, 200);
+    generation = f.gateway.coordinator.generation;
+    await f.browser('/companion/register', { tabId: 'tab', generation });
+    return (await (await f.native('/companion/state')).json()).access;
+  };
+  const write = () => f.browser('/memories/all/notes', { type: 'note', body: '', dailyDate: '2026-02-01' },
+    { 'X-Companion-Generation': String(generation), 'X-Companion-Tab': 'tab', 'Idempotency-Key': 'role-test-denied-' + (++attempt) });
+  for (const [label, response, reason] of [
+    ['a role this build does not know', json({ protocol: 2, principal: { id: 'x', name: 'x', role: 'superuser' }, capabilities: ['read', 'write', 'manage_access'] }), 'unsupported'],
+    ['no principal at all', json({ protocol: 2, capabilities: ['read', 'write'] }), 'unsupported'],
+    ['a server without the route', json({ error: { code: 'not_found' } }, 404), 'unsupported'],
+    ['not JSON', () => new Response('<html>', { status: 200 }), 'unsupported'],
+    ['a rejected key', json({ error: { code: 'invalid_api_key' } }, 401), 'authentication_failed'],
+  ]) {
+    capabilities = response;
+    const access = await reconnect();
+    assert.deepEqual(access, { source: 'server', role: null, capabilities: [], reason }, label);
+    const denied = await write();
+    assert.equal(denied.status, 403, label); assert.equal((await denied.json()).error.code, 'access_unconfirmed', label);
+    assert.equal((await f.browser('/access', undefined, { 'X-Companion-Generation': String(generation), 'X-Companion-Tab': 'tab' }, 'GET')).status, 403, label);
+    assert.deepEqual(forwarded, [], label + ': nothing reached the server');
+  }
+  capabilities = () => { throw new Error('network down'); };
+  assert.equal((await reconnect()).role, null);
+  assert.equal((await write()).status, 503, 'an unreachable role check sends nothing');
+  assert.deepEqual(forwarded, []);
+
+  // A stale or wrong advertisement only lets the request through to the server, which decides.
+  capabilities = json({ protocol: 2, principal: { id: 'x', name: 'Claims admin', role: 'admin' }, capabilities: ['read', 'write', 'manage_access'] });
+  assert.equal((await reconnect()).role, 'admin');
+  const refused = await write();
+  assert.equal(refused.status, 403); assert.deepEqual((await refused.json()).error, { code: 'read_only', message: 'This credential grants reader access.' });
+  const keysRefused = await f.browser('/access', { name: 'No', role: 'admin' }, { 'X-Companion-Generation': String(generation), 'X-Companion-Tab': 'tab' });
+  assert.equal(keysRefused.status, 403);
+  assert.deepEqual(forwarded.splice(0), ['/memories/all/notes', '/access'], 'forwarded, then refused by the server');
+
+  assert.deepEqual(await notes(), untouched, 'no refused request created anything');
+  // A key revoked after its role was confirmed is refused by the server on its next request.
+  capabilities = null; key = writer.token;
+  assert.equal((await reconnect()).role, 'writer');
+  const accepted = await f.browser('/memories/all/notes', { type: 'note', body: '', dailyDate: '2026-02-02' },
+    { 'X-Companion-Generation': String(generation), 'X-Companion-Tab': 'tab', 'Idempotency-Key': 'role-test-writer-1' });
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  const revoked = await fetch(f.remote.url + '/access/' + writer.id, { method: 'DELETE', headers: { Authorization: 'Bearer remote-test-key' } });
+  assert.deepEqual(await revoked.json(), { revoked: true });
+  assert.equal((await write()).status, 401, 'the remembered role grants nothing once the server says no');
+  assert.equal(await readFile(noteFile, 'utf8'), before);
+  assert.equal((await notes()).length, untouched.length + 1, 'only the accepted writer note exists');
+});
+
+test('invalid TLS certificates fail closed before target credentials or requests are sent', async (t) => {
+  const f = await fixture(t);
+  const keyPath = path.join(f.temporary, 'fixture-tls.key'), certPath = path.join(f.temporary, 'fixture-tls.cert');
+  const generated = spawnSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes','-keyout',keyPath,'-out',certPath,'-subj','/CN=localhost','-days','1'], { stdio: 'ignore' });
+  if (generated.error?.code === 'ENOENT') { t.skip('openssl is unavailable for the disposable invalid-TLS fixture'); return; }
+  assert.equal(generated.status, 0);
+  let received = 0;
+  const upstream = createHttpsServer({ key: await readFile(keyPath), cert: await readFile(certPath) }, (request, response) => { received++; response.end('{}'); });
+  await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+  const saved = await f.save({ name: 'Invalid TLS', kind: 'remote', url: 'https://127.0.0.1:' + upstream.address().port, key: 'fixture-tls-target-key' });
+  const profile = saved.profiles.find((item) => item.name === 'Invalid TLS');
+  const switched = await f.native('/companion/switch', { id: profile.id }); assert.equal(switched.status, 200);
+  assert.equal(f.gateway.state().health, 'offline'); assert.equal(received, 0);
+  const response = await f.native('/memories/all/recent', undefined, { 'X-Companion-Generation': String(f.gateway.coordinator.generation) });
+  assert.equal(response.status, 503); assert.equal(received, 0);
+  assert.doesNotMatch(await response.text(), /fixture-tls-target-key|\.key|\.cert/);
+  const index = await f.native('/memories/all/index', {}, { 'X-Companion-Generation': String(f.gateway.coordinator.generation) });
+  assert.equal(index.status, 503); assert.equal(received, 0);
+  assert.doesNotMatch(await index.text(), /fixture-tls-target-key|\.key|\.cert/);
+});
+
+test('page find-or-create needs a writing role while title lookup stays open to readers', async t => {
+  const forwarded = [];
+  const f = await fixture(t, { fetchImpl: async (url, options) => {
+    if (url.endsWith('/memories/all/ensure-title')) {
+      forwarded.push({ url, body: JSON.parse(options.body.toString()), headers: options.headers });
+      return new Response(JSON.stringify({ status: 'found', id, created: true }), { headers: { 'Content-Type': 'application/json' } });
+    }
+    return fetch(url, options);
+  } });
+  const saved = await f.save({ name: 'Remote', kind: 'remote', url: f.remote.url, key: (await f.issue('reader')).token });
+  const remote = saved.profiles.find(profile => profile.kind === 'remote');
+  assert.equal((await f.native('/companion/switch', { id: remote.id })).status, 200);
+  const generation = f.gateway.coordinator.generation;
+  await f.browser('/companion/register', { tabId: 'reference-tab', generation });
+  const resolved = await f.memory('resolve-title', { title: 'Fixture remote' }, 'reference-tab', generation);
+  assert.equal(resolved.status, 200);
+  assert.equal((await resolved.json()).status, 'found');
+  for (const title of ['Fixture remote', 'Missing page']) {
+    const denied = await f.memory('ensure-title', { title }, 'reference-tab', generation);
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).error.code, 'read_only');
+  }
+  assert.equal(forwarded.length, 0);
+  f.gateway.coordinator.unregister('reference-tab', generation);
+  await f.save({ id: remote.id, name: 'Remote', kind: 'remote', url: f.remote.url, key: 'remote-test-key' });
+  const nextGeneration = f.gateway.coordinator.generation;
+  await f.browser('/companion/register', { tabId: 'reference-tab', generation: nextGeneration });
+  const headers = { 'X-Companion-Generation': String(nextGeneration), 'X-Companion-Tab': 'reference-tab' };
+  assert.equal((await f.browser('/memories/all/ensure-title', { title: 'Missing page' }, { ...headers, Origin: 'https://evil.invalid' })).status, 403);
+  assert.equal((await fetch(f.gateway.url + '/memories/all/ensure-title', {
+    method: 'POST', headers: { Origin: f.gateway.url, 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ title: 'Missing page' }),
+  })).status, 401);
+  const result = await f.memory('ensure-title', { title: 'Missing page' }, 'reference-tab', nextGeneration);
+  assert.equal(result.status, 200, await result.clone().text());
+  assert.deepEqual(await result.json(), { status: 'found', id, created: true });
+  assert.equal(forwarded.length, 1);
+  assert.equal(forwarded[0].url, f.remote.url + '/memories/all/ensure-title');
+  assert.deepEqual(forwarded[0].body, { title: 'Missing page' });
+  assert.equal(forwarded[0].headers.Authorization, 'Bearer remote-test-key');
+  assert.equal((await f.memory('ensure-title', { title: 'Late page' }, 'reference-tab', generation)).status, 409);
+  assert.equal((await f.memory('ensure-title', { title: 'Unknown tab' }, 'unknown-tab', nextGeneration)).status, 409);
+  assert.equal(forwarded.length, 1);
+});
+
+test('real index transport keeps redirect rejection and the decoded response cap', async t => {
+  let mode='redirect',followed=0;
+  const oversized=gzipSync(Buffer.alloc(16*1024*1024+1,32));
+  const upstream=createServer((request,response)=>{
+    if(request.url==='/trap'){followed++;response.end('{}');return;}
+    if(request.url!=='/memories/all/index'){response.end('{}');return;}
+    if(mode==='redirect'){response.writeHead(302,{Location:'/trap'});response.end();}
+    else {response.writeHead(200,{'Content-Type':'application/json','Content-Encoding':'gzip'});response.end(oversized);}
+  });
+  await new Promise(resolve=>upstream.listen(0,'127.0.0.1',resolve));
+  t.after(async()=>{upstream.closeAllConnections();await new Promise(resolve=>upstream.close(resolve));});
+  const f=await fixture(t,{localFactory:async()=>({url:'http://127.0.0.1:'+upstream.address().port,close:async()=>{}})});
+  const headers={'X-Companion-Generation':String(f.gateway.coordinator.generation)};
+  assert.equal((await f.native('/memories/all/index',{},headers)).status,502);assert.equal(followed,0);
+  mode='oversized';assert.equal((await f.native('/memories/all/index',{},headers)).status,413);
 });

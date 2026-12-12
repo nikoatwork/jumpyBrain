@@ -143,3 +143,18 @@ test('a dispatched write stays in the switch barrier until its acknowledgement',
   let activated=false;const switching=f.coordinator.switch('next',async()=>{activated=true;});f.coordinator.acknowledge('tab',f.coordinator.pending.id,true);await new Promise(resolve=>setTimeout(resolve,20));assert.equal(activated,false);
   const held=f.received.find(entry=>entry.packet.method==='redo');held.ws.send(JSON.stringify({id:held.packet.id,ok:true,result:{saved:true}}));assert.equal((await writing).ok,true);await switching;assert.equal(activated,true);assert.equal(f.coordinator.inFlight,0);
 });
+
+test('a bridge built without the role table refuses every write',async t=>{
+  const upstream=createServer((_req,res)=>res.end()),wss=new WebSocketServer({server:upstream}),received=[];
+  wss.on('connection',ws=>ws.on('message',raw=>{const packet=JSON.parse(raw.toString());received.push(packet.method);if(packet.method==='hello')ws.send(JSON.stringify({id:packet.id,ok:true,result:{protocol:2,principal:{id:'fixture',role:'admin'}}}));}));
+  upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
+  const coordinator=new SwitchCoordinator({timeoutMs:200}),generation=coordinator.generation;coordinator.register('tab',generation);
+  const server=createServer((_req,res)=>res.end());let origin;
+  const bridge=attachCompanionLive({server,authenticate:()=>{},coordinator,active:()=>({id:'fixture',kind:'remote'}),destination:async()=>({url:`http://127.0.0.1:${upstream.address().port}`,key:'k'}),origin:()=>origin});
+  server.listen(0,'127.0.0.1');await once(server,'listening');origin=`http://127.0.0.1:${server.address().port}`;
+  const client=await socket(origin.replace(/^http/,'ws')+'/ws',{origin});
+  t.after(async()=>{client.ws.terminate();await bridge.close();coordinator.close();for(const ws of wss.clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await Promise.all([new Promise(resolve=>server.close(resolve)),new Promise(resolve=>upstream.close(resolve))]);});
+  assert.equal((await client.rpc('hello',{protocol:2,token:'companion-session',generation,tabId:'tab'})).ok,true);
+  assert.equal((await client.rpc('edit',{documentId,clientId:'editor',epoch:'fixture',operationId:'denied'})).error.code,'read_only');
+  assert.deepEqual(received,['hello']);
+});
