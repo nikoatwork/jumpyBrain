@@ -1,8 +1,8 @@
 // Public release selection. No credentials, branch HEAD, or renderer-selected URLs.
 import { createHash } from 'node:crypto';
-export const REPOSITORY = 'nikoatwork/jumpyBrain';
+const REPOSITORY = 'nikoatwork/jumpyBrain';
 export const SOURCE = `https://github.com/${REPOSITORY}.git`;
-export const versionParts = (value) => /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value || '') ? value.split('.').map(Number) : null;
+const versionParts = (value) => /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value || '') ? value.split('.').map(Number) : null;
 export function compareVersions(a, b) {
   const aa = versionParts(a), bb = versionParts(b);
   if (!aa || !bb) throw new Error('Cannot compare installed and published versions. Repair the installation.');
