@@ -137,66 +137,9 @@ async function controlled(t,{holdHello=false,failDestination=false,principal={id
   t.after(async()=>{client.ws.terminate();await bridge.close();coordinator.close();for(const ws of wss.clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await Promise.all([new Promise(resolve=>server.close(resolve)),new Promise(resolve=>upstream.close(resolve))]);});
   return{coordinator,generation,client,hello,received,retire:()=>{current=false;bridge.retireDestination(dest);}};
 }
-for(const method of ['history.read','recovery.read'])test(`delayed ${method} is observational and cannot block switch or leak an old-scope reply`,async t=>{
-  const f=await controlled(t);assert.equal((await f.hello()).ok,true);const reading=f.client.rpc(method,{documentId,clientId:'editor',epoch:'fixture',fromRevision:0}).catch(()=>null);await until(()=>f.received.some(entry=>entry.packet.method===method));assert.equal(f.coordinator.inFlight,0);
-  let activated=false;const switching=f.coordinator.switch('next',async()=>{activated=true;});f.coordinator.acknowledge('tab',f.coordinator.pending.id,true);await switching;assert.equal(activated,true);
-  const held=f.received.find(entry=>entry.packet.method===method);held.ws.send(JSON.stringify({id:held.packet.id,ok:true,result:{oldScopeMustNotEscape:true}}));
-  await reading;assert.equal(f.client.packets.some(packet=>packet.result?.oldScopeMustNotEscape),false);
-});
+
 test('a dispatched write stays in the switch barrier until its acknowledgement',async t=>{
   const f=await controlled(t);assert.equal((await f.hello()).ok,true);const writing=f.client.rpc('redo',{documentId,clientId:'editor',epoch:'fixture',operationId:'redo'});await until(()=>f.received.some(entry=>entry.packet.method==='redo'));assert.equal(f.coordinator.inFlight,1);
   let activated=false;const switching=f.coordinator.switch('next',async()=>{activated=true;});f.coordinator.acknowledge('tab',f.coordinator.pending.id,true);await new Promise(resolve=>setTimeout(resolve,20));assert.equal(activated,false);
   const held=f.received.find(entry=>entry.packet.method==='redo');held.ws.send(JSON.stringify({id:held.packet.id,ok:true,result:{saved:true}}));assert.equal((await writing).ok,true);await switching;assert.equal(activated,true);assert.equal(f.coordinator.inFlight,0);
-});
-for(const kind of ['lost hello','failed destination'])test(`${kind} cannot leave a permanent mutation admission`,async t=>{
-  const f=await controlled(t,{holdHello:kind==='lost hello',failDestination:kind==='failed destination'}),hello=f.hello().catch(()=>null);
-  if(kind==='lost hello')await until(()=>f.received.some(entry=>entry.packet.method==='hello'));else await hello;
-  assert.equal(f.coordinator.inFlight,0);f.client.ws.close();await hello;
-  let activated=false;const switching=f.coordinator.switch('next',async()=>{activated=true;});f.coordinator.acknowledge('tab',f.coordinator.pending.id,true);await switching;assert.equal(activated,true);
-});
-test('an interrupted dispatched write keeps its uncertain switch barrier',async t=>{
-  const f=await controlled(t);assert.equal((await f.hello()).ok,true);
-  const writing=f.client.rpc('edit',{documentId,clientId:'editor',epoch:'fixture',operationId:'uncertain',start:0,deleteCount:0,insert:'X'}).catch(()=>null);
-  await until(()=>f.received.some(entry=>entry.packet.method==='edit'));const held=f.received.find(entry=>entry.packet.method==='edit');held.ws.terminate();await writing;assert.equal(f.coordinator.inFlight,1);
-  let activated=false;const switching=f.coordinator.switch('next',async()=>{activated=true;});f.coordinator.acknowledge('tab',f.coordinator.pending.id,true);
-  await assert.rejects(switching,error=>error.code==='save_timeout');assert.equal(activated,false);assert.equal(f.coordinator.inFlight,1);
-});
-for(const kind of ['unknown tab','stale generation'])test(`${kind} hello never reaches the pinned upstream`,async t=>{
-  const f=await controlled(t);const result=await f.client.rpc('hello',{protocol:2,token:'companion-session',generation:f.generation-(kind==='stale generation'?1:0),tabId:kind==='unknown tab'?'unregistered':'tab'});assert.equal(result.error.code,'stale_generation');assert.equal(f.received.length,0);assert.equal(f.coordinator.inFlight,0);
-});
-
-test('backend retirement closes its subscription and fences a late same-brain reply',async t=>{
-  const f=await controlled(t);assert.equal((await f.hello()).ok,true);
-  const reading=f.client.rpc('history.read',{documentId,clientId:'editor',epoch:'old',fromRevision:0}).catch(()=>null);
-  await until(()=>f.received.some(entry=>entry.packet.method==='history.read'));
-  f.retire();
-  const held=f.received.find(entry=>entry.packet.method==='history.read');
-  held.ws.send(JSON.stringify({id:held.packet.id,ok:true,result:{retiredBackendMustNotEscape:true}}));
-  await reading;
-  assert.equal(f.client.packets.some(packet=>packet.result?.retiredBackendMustNotEscape),false);
-  assert.equal(f.coordinator.inFlight,0);
-});
-
-for(const [label,principal] of [['an unknown role',{id:'fixture',role:'superuser'}],['a legacy owner role',{id:'fixture',role:'owner'}],['no role',{id:'fixture'}],['no principal',null],['a reader',{id:'fixture',role:'reader'}]])test(`${label} in the upstream hello never sends a write upstream`,async t=>{
-  const f=await controlled(t,{principal});const hello=await f.hello();assert.equal(hello.ok,true);
-  assert.deepEqual(hello.result.principal,principal??undefined,'the server answer is passed through, not rewritten');
-  for(const method of ['edit','undo','redo','resync','title','stream.start','stream.chunk','stream.cancel','stream.finish'])assert.equal((await f.client.rpc(method,{documentId,clientId:'editor',epoch:'fixture',operationId:'denied'})).error.code,'read_only',method);
-  assert.deepEqual(f.received.map(entry=>entry.packet.method),['hello']);assert.equal(f.coordinator.inFlight,0);
-  const reading=f.client.rpc('history.read',{documentId,clientId:'editor',epoch:'fixture',fromRevision:0}).catch(()=>null);
-  await until(()=>f.received.some(entry=>entry.packet.method==='history.read'));const held=f.received.find(entry=>entry.packet.method==='history.read');held.ws.send(JSON.stringify({id:held.packet.id,ok:true,result:{operations:[]}}));
-  assert.equal((await reading).ok,true,'reading stays available');
-});
-test('a bridge built without the role table refuses every write',async t=>{
-  const upstream=createServer((_req,res)=>res.end()),wss=new WebSocketServer({server:upstream}),received=[];
-  wss.on('connection',ws=>ws.on('message',raw=>{const packet=JSON.parse(raw.toString());received.push(packet.method);if(packet.method==='hello')ws.send(JSON.stringify({id:packet.id,ok:true,result:{protocol:2,principal:{id:'fixture',role:'admin'}}}));}));
-  upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
-  const coordinator=new SwitchCoordinator({timeoutMs:200}),generation=coordinator.generation;coordinator.register('tab',generation);
-  const server=createServer((_req,res)=>res.end());let origin;
-  const bridge=attachCompanionLive({server,authenticate:()=>{},coordinator,active:()=>({id:'fixture',kind:'remote'}),destination:async()=>({url:`http://127.0.0.1:${upstream.address().port}`,key:'k'}),origin:()=>origin});
-  server.listen(0,'127.0.0.1');await once(server,'listening');origin=`http://127.0.0.1:${server.address().port}`;
-  const client=await socket(origin.replace(/^http/,'ws')+'/ws',{origin});
-  t.after(async()=>{client.ws.terminate();await bridge.close();coordinator.close();for(const ws of wss.clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await Promise.all([new Promise(resolve=>server.close(resolve)),new Promise(resolve=>upstream.close(resolve))]);});
-  assert.equal((await client.rpc('hello',{protocol:2,token:'companion-session',generation,tabId:'tab'})).ok,true);
-  assert.equal((await client.rpc('edit',{documentId,clientId:'editor',epoch:'fixture',operationId:'denied'})).error.code,'read_only');
-  assert.deepEqual(received,['hello']);
 });

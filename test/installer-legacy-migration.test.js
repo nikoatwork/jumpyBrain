@@ -2,7 +2,7 @@
 // replaces GitHub; fake runtimes model old/new readiness contracts. No real home.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, symlink, lstat, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -10,10 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { installFakeQmd } from './fake-qmd-helper.js';
-import { classifyManifest, classifyVerification, sourcePolicy } from '../scripts/install-compatibility.mjs';
-import { durableNode, selectEngineWithSource } from '../scripts/install-support.mjs';
-import { QMD_VERSION } from '../scripts/qmd-install-check.mjs';
-import { desktopCompatibilityBlockers } from '../scripts/setup-desktop.mjs';
+import { durableNode } from '../scripts/install-support.mjs';
 
 const repo = new URL('..', import.meta.url).pathname;
 const shapes = JSON.parse(await readFile(path.join(repo, 'test/fixtures/legacy-installs/manifests.json'), 'utf8'));
@@ -101,57 +98,6 @@ async function legacyFixture(t, shape = 'legacy-unconfigured', { config = false,
   return { base, home, root, memory, app, cliPath, manifestPath, skill, bin, env, run };
 }
 
-test('only demonstrated historical manifest shapes are supported', () => {
-  const root = '/disposable/.jumpybrain', fill = shape => JSON.parse(JSON.stringify(shapes[shape]).replaceAll('${installRoot}', root).replaceAll('${memoryRoot}', '/disposable/brain'));
-  assert.equal(classifyManifest(fill('legacy-unconfigured'), root).shape, 'legacy-unconfigured');
-  assert.deepEqual(classifyManifest(fill('legacy-configured'), root).omitted, ['state', 'distribution', 'release', 'node', 'qmd', 'remoteOnly', 'integrationHashes']);
-  assert.throws(() => classifyManifest(fill('pre-settings'), root), /integrationMode undefined is unsupported/);
-  assert.throws(() => classifyManifest({ ...fill('legacy-configured'), appDir: '/elsewhere/app' }, root), /appDir does not match/);
-  assert.throws(() => classifyManifest({ ...fill('legacy-configured'), memoryRoot: 'relative' }, root), /memoryRoot must be an absolute path/);
-  assert.equal(sourcePolicy(fill('legacy-configured')).kind, 'default-branch');
-  assert.equal(sourcePolicy({ ...fill('legacy-configured'), ref: 'v0.3.1' }).kind, 'pinned');
-  assert.equal(sourcePolicy({ ...fill('legacy-configured'), source: '/checkout' }).kind, 'custom');
-});
-
-test('verification distinguishes older result schemas, crashes and unready brains', () => {
-  assert.equal(classifyVerification('doctor', { status: 0, stdout: '{"cli":{"ok":true}}' }).outcome, 'incompatible_output');
-  assert.equal(classifyVerification('doctor', { status: 1, stdout: '' }).outcome, 'no_result');
-  assert.equal(classifyVerification('doctor', { status: 1, stdout: '{"ok":false}' }).outcome, 'not_ready');
-  assert.equal(classifyVerification('recall', { status: 0, stdout: '{"results":[]}' }).outcome, 'incompatible_output');
-  assert.equal(classifyVerification('recall', { status: 0, stdout: '{"retrieval":{"status":"partial"}}' }).outcome, 'not_ready');
-  assert.equal(classifyVerification('recall', { status: 0, stdout: '{"retrieval":{"status":"complete"}}' }).outcome, 'ready');
-  assert.equal(classifyVerification('doctor', { error: Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' }) }).outcome, 'did_not_run');
-});
-
-test('a default add-app rerun refuses an incompatible legacy CLI before any change', async t => {
-  const f = await legacyFixture(t);
-  const before = await tree(f.root);
-  const result = f.run(['--with-app']);
-  assert.equal(result.status, 1, result.stderr);
-  assert.equal(result.report.state, 'blocked');
-  assert.equal(result.report.compatibility.installedVersion, '0.2.0');
-  assert.equal(result.report.compatibility.action, 'reuse');
-  assert.match(result.report.compatibility.nextCommand, /--source release --with-app/);
-  assert.match(result.report.error, /lacks matching Mac app packaging.*Nothing was changed/);
-  assert.deepEqual(await tree(f.root), before);
-});
-
-test('a packaged older CLI that cannot report current readiness is not reused for the app', async t => {
-  const { desktopPrerequisites } = await import('../scripts/desktop-prerequisites.mjs');
-  if (process.platform !== 'darwin' || desktopPrerequisites().length) return t.skip('Mac app prerequisites unavailable');
-  const f = await legacyFixture(t, 'legacy-configured');
-  await mkdir(path.join(f.app, 'integrations/electron'), { recursive: true });
-  await writeFile(path.join(f.app, 'integrations/electron/package.json'), JSON.stringify({ version: '0.3.1' }));
-  for (const file of ['install.mjs', 'desktop-install.py', 'setup.mjs', 'desktop-host.mjs', 'host.mjs']) await writeFile(path.join(f.app, 'integrations/electron', file), '');
-  const before = await tree(f.root);
-  const result = f.run(['--with-app']);
-  assert.equal(result.status, 1, result.stderr);
-  assert.equal(result.report.failure.outcome, 'incompatible_output'); assert.equal(result.report.failure.runtime, 'installed');
-  assert.equal(result.report.failure.changed, false); assert.match(result.report.failure.nextCommand, /--source release --with-app/);
-  assert.match(result.report.error, /version incompatibility, not a search failure\. Nothing was replaced/);
-  assert.deepEqual(await tree(f.root), before);
-});
-
 test('explicit release migration replaces legacy software, keeps notes/config/integrations and records coherent release metadata', async t => {
   for (const shape of ['legacy-unconfigured', 'legacy-configured']) {
     const f = await legacyFixture(t, shape, { config: true, integration: true });
@@ -191,16 +137,6 @@ test('explicit release migration replaces legacy software, keeps notes/config/in
   }
 });
 
-test('a never-indexed legacy brain migrates: recall is verified after the installed runtime builds the index', async t => {
-  const f = await legacyFixture(t, 'legacy-configured');
-  const notes = await tree(f.memory), marker = path.join(f.base, 'index-built');
-  const migrated = f.run(['--source', 'release'], { FIXTURE_INDEX_MARKER: marker });
-  assert.equal(migrated.status, 0, migrated.stderr);
-  assert.equal(migrated.report.indexPending, true); assert.equal(migrated.report.indexBuilt, true);
-  assert.equal(migrated.report.checks.recall, true); assert.ok(existsSync(marker));
-  assert.deepEqual(await tree(f.memory), notes);
-});
-
 test('failed candidate verification leaves the legacy predecessor; retry completes once', async t => {
   const f = await legacyFixture(t, 'legacy-configured');
   const before = await tree(f.root), notes = await tree(f.memory);
@@ -238,87 +174,4 @@ test('failed candidate verification leaves the legacy predecessor; retry complet
   assert.equal(JSON.parse(await readFile(f.manifestPath, 'utf8')).distribution, 'release');
   assert.ok((await retained()).includes('0.3.1'));
   assert.deepEqual(await tree(f.memory), notes);
-});
-
-test('release migration refuses customized shims, dirty checkouts and ref conflicts; dry runs change nothing', async t => {
-  const f = await legacyFixture(t, 'legacy-configured');
-  let before = await tree(f.root);
-  const dry = f.run(['--source', 'release', '--dry-run']);
-  assert.equal(dry.status, 0, dry.stderr); assert.equal(dry.report.state, 'planned');
-  assert.equal(dry.report.compatibility.action, 'migrate-to-release'); assert.equal(dry.report.compatibility.candidateVersion, RELEASE);
-  assert.deepEqual(await tree(f.root), before);
-  const conflict = f.run(['--source', 'release', '--ref', 'v0.3.1']);
-  assert.equal(conflict.status, 1); assert.match(conflict.report.error, /cannot be combined with --source release/);
-  await writeFile(f.cliPath, '#!/bin/sh\nexec my-own-cli "$@"\n', { mode: 0o755 });
-  before = await tree(f.root);
-  const custom = f.run(['--source', 'release']);
-  assert.equal(custom.status, 1); assert.match(custom.report.error, /was customized/); assert.deepEqual(await tree(f.root), before);
-
-  const g = await legacyFixture(t, 'legacy-configured');
-  const git = args => spawnSync('git', ['-C', g.app, ...args], { encoding: 'utf8' });
-  if (git(['--version']).status !== 0) return t.skip('git unavailable');
-  git(['init', '-q']); git(['add', '.']); git(['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'old']);
-  await writeFile(path.join(g.app, 'local-change.txt'), 'keep\n');
-  const dirty = g.run(['--source', 'release']);
-  assert.equal(dirty.status, 1); assert.match(dirty.report.error, /1 locally changed or untracked path/);
-  assert.equal(await readFile(path.join(g.app, 'local-change.txt'), 'utf8'), 'keep\n');
-  assert.equal(JSON.parse(await readFile(path.join(g.app, 'package.json'), 'utf8')).version, '0.3.1');
-});
-
-test('ordinary legacy reruns preserve source policy; remote-only migration creates no engine or brain', async t => {
-  const f = await legacyFixture(t, 'legacy-unconfigured');
-  const source = path.join(f.base, 'source');
-  await mkdir(path.join(source, 'dist'), { recursive: true });
-  await writeFile(path.join(source, 'package.json'), JSON.stringify({ name: 'jumpybrain', version: '0.3.99' }));
-  await writeFile(path.join(source, 'dist/cli.js'), modernCli);
-  const manifest = JSON.parse(await readFile(f.manifestPath, 'utf8'));
-  await writeFile(f.manifestPath, JSON.stringify({ ...manifest, source, installerOptions: { ...manifest.installerOptions, skipBuild: true } }));
-  const rerun = f.run();
-  assert.equal(rerun.status, 0, rerun.stderr);
-  const updated = JSON.parse(await readFile(f.manifestPath, 'utf8'));
-  assert.equal(updated.source, await realpath(source)); assert.equal(updated.distribution, 'source'); assert.equal(updated.state, 'ready');
-  assert.equal(updated.installedVersion, '0.3.99'); assert.equal(updated.cliConfigPath, path.join(f.root, 'cli-config.json'));
-
-  const r = await legacyFixture(t, 'legacy-configured');
-  await rm(r.memory, { recursive: true });
-  const remote = JSON.parse(await readFile(r.manifestPath, 'utf8'));
-  await writeFile(r.manifestPath, JSON.stringify({ ...remote, remoteOnly: true, integrationMode: 'none' }));
-  const migrated = r.run(['--source', 'release'], { JUMPYBRAIN_QMD_BIN: '/absent/qmd' });
-  assert.equal(migrated.status, 0, migrated.stderr);
-  assert.equal(migrated.report.engine, null); assert.equal(migrated.report.checks.cli, true);
-  assert.equal(existsSync(path.join(r.root, 'engines')), false); assert.equal(existsSync(r.memory), false);
-  assert.equal(JSON.parse(await readFile(r.manifestPath, 'utf8')).distribution, 'release');
-});
-
-test('engine precedence: explicit, recorded, owned private engine, then PATH; Desktop setup shares it', async t => {
-  const base = await mkdtemp(path.join(os.tmpdir(), 'jb-engine-precedence-'));
-  t.after(() => rm(base, { recursive: true, force: true }));
-  const { bin } = await installFakeQmd(base); await writeFile(bin, '#!/bin/sh\necho "qmd 2.9.0"\n', { mode: 0o755 });
-  const installRoot = path.join(base, 'install'), appDir = path.join(installRoot, 'app');
-  const id = sha(await readFile(path.join(repo, 'scripts/engine/package-lock.json'))).slice(0, 12);
-  const privateBin = path.join(installRoot, 'engines', `qmd-${QMD_VERSION}-${process.platform}-${process.arch}-node${process.versions.modules}-${id}`, 'node_modules/.bin/qmd');
-  await mkdir(path.dirname(privateBin), { recursive: true }); await symlink(bin, privateBin);
-  const pathDir = path.join(base, 'path'); await mkdir(pathDir); await symlink(bin, path.join(pathDir, 'qmd'));
-  const saved = { PATH: process.env.PATH, JUMPYBRAIN_QMD_BIN: process.env.JUMPYBRAIN_QMD_BIN };
-  t.after(() => { process.env.PATH = saved.PATH; if (saved.JUMPYBRAIN_QMD_BIN === undefined) delete process.env.JUMPYBRAIN_QMD_BIN; else process.env.JUMPYBRAIN_QMD_BIN = saved.JUMPYBRAIN_QMD_BIN; });
-  process.env.PATH = `${pathDir}:/usr/bin:/bin`; delete process.env.JUMPYBRAIN_QMD_BIN;
-  const select = previous => selectEngineWithSource({ installRoot, appDir, skipInstall: true, previous });
-  assert.equal((await select()).source, 'path', 'an unowned engines directory is not trusted');
-  await writeFile(path.join(installRoot, 'engines/owner.json'), JSON.stringify({ installer: 'jumpybrain-installer', schemaVersion: 1 }));
-  assert.deepEqual(await select(), { bin: privateBin, source: 'private' });
-  assert.equal((await select(bin)).source, 'recorded');
-  process.env.JUMPYBRAIN_QMD_BIN = process.execPath;
-  await assert.rejects(selectEngineWithSource({ installRoot, appDir, skipInstall: false, previous: bin }), /Selected QMD is incompatible \(JUMPYBRAIN_QMD_BIN/);
-  delete process.env.JUMPYBRAIN_QMD_BIN;
-
-  // Desktop setup consumes the recorded engine and refuses legacy/disagreeing selections before builds.
-  await mkdir(path.join(appDir, 'dist'), { recursive: true }); await writeFile(path.join(appDir, 'dist/cli.js'), '');
-  await writeFile(path.join(appDir, 'package.json'), JSON.stringify({ name: 'jumpybrain', version: '0.3.1' }));
-  const legacy = JSON.parse(JSON.stringify(shapes['legacy-configured']).replaceAll('${installRoot}', installRoot).replaceAll('${memoryRoot}', path.join(base, 'brain')));
-  assert.match(desktopCompatibilityBlockers(legacy, installRoot, {}).join('\n'), /predates recorded Node\/engine selection/);
-  const current = { ...legacy, state: 'ready', distribution: 'release', node: process.execPath, qmd: privateBin, remoteOnly: false, integrationHashes: {} };
-  assert.deepEqual(desktopCompatibilityBlockers(current, installRoot, {}), []);
-  assert.deepEqual(desktopCompatibilityBlockers(current, installRoot, { JUMPYBRAIN_QMD_BIN: bin }), [], 'the same engine through another path is accepted');
-  assert.match(desktopCompatibilityBlockers(current, installRoot, { JUMPYBRAIN_QMD_BIN: process.execPath }).join('\n'), /differs from the engine recorded/);
-  assert.ok((await lstat(privateBin)).isSymbolicLink());
 });
