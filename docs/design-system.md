@@ -92,4 +92,4 @@ Pride uses a continuous pastel rainbow sidebar wash, neutral navigation text and
 
 ## Verification
 
-Use [focused test selection](testing.md). Build once, then choose the relevant browser check: `scripts/sidebar-smoke.mjs` for sidebar behavior, `scripts/sidebar-layout-smoke.mjs` for sidebar row geometry, `scripts/theme-smoke.mjs` for shared themes, `scripts/feedback-smoke.mjs` for feedback, or `scripts/companion-browser-smoke.mjs` for companion composition. Shared dropdown changes use `scripts/dropdown-smoke.mjs`. Inspect affected desktop/narrow layouts, themes and keyboard interactions; do not run every screen/theme permutation for an isolated style change. No personal memory or installed app needs to be modified.
+Use [focused test selection](testing.md). Build once, then inspect affected desktop/narrow layouts, themes and keyboard interactions; do not run every screen/theme permutation for an isolated style change. No personal memory or installed app needs to be modified.

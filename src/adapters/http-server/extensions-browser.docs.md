@@ -18,8 +18,6 @@ Theme colors allow optional `--` semantic names with hex values. Overrides are r
 
 Stable fixture hooks: `#extension-settings`, `#extension-list`, `#extension-status`, `#extension-reload`, `#extension-theme` (accessible name `Extension palette`); `#extension-panel` labelled by `#extension-panel-title`, `#extension-panel-content`, `#extension-panel-close` (`Close extension panel`). Commands use descriptor titles as accessible button names; slots use `data-extension-slot`.
 
-Focused verification: `npx tsc --noEmit` and `npx --package=playwright node scripts/extensions-browser-controller-smoke.mjs`. The smoke bundles controller and view sources directly without changing `dist`; it covers throwing document-observer revision feedback, never-resolving factory/renderer cancellation, late cleanup and stale contexts, and repeated persisted hide/show restoration alongside normal command/theme behavior.
-
 Theme validation consumes the SDK `EXTENSION_THEME_ROLES` tuple. A safe-mode snapshot may include bounded `recovery` guidance; it is rendered as text and is optional for older hosts. Device-local preferences retain schema v1 and semantic contribution IDs through replacement/rollback.
 
 

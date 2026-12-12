@@ -92,6 +92,6 @@ npm run smoke:desktop
 node scripts/desktop-update-smoke.mjs
 ```
 
-Tests use disposable memory. The desktop smoke runs the production application lifecycle and signed internal host through background launch, blocked quit, close/reopen, explicit quit, parent crash, and recovery. Native RPC coverage remains in `integrations/macos-companion/test_connections_native.py`; key-file coverage is `test/env-file-credentials.test.js` and `scripts/companion-env-credentials-smoke.mjs`. Public signing/notarization, Intel hardware and physical login/logout need separate validation.
+Tests use disposable memory. The desktop smoke runs the production application lifecycle and signed internal host through background launch, blocked quit, close/reopen, explicit quit, parent crash, and recovery. Public signing/notarization, Intel hardware and physical login/logout need separate validation.
 
 To remove the Mac app, disable **Start at Login**, quit, and move `~/Applications/jumpyBrain.app` to Trash. Brain folders, profiles, `~/.config/jumpybrain/.env`, backups, and the separately installed CLI remain in place.
