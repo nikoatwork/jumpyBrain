@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-12 — v0.3.34 beta published
+
+- Ships direct links for notes and drawings, drawing title save feedback and a simpler topic-page search. The versioned suite passed and all three published assets were verified. [Published notes](done/releases/v0.3.34.md) · [Release verification](done/releases/v0.3.34.qa.md)
+
 ## 2026-12-12 — Drawing title save status
 
 - Drawing titles show pending and failed renames, and a failed request keeps the title available for retry. [Feedback and verification](done/2026-12-12_tasks-drawing-title-save-feedback.md)
