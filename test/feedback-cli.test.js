@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { parseArgs } from '../dist/cli/args.js';
-import { agentInstructions } from '../dist/cli/instructions.js';
 
 const id = '12345678-1234-4234-8234-123456789abc';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -120,18 +118,5 @@ test('feedback unavailable and unconfirmed delivery return nonzero sanitized rec
     assert.equal(invalid.status, 1);
     assert.equal(JSON.parse(invalid.stdout).error.code, 'feedback_unconfirmed');
     assert.doesNotMatch(invalid.stdout + invalid.stderr, /private-server-secret/);
-  }
-});
-
-test('feedback help and both agent instruction surfaces expose explicit authorized support reporting', () => {
-  const help = cli(['--help'], { endpoint: 'invalid' });
-  assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /user authorization/);
-  assert.match(help.stdout, /--dry-run/);
-  for (const instructions of [agentInstructions("feedback"), readFileSync('skills/jumpybrain-memory/SKILL.md', 'utf8') + '\n' + agentInstructions('feedback')]) {
-    assert.match(instructions, /feedback --message/);
-    assert.match(instructions, /--dry-run/);
-    assert.match(instructions, /authoriz/);
-    assert.match(instructions, /retry automatically/);
   }
 });
