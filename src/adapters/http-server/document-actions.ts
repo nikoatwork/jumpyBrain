@@ -2,7 +2,7 @@ import type { EditorSession } from "./editor-session.js";
 import { splitEditableDocument } from "./document-controller.js";
 import { memoryDocumentPath } from "../http-protocol.js";
 import type { MemoryDocumentDeletePreview, MemoryDocumentDeleteResult, MemoryDocumentReadResult } from "../../types.js";
-import type { Toast } from "./browser-toast.js";
+import type { SystemMessages as Toast } from "./browser-system-messages.js";
 import { installRetainedVersions } from "./document-retained-versions.js";
 import { renderVersionChanges } from "./document-version-diff.js";
 import { prepareDropdown } from "./browser-dropdown.js";

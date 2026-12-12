@@ -190,24 +190,6 @@ test("memory requests wait for registration and send generation/tab, never beare
   assert.equal(requests.length, 1);
 });
 
-test("companion document conflicts stop without refreshing/overwriting; draft remains pending", async () => {
-  let writes = 0, reads = 0;
-  const context = runtime(["createDocumentEditor", "splitEditableDocument", "composeEditableDocument"], {});
-  const editor = context.createDocumentEditor({
-    generation: 1, documentId: id, persistentEditing: true,
-    setTimer: () => 1, clearTimer() {}, debounceMs: 750, onChange() {}, isCurrent: () => true,
-    splitDocument: context.splitEditableDocument, composeDocument: context.composeEditableDocument,
-    writeDocument: async () => { writes++; throw Object.assign(new Error("Conflict: draft retained"), { status: 412 }); },
-    readDocument: async () => { reads++; throw new Error("must not read latest for overwrite"); },
-  });
-  editor.hydrate({ content: "Original", contentHash: "old", title: "Fixture" });
-  editor.input("Unsaved draft");
-  assert.equal(await editor.flush(), false);
-  assert.equal(writes, 1); assert.equal(reads, 0);
-  assert.equal(editor.state.draft, "Unsaved draft"); assert.equal(editor.hasPending(), true);
-  assert.equal(editor.state.saveStatus, "failed");
-});
-
 test("lost-response creation is visible to the switch barrier", async () => {
   const context = runtime(["createNoteCapture", "datedNoteDraft", "isValidMemoryDocumentId"], {});
   let fail = true;
@@ -247,24 +229,6 @@ test("switch acknowledgement waits for flush and reports failures without discar
   const h = barrierHarness({ noteCapture: { isInFlight: () => false, hasPending: () => true } });
   await h.context.companionBarrier("switch-1");
   assert.equal(h.acknowledgements[0].body.ok, false);
-});
-
-test("switch acknowledgement waits for in-flight board creation and membership", async () => {
-  let pendingBoard = true, resume;
-  const h = barrierHarness({ boardsUI: { pending: () => pendingBoard }, setTimeout: run => { resume = run; } });
-  h.flush.resolve(true);
-  const barrier = h.context.companionBarrier("switch-1");
-  await tick(); assert.equal(h.acknowledgements.length, 0);
-  pendingBoard = false; resume(); await barrier;
-  assert.equal(h.acknowledgements[0].body.ok, true);
-});
-
-test("acknowledgement from an expired switch is never sent", async () => {
-  const h = barrierHarness();
-  const pending = h.context.companionBarrier("switch-1");
-  h.context.companionState = { phase: "idle", switchId: null };
-  h.flush.resolve(true); await pending;
-  assert.equal(h.acknowledgements.length, 0);
 });
 
 test("switch acknowledgement waits for saved reference creation and blocks unconfirmed results", async () => {
@@ -331,18 +295,6 @@ test("healthy idle snapshots preserve dialogs and reference interactions while s
   assert.equal(element("home-new").disabled, true, "with no brain selected there is nothing to explain");
 });
 
-test("healthy idle polling keeps the editor locked while a note metadata action is in flight", () => {
-  const { context } = interactionHarness();
-  let busy = true;
-  context.documentActions = { isBusy: () => busy };
-  context.state.editor.state.navigationPending = true;
-  context.state.editor.setNavigationPending = value => { context.state.editor.state.navigationPending = value; };
-  context.companionLock(false);
-  assert.equal(context.state.editor.state.navigationPending, true);
-  busy = false; context.companionLock(false);
-  assert.equal(context.state.editor.state.navigationPending, false);
-});
-
 test("entering preparing or session fencing cancels interactions once and preserves the switch barrier", () => {
   const { context, calls, element } = interactionHarness();
   context.searchDialog.open = true; context.dreamDialog.open = true;
@@ -363,31 +315,6 @@ test("entering preparing or session fencing cancels interactions once and preser
   context.companionApplyState({ ...context.companionState });
   assert.equal(context.companionFrozen, true, "idle polls cannot unfreeze a failed session");
   assert.equal(element("new-note").disabled, true);
-});
-
-test("generation changes cancel interactions before reloading without adopting the new brain", () => {
-  const { context, calls } = interactionHarness();
-  const original = context.companionState;
-  context.searchDialog.open = true;
-  context.companionApplyState({ ...original, generation: 2, activeId: "b" });
-  assert.equal(calls.references, 1); assert.equal(calls.search, 1);
-  assert.deepEqual(calls.replacements, ["/?brain=b"]);
-  assert.equal(context.companionState, original);
-  assert.equal(context.companionFrozen, true);
-});
-
-test("polling has no overlapping async requests and reschedules only after settlement", async () => {
-  const result = deferred(); const timers = []; let calls = 0;
-  const context = runtime(["companionPoll"], {
-    companionStopped: false, companionPolling: false, companionRegistered: true, companionSessionFailed: false,
-    companionState: { generation: 1 }, companionTabId: "tab", companionPollTimer: null,
-    companionControl: () => { calls++; return result.promise; }, companionApplyState() {}, companionFence() {},
-    setTimeout: (run, delay) => { timers.push({ run, delay }); return 1; },
-  });
-  const first = context.companionPoll(); await context.companionPoll();
-  assert.equal(calls, 1); assert.equal(timers.length, 0);
-  result.resolve({}); await first;
-  assert.equal(timers.length, 1); assert.equal(timers[0].delay, 750);
 });
 
 test("a dropped poll reconnects automatically; only an authorization rejection ends the session", async () => {

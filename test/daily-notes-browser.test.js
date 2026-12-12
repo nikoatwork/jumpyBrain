@@ -8,7 +8,7 @@ import { extractCanonicalLinks, resolveCanonicalLinkTarget, buildCanonicalLinkTa
 
 const script = [...graphPageHtml("dailytest").matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].at(-1)[1];
 function runtime(names, globals = {}) {
-  const context = vm.createContext(globals);
+  const context = vm.createContext({ companionMode: false, ...globals });
   vm.runInContext(shellFunctions(script, names, context), context);
   return context;
 }
@@ -189,29 +189,6 @@ test("failed create waits for racing Back restoration before releasing navigatio
   await nav.pop({ index: 1, url: "/?note=" + id });
   await back; await failed;
   assert.equal(resumed, 1);
-});
-
-test("no-op input and undo to a confirmed body report Saved without scheduling another write", () => {
-  const { createDocumentEditor } = runtime(["createDocumentEditor"]);
-  const timers = new Map();
-  const editor = createDocumentEditor({
-    generation: 1, documentId: id, isCurrent: () => true, onChange() {}, debounceMs: 750,
-    splitDocument: (body) => ({ body, frontmatterPrefix: "", newline: "\n", trailingNewline: false }),
-    setTimer: (callback) => { timers.set(1, callback); return 1; }, clearTimer: (key) => timers.delete(key),
-    writeDocument() { throw new Error("no write expected"); },
-  });
-  editor.hydrate({ content: "confirmed body", contentHash: "hash" });
-  editor.input("confirmed body");
-  assert.equal(editor.state.saveStatus, "saved");
-  assert.equal(editor.state.dirty, false);
-  assert.equal(timers.size, 0);
-  editor.input("changed body");
-  assert.equal(editor.state.saveStatus, "editing");
-  assert.equal(timers.size, 1);
-  editor.input("confirmed body");
-  assert.equal(editor.state.saveStatus, "saved");
-  assert.equal(editor.state.dirty, false);
-  assert.equal(timers.size, 0);
 });
 
 test("reference insertion rejects changed, closed, and navigation-locked drafts without mutation", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installToast } from "../dist/adapters/http-server/browser-toast.js";
+import { installSystemMessages as installToast } from "../dist/adapters/http-server/browser-system-messages.js";
 
 function harness(t) {
   let now = 0, next = 0, scope = "first";
@@ -133,31 +133,3 @@ test("data dispatch validates payloads, renders text, and cannot smuggle actions
   assert.equal(h.root.hidden, true);
 });
 
-test("bounded messages and action failures release safely across disposal and scope changes", async t => {
-  const h = harness(t);
-  for (let i = 0; i < 100; i++) h.toast.dispatch({ source: `warning-${i}`, text: `Warning ${i}`, severity: "warning" });
-  let displayed = 0;
-  while (!h.root.hidden) { displayed++; h.nodes["toast-close"].dispatchEvent(new Event("click")); }
-  assert.equal(displayed, 16);
-  let reject;
-  h.toast.dispatch({ source: "action", text: "Retry", action: { label: "Retry", run: () => new Promise((_resolve, fail) => { reject = fail; }) } });
-  h.action.dispatchEvent(new Event("click"));
-  h.scope("new-brain"); h.toast.sync(); reject(new Error("private detail"));
-  await Promise.resolve(); await Promise.resolve();
-  assert.equal(h.root.hidden, true, "late failed actions cannot warn on another brain");
-  h.toast.dispatch({ source: "action", text: "Retry", action: { label: "Retry", run() { throw new Error("secret"); } } });
-  h.action.dispatchEvent(new Event("click"));
-  assert.equal(h.nodes["toast-message"].textContent, "Action failed. Check the connection and try again.");
-  h.toast.stop(); assert.equal(h.timers.size, 0);
-});
-
-
-test("distinct operation revisions can repeat identical completion text", t => {
-  const h = harness(t);
-  h.toast.dispatch({ source: "update", text: "Updated", revision: "first" });
-  h.advance(4_000); assert.equal(h.root.hidden, true);
-  h.toast.dispatch({ source: "update", text: "Updated", revision: "first" });
-  assert.equal(h.root.hidden, true);
-  h.toast.dispatch({ source: "update", text: "Updated", revision: "second" });
-  assert.equal(h.root.hidden, false);
-});

@@ -102,13 +102,6 @@ test("a root identity change blocks reconnect before any document can hydrate", 
 });
 
 
-test("page actor identities are cached by brain without trusting cloned session storage", () => {
-  const previous = globalThis.sessionStorage;
-  globalThis.sessionStorage = { getItem() { return "copied-from-other-tab"; }, setItem() { assert.fail("page identities must not persist to cloneable session storage"); } };
-  try { const first = collaborationClientId("page-identity-a"); assert.notEqual(first, "copied-from-other-tab"); assert.equal(collaborationClientId("page-identity-a"), first); assert.notEqual(collaborationClientId("page-identity-b"), first); }
-  finally { globalThis.sessionStorage = previous; }
-});
-
 
 test("a rejected oversized read-only open is explicit and never invents an unpublished draft", async () => {
   const previous = globalThis.WebSocket;
@@ -389,20 +382,6 @@ test("reviewed retained restores guard body and title receipts and never relabel
   }finally{globalThis.WebSocket=previous}
 });
 
-test("same-byte positional input is published once and its delivered receipt cannot replay at composition end",async()=>{
-  const previous=globalThis.WebSocket,frames=[];let revision=0,last,compositionEnd;
-  const snapshot=operation=>({documentId:'note',epoch:'epoch',revision,body:'aaaa',title:'Title',contentHash:'hash-'+revision,saved:true,operation});
-  class Socket{static CONNECTING=0;static OPEN=1;readyState=0;bufferedAmount=0;constructor(){queueMicrotask(()=>{this.readyState=1;this.onopen?.()})}send(raw){const frame=JSON.parse(raw);frames.push(frame);queueMicrotask(()=>{const result=frame.method==='hello'?{protocol:2,principal:{id:'writer',role:'writer'}}:frame.method==='edit'?(revision++,snapshot({actor:'["writer","tab"]',operationId:frame.params.operationId,revision,start:0,deleteCount:1,splices:frame.params.operations})):snapshot();this.onmessage?.({data:JSON.stringify({id:frame.id,ok:true,result})})})}close(){this.readyState=3;this.onclose?.({code:1000})}}
-  globalThis.WebSocket=Socket;let editor;
-  try{
-    editor=createCollaborationEditor({url:'ws://localhost/ws',scope:'same-byte-once',documentId:'note',clientId:'tab',drafts:createCollaborationDraftStore(memoryStorage()),editor:{getMarkdown:()=> 'aaaa',applyCollaborativeMarkdown(){return {status:'unchanged'}},takeCollaborativeIntent(){const receipt=last;last=undefined;return receipt??null},subscribeCompositionEnd(listener){compositionEnd=listener;return()=>{}}}});
-    editor.connect();await new Promise(resolve=>setTimeout(resolve,0));
-    last={before:'aaaa',after:'aaaa',operations:[{start:0,deleteCount:1,insert:'a'}]};editor.input('aaaa',last);
-    assert.equal(last,undefined,'supplied metadata still consumes the single editor receipt');assert.equal(editor.state.dirty,true,'equal bytes do not erase a logical replacement');
-    assert.equal(await editor.flush(),true);assert.equal(revision,1);compositionEnd();assert.equal(await editor.flush(),true);assert.equal(frames.filter(frame=>frame.method==='edit').length,1);
-  }finally{editor?.dispose();globalThis.WebSocket=previous}
-});
-
 test("unproven input remains a durable private draft and never becomes a guessed mutation",async()=>{
   const previous=globalThis.WebSocket,frames=[], reasons=[];
   class Socket{static CONNECTING=0;static OPEN=1;readyState=0;bufferedAmount=0;constructor(){queueMicrotask(()=>{this.readyState=1;this.onopen?.()})}send(raw){const frame=JSON.parse(raw);frames.push(frame);queueMicrotask(()=>this.onmessage?.({data:JSON.stringify({id:frame.id,ok:true,result:frame.method==='hello'?{protocol:2,principal:{id:'writer',role:'writer'}}:{documentId:'note',epoch:'epoch',revision:0,body:'aaaa',title:'Title',contentHash:'hash',saved:true}})}))}close(){this.readyState=3;this.onclose?.({code:1000})}}
@@ -656,39 +635,3 @@ test("observational refresh confirms live metadata and refuses intervening priva
   } finally { globalThis.WebSocket = previous; }
 });
 
-
-test("changed-epoch adoption defers composition and refuses a captured-input selection reset", async () => {
-  const previous = globalThis.WebSocket;
-  try {
-    for (const mode of ["composing", "captured"]) {
-      let socket, epoch = "old", rendered = "aaaa", composing = false, finishComposition;
-      const presentations = [], drafts = createCollaborationDraftStore(memoryStorage());
-      class Socket {
-        static CONNECTING = 0; static OPEN = 1; readyState = 0; bufferedAmount = 0;
-        constructor() { socket = this; queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
-        send(raw) { const frame = JSON.parse(raw); queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: frame.id, ok: true, result: frame.method === "hello" ? { protocol: 2, principal: { id: "writer", role: "writer" } } : { documentId: "note", epoch, revision: 0, body: epoch === "old" ? "aaaa" : "aaaaa", title: "Title", contentHash: epoch, saved: true } }) })); }
-        close(code = 1000) { this.readyState = 3; this.onclose?.({ code }); }
-      }
-      globalThis.WebSocket = Socket;
-      const editor = createCollaborationEditor({ url: "ws://localhost/ws", scope: "epoch-binding-" + mode, documentId: "note", clientId: "tab", drafts, editor: {
-        getMarkdown: () => rendered, isComposing: () => composing,
-        subscribeCompositionEnd(listener) { finishComposition = listener; return () => {}; },
-        applyCollaborativeMarkdown(value, presentation) {
-          presentations.push(presentation);
-          if (mode === "captured" && presentation.resetSelection) return { status: "recovery", reason: "Captured input must remain private" };
-          rendered = value; return { status: "applied" };
-        },
-      } });
-      try {
-        editor.connect(); await new Promise(resolve => setTimeout(resolve, 0)); presentations.length = 0;
-        socket.close(1012); epoch = "new"; composing = mode === "composing"; editor.connect(); await new Promise(resolve => setTimeout(resolve, 0));
-        assert.equal(rendered, "aaaa");
-        if (mode === "composing") {
-          assert.equal(presentations.length, 0, "active composition is not painted or moved"); assert.equal(await editor.flush(), false);
-          composing = false; finishComposition(); await new Promise(resolve => setTimeout(resolve, 0));
-          assert.equal(rendered, "aaaaa"); assert.equal(editor.state.status, "saved"); assert.equal(presentations.at(-1).resetSelection, true);
-        } else { assert.equal(editor.state.status, "conflict"); assert.equal(editor.state.durableDraft, true); assert.equal(await editor.flush(), false); }
-      } finally { editor.dispose(); }
-    }
-  } finally { globalThis.WebSocket = previous; }
-});

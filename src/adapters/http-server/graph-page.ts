@@ -101,7 +101,6 @@ export function graphPageHtml(nonce: string, view: "home" | "graph" | "settings"
     .node { cursor: pointer; }
     .node .node-core { fill: var(--node-fill, var(--node-note)); stroke: var(--surface); stroke-width: 1.5; vector-effect: non-scaling-stroke; filter: url(#map-node-shadow); transition: stroke-width .15s ease; }
     .node .node-halo { pointer-events: none; opacity: .7; transition: opacity .15s ease; }
-    .node .node-sheen { fill: url(#map-node-light); pointer-events: none; }
     .node.unresolved .node-core { fill: var(--node-unresolved); stroke-dasharray: 3 2; }
     /* Labels live in the label layer; node groups hold only a tooltip and circle, so no label styles hang off .node hover. */
     .node:hover .node-core, .node:focus-visible .node-core, .node.selected .node-core { stroke: var(--focus-ring); stroke-width: 4; }
@@ -174,7 +173,6 @@ ${dropdownGlyphsMarkup(browserChevronDownIcon, browserChevronsUpDownIcon)}
     <svg id="graph" tabindex="0" data-testid="graph-svg" role="group" aria-label="Notes and their connections. Use arrow keys to explore notes and Enter to open.">
       <defs>
         <linearGradient id="map-threads" gradientUnits="userSpaceOnUse" x1="12%" y1="8%" x2="88%" y2="92%"><stop stop-color="var(--edge)"/><stop offset=".5" stop-color="var(--edge-link)"/><stop offset="1" stop-color="var(--edge-end)"/></linearGradient>
-        <radialGradient id="map-node-light" cx="30%" cy="24%" r="78%"><stop stop-color="var(--node-light)" stop-opacity=".72"/><stop offset=".38" stop-color="var(--node-light)" stop-opacity=".18"/><stop offset=".72" stop-color="var(--node-shade)" stop-opacity="0"/><stop offset="1" stop-color="var(--node-shade)" stop-opacity=".24"/></radialGradient>
         <filter id="map-node-shadow" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="2" stdDeviation="1.5" flood-color="var(--node-shade)" flood-opacity=".2"/></filter>
         ${graphNodeGlows}
       </defs>
@@ -205,11 +203,11 @@ ${drawingsDialogMarkup}
 ${appUrlScript(basePath)}${lexicalBundle}
 ${companion ? extensionBundle : ""}
 ${sidebarScript}
-const { splitEditableDocument, composeEditableDocument, withEditableTitle, createRecentWriteSearch, installDocumentActions, referenceEligibility, createBrowserSearchRequest, memoryDocumentPath } = JumpyBrainBrowser;
+const { createRecentWriteSearch, installDocumentActions, referenceEligibility, createBrowserSearchRequest, memoryDocumentPath } = JumpyBrainBrowser;
 let browserActor;
 try { browserActor = JumpyBrainBrowser.browserMemoryActor(window.localStorage); } catch { browserActor = { kind: "human" }; }
 const recentWrites = createRecentWriteSearch({
-  scope: () => String(credentialRevision) + ":" + (typeof companionMode !== "undefined" && companionMode ? String(companionState?.generation) : ""),
+  scope: () => String(credentialRevision) + ":" + (companionMode ? String(companionState?.generation) : ""),
   fetch: createBrowserSearchRequest((url, options) => graphJson(url, options)),
 });
 const searchMemoryNotes = (query, signal) => recentWrites.search(query, signal);
@@ -341,7 +339,7 @@ window.addEventListener("beforeunload", protectPendingEditorUnload);
 
 function protectPendingEditorUnload(event) {
   if (typeof drawingsUI !== "undefined" && drawingsUI.hasPending()) { event.preventDefault(); event.returnValue = ""; return; }
-  if ((!state.editor || !state.editor.hasPending()) && !(typeof companionMode !== "undefined" && companionMode && (noteCapture.hasPending() || referenceCreation.hasPending()))) return;
+  if ((!state.editor || !state.editor.hasPending()) && !(companionMode && (noteCapture.hasPending() || referenceCreation.hasPending()))) return;
   event.preventDefault();
   event.returnValue = "";
 }
@@ -353,7 +351,7 @@ async function graphFetch(url, options) {
   const revision = credentialRevision;
   const diagnosticRequest = feedbackDiagnostics.begin();
   requestOptions.headers["X-JumpyBrain-Request"] = diagnosticRequest.id;
-  if (typeof companionMode !== "undefined" && companionMode) {
+  if (companionMode) {
     await companionReady;
     if (!companionRegistered || companionSessionFailed) {
       feedbackDiagnostics.event("connection", { request: diagnosticRequest.id, severity: "warn", outcome: "failed", code: "unavailable" });
@@ -365,7 +363,7 @@ async function graphFetch(url, options) {
   try {
     const response = await fetch(appUrl(url), requestOptions);
     feedbackDiagnostics.finish(url, requestOptions.method || "GET", diagnosticRequest, response);
-    const companion = typeof companionMode !== "undefined" && companionMode;
+    const companion = companionMode;
     const refusal = response.status === 403 || (companion && response.status === 409)
       ? (await response.clone().json().catch(() => null))?.error?.code : undefined;
     if (companion && refusal === "stale_generation") companionFence();
@@ -397,7 +395,7 @@ async function graphJson(url, options) {
   let payload;
   try { payload = await response.json(); } catch { payload = null; }
   // Every hosted read of /capabilities (opening a note, a drawing or Access keys) refreshes the role known here.
-  if (url === "/capabilities" && response.ok && revision === credentialRevision && !(typeof companionMode !== "undefined" && companionMode)) accessObserved(payload);
+  if (url === "/capabilities" && response.ok && revision === credentialRevision && !(companionMode)) accessObserved(payload);
   feedbackDiagnostics.result(url, options?.method || "GET", response, payload);
   if (!response.ok) {
     const error = new Error(payload?.error?.message || "Request failed with HTTP " + response.status);
@@ -430,14 +428,6 @@ function documentUrl(documentId) {
 function readGraphDocument(documentId, options) {
   if (options?.stillWanted) return graphJsonPatient(documentUrl(documentId), options.stillWanted);
   return graphJson(documentUrl(documentId), options);
-}
-
-function writeGraphDocument(documentId, content, contentHash) {
-  return graphJson(documentUrl(documentId), {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", "If-Match": contentHash },
-    body: JSON.stringify({ content, actor: browserActor }),
-  });
 }
 
 function setStatus(text, isError, errorText) {
@@ -473,7 +463,7 @@ async function selectNode(node) {
 async function requestEditorNavigation(action) {
   if ((typeof noteTitleComposing !== "undefined" && noteTitleComposing) || (typeof richEditor !== "undefined" && richEditor.isComposing?.())) return false;
   if (documentActions.isBusy()) return false;
-  if (typeof companionMode !== "undefined" && companionMode && companionFrozen) return false;
+  if (companionMode && companionFrozen) return false;
   referenceAutocomplete.dismiss();
   // An open drawing saves, or keeps the user here, before any destination applies.
   if (typeof drawingsUI !== "undefined" && !await drawingsUI.flush()) return false;
@@ -486,7 +476,7 @@ async function requestEditorNavigation(action) {
   editor.setNavigationPending(true);
   const saved = await editor.flush();
   if (state.editor !== editor) return false;
-  if (!saved || (typeof companionMode !== "undefined" && companionMode && !await referenceCreation.saved(editor.state.savedBody, editor.state.draft))) {
+  if (!saved || (companionMode && !await referenceCreation.saved(editor.state.savedBody, editor.state.draft))) {
     editor.setNavigationPending(false);
     return false;
   }

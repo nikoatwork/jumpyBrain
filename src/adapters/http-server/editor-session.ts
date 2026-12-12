@@ -16,7 +16,7 @@ export interface EditorSessionState {
   readonly saveStatus: "idle" | "editing" | "saving" | "saved" | "failed";
   readonly saveError: string; readonly saveErrorCode: string; readonly unconfirmedSave: boolean;
   readonly loaded: boolean; readonly cancelled: boolean; readonly navigationPending: boolean;
-  readonly externalStatus: "" | "pending" | "updated";
+  readonly externalStatus: "" | "updated";
   readonly file: string; readonly recognition?: SearchRecognitionMetadata;
   readonly liveStatus?: CollaborationEditorState["status"];
   readonly liveCanWrite?: boolean; readonly liveHasOpened?: boolean;
@@ -27,7 +27,7 @@ export interface EditorSessionState {
  * Optional recovery operations are capabilities of the live implementation.
  */
 export interface EditorSession {
-  readonly kind: "http" | "live";
+  readonly kind: "live";
   readonly state: EditorSessionState;
   input(body: string, intent?: SourceIntent): void;
   inputTitle(title: string): void;

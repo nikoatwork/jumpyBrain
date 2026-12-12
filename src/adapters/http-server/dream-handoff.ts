@@ -115,7 +115,7 @@ const dreamDialog = $("dream-handoff");
 let dreamGeneration = 0;
 let dreamPreparedAt = null;
 function openDreamHandoff() {
-  if (state.view !== "graph" || document.querySelector("dialog[open]") || (typeof companionMode !== "undefined" && companionMode && companionFrozen)) return;
+  if (state.view !== "graph" || document.querySelector("dialog[open]") || (companionMode && companionFrozen)) return;
   cancelReferenceInteraction();
   dreamGeneration++;
   dreamPreparedAt = new Date();
@@ -127,7 +127,7 @@ function openDreamHandoff() {
   $("dream-feedback").dataset.error = "false";
   $("dream-copy").disabled = false;
   try {
-    const handoff = createDreamHandoff(typeof companionMode !== "undefined" && companionMode ? companionDreamTarget() : location.origin + appBasePath, dreamPreparedAt, $("dream-topic").value);
+    const handoff = createDreamHandoff(companionMode ? companionDreamTarget() : location.origin + appBasePath, dreamPreparedAt, $("dream-topic").value);
     $("dream-target").textContent = handoff.target;
     $("dream-window").textContent = handoff.from + " through " + handoff.to + " (inclusive UTC)";
     $("dream-preview").value = handoff.prompt;
@@ -136,7 +136,7 @@ function openDreamHandoff() {
   } catch (error) {
     $("dream-copy").disabled = true;
     $("dream-feedback").dataset.error = "true";
-    $("dream-feedback").textContent = typeof companionMode !== "undefined" && companionMode ? error.message : "Could not prepare a prompt for this memory. Check the server address and your device clock.";
+    $("dream-feedback").textContent = companionMode ? error.message : "Could not prepare a prompt for this memory. Check the server address and your device clock.";
   }
   dreamDialog.showModal();
   ($("dream-copy").disabled ? $("dream-close") : $("dream-copy")).focus({ preventScroll: true });

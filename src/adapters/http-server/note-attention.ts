@@ -3,7 +3,7 @@ import { attentionTimestamp } from "../../core/attention.js";
 import { memoryDocumentPath } from "../http-protocol.js";
 import type { EditorSession } from "./editor-session.js";
 import { splitEditableDocument } from "./document-controller.js";
-import type { Toast } from "./browser-toast.js";
+import type { SystemMessages as Toast } from "./browser-system-messages.js";
 import type { AttentionPage } from "./browser-attention.js";
 import { viewportMargin } from "./browser-design-system.js";
 

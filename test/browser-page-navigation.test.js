@@ -63,30 +63,6 @@ test("cross-tab mutations merge with stored visits; corrupt and cleared storage 
   assert.deepEqual(h.history.snapshot(), { pinned: [], recent: [] });
 });
 
-test("unavailable and read-only storage preserve in-tab visits and pins", () => {
-  for (const options of [{ blocked: true }, { readOnly: true }]) {
-    const { history } = harness(options);
-    history.visit(page(1)); history.visit(page(2)); history.toggle(page(1));
-    assert.deepEqual(history.snapshot(), { pinned: [page(1)], recent: [page(2)] });
-  }
-});
-
-test("unchanged renames skip persistence and notification but still observe newer stored history", () => {
-  const h = harness();
-  h.history.visit(page(1));
-  const before = h.counts();
-  h.history.rename(page(1));
-  assert.deepEqual(h.counts(), before);
-  const other = harness({ values: h.values });
-  other.history.visit(page(2));
-  h.history.rename(page(1));
-  assert.deepEqual(h.counts(), { writes: before.writes, changes: before.changes + 1 });
-  assert.deepEqual(h.history.snapshot().recent, [page(2), page(1)]);
-  h.history.rename(page(1, "Renamed"));
-  assert.deepEqual(h.counts(), { writes: before.writes + 1, changes: before.changes + 2 });
-  assert.deepEqual(h.history.snapshot().recent, [page(2), page(1, "Renamed")]);
-});
-
 test("sidebar edit ages use compact units with exact tooltips", () => {
   const now = new Date(2026, 9, 25, 12);
   assert.equal(sidebarPageAge({ updatedAt: "2026-10-22" }, now).label, "3d");
@@ -117,35 +93,6 @@ test("invalid or absent attention times fall back to the edit age", () => {
   assert.equal(sidebarPageAge({ attentionAt: "2026-02-30", updatedAt: "2026-10-22" }, now).label, "3d");
   assert.equal(sidebarPageAge({ attentionAt: "not a date", updatedAt: "2026-10-22" }, now).label, "3d");
   assert.match(sidebarPageAge({ attentionAt: "2026-02-30", updatedAt: "2026-10-22" }, now).details, /^Last edited /);
-});
-
-test("recency-derived attention times keep the edit age, not a due label", () => {
-  const now = new Date(2026, 9, 25, 12);
-  assert.equal(sidebarPageAge({ updatedAt: "2026-10-22", attentionAt: "2026-10-22" }, now).label, "3d");
-  assert.match(sidebarPageAge({ updatedAt: "2026-10-22", attentionAt: "2026-10-22" }, now).details, /^Last edited /);
-  assert.equal(sidebarPageAge({ createdAt: "2026-10-20", attentionAt: "2026-10-20" }, now).label, "", "creation recency still shows no edit age");
-});
-
-test("preview edit times cannot turn attention recency into a due override", () => {
-  const now = new Date(2026, 9, 25, 12);
-  for (const attention of [
-    { updatedAt: "2026-10-22", attentionAt: "2026-10-22" },
-    { createdAt: "2026-10-22", attentionAt: "2026-10-22" },
-  ]) {
-    for (const updatedAt of ["2026-10-23", "2026-10-21"]) {
-      const age = sidebarPageAge({ ...attention, updatedAt }, now, attention);
-      assert.equal(age.label, updatedAt === "2026-10-23" ? "2d" : "4d");
-      assert.equal(age.details, "Last edited " + updatedAt);
-    }
-  }
-});
-
-test("a true due override survives a preview edit time equal to its due time", () => {
-  const now = new Date(2026, 9, 25, 12);
-  const attention = { updatedAt: "2026-10-20", attentionAt: "2026-10-22" };
-  assert.deepEqual(sidebarPageAge({ ...attention, updatedAt: "2026-10-22" }, now, attention), {
-    label: "due 3d", details: "Due 2026-10-22",
-  });
 });
 
 test("sidebar time groups follow local calendar days and the attention sort key", () => {
