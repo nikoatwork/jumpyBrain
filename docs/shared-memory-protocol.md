@@ -288,7 +288,7 @@ Response:
 
 ### `GET /memories/all/overview`
 
-Authenticated memory overview for CLI `tree`/`overview` rendering. `GET /memories/all/tree` is an alias.
+Authenticated memory overview for CLI `tree`/`overview` rendering.
 
 Query parameters:
 

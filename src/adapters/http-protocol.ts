@@ -5,7 +5,6 @@ export const HTTP_MEMORY_ROUTES = {
   status: `${MEMORY_PREFIX}/status`,
   index: `${MEMORY_PREFIX}/index`,
   overview: `${MEMORY_PREFIX}/overview`,
-  tree: `${MEMORY_PREFIX}/tree`,
   files: `${MEMORY_PREFIX}/files`,
   fileOperations: `${MEMORY_PREFIX}/files/operations`,
   graphJson: `${MEMORY_PREFIX}/graph.json`,

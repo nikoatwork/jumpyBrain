@@ -543,7 +543,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
     return;
   }
 
-  if (request.method === "GET" && (url.pathname === HTTP_MEMORY_ROUTES.overview || url.pathname === HTTP_MEMORY_ROUTES.tree)) {
+  if (request.method === "GET" && url.pathname === HTTP_MEMORY_ROUTES.overview) {
     const limit = optionalPositiveIntegerSearchParam(url, "limit") ?? 10;
     if (limit instanceof Error) {
       writeJson(response, 400, errorResponse("bad_request", limit.message));
@@ -553,7 +553,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
       writeJson(response, 200, await overviewServerMemory({
         root,
         overview: {
-          showFiles: booleanSearchParam(url, "showFiles") || booleanSearchParam(url, "show-files"),
+          showFiles: booleanSearchParam(url, "showFiles"),
           connections: booleanSearchParam(url, "connections"),
           limit,
         },
@@ -564,7 +564,7 @@ export async function routeRequest(context: { principal?: Principal; collaborati
     return;
   }
 
-  if (url.pathname === HTTP_MEMORY_ROUTES.overview || url.pathname === HTTP_MEMORY_ROUTES.tree) {
+  if (url.pathname === HTTP_MEMORY_ROUTES.overview) {
     writeJson(response, 405, errorResponse("method_not_allowed", `Use GET for ${url.pathname}.`));
     return;
   }
