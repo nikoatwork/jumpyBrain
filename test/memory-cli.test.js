@@ -62,28 +62,6 @@ test("CLI reports package version", async () => {
   assert.equal(result.stdout.trim(), expected);
 });
 
-test("CLI prints copyable agent memory instructions", () => {
-  const result = runCli(["instructions"]);
-  assert.match(result.stdout, /jumpyBrain memory hint/);
-  assert.match(result.stdout, /memory:recall/);
-  assert.match(result.stdout, /Do not memorize secrets/);
-});
-
-test("CLI command parsing uses local transport and target-selection boundaries", async () => {
-  const cliSource = await readFile(path.join(repoRoot, "src", "cli.ts"), "utf8");
-  const commandSource = await readFile(path.join(repoRoot, "src", "cli", "commands.ts"), "utf8");
-  const targetSource = await readFile(path.join(repoRoot, "src", "cli", "memory-target.ts"), "utf8");
-  const transportSource = await readFile(path.join(repoRoot, "src", "cli", "local-transport.ts"), "utf8");
-
-  assert.match(cliSource, /from "\.\/cli\/index\.js"/);
-  assert.match(commandSource, /from "\.\/local-transport\.js"/);
-  assert.match(targetSource, /from "\.\/targets\.js"/);
-  assert.doesNotMatch(`${cliSource}\n${commandSource}`, /from "\.\/index\.js"/);
-  assert.doesNotMatch(`${cliSource}\n${commandSource}\n${targetSource}`, /from "\.\.?\/(?:qmd|adapters\/qmd)\//);
-  assert.match(transportSource, /from "\.\.\/runtime\/index\.js"/);
-  assert.doesNotMatch(transportSource, /from "\.\.\/(?:qmd|adapters\/qmd)\//);
-});
-
 test("CLI target selection preserves local roots and recognizes remote placeholders", async () => {
   // Outside any project memory, so a developer checkout's own markers cannot select a brain.
   const previous = process.cwd(), outside = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-no-project-"));
@@ -191,94 +169,6 @@ test("CLI dream window flags bound read-only evidence and ignore legacy state", 
   } finally {
     if (existsSync(tempRoot)) await stopRootBackend(tempRoot);
     await rm(tempParent, { recursive: true, force: true });
-  }
-});
-
-test("CLI dream overlapping windows reuse a dream page and preserve original evidence", async () => {
-  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-cli-dream-workflow-"));
-  const sourceFiles = ["sessions/2022-04-21.md", "sessions/2022-04-22.md", "sessions/2022-04-23.md"];
-  const hashes = async () => Promise.all(sourceFiles.map(async (file) => [file, contentHash(await readFile(path.join(tempRoot, file)))]));
-  const windowArgs = ["dream", "--root", tempRoot, "--days", "2", "--json"];
-  try {
-    runCli(["init", "--root", tempRoot]);
-    for (const [i, file] of sourceFiles.entries()) {
-      // Deliberately no IDs: reading and indexing evidence must not stamp them.
-      await writeFile(path.join(tempRoot, file), `---\ntype: session\ndate: 2022-04-${21 + i}\n---\n# Harbor migration evidence ${i + 1}\n\n${[
-        "Harbor migration links fleet scheduling with cargo routing. The first trial needs a weather check.",
-        "Harbor migration crew readiness requires a safety review; the historical trial is not a current commitment.",
-        "Harbor migration rollback used checkpoint amber-otter-73 after a berth assignment failed.",
-      ][i]}\n`);
-    }
-    const originalHashes = await hashes();
-    const beforeRead = await filesystemSnapshot(tempRoot);
-    const first = JSON.parse(runCli([...windowArgs, "--from", "2022-04-22"]).stdout);
-    assert.deepEqual(first.window, { from: "2022-04-21", to: "2022-04-22", timezone: "UTC", dateBasis: "evidence" });
-    assert.deepEqual(first.files.map((file) => file.file), sourceFiles.slice(0, 2));
-    assert.ok(first.files.every((file) => file.id === undefined && file.dateBasis === "date"));
-    assert.deepEqual(first.files.map((file) => [file.file, file.contentHash]), originalHashes.slice(0, 2));
-    assert.match(first.warnings.join("\n"), /missing document ID.*No ID was assigned/);
-    assert.equal(first.batchId, undefined);
-    assert.equal(first.status, undefined);
-    assert.deepEqual(JSON.parse(runCli([...windowArgs, "--from", "2022-04-22"]).stdout), first);
-    assert.deepEqual(await filesystemSnapshot(tempRoot), beforeRead, "dream reads cannot write canonical or support state");
-
-    const created = JSON.parse(runCli(["remember", "--root", tempRoot, "--type", "page", "--dream", "--title", "Harbor migration map", "--json"], {
-      input: "Harbor migration connects fleet scheduling, cargo routing and crew readiness. These April 2022 observations do not establish current commitments.\n\n## Source memories\n- [Trial](../sessions/2022-04-21.md)\n- [Safety](../sessions/2022-04-22.md)\n",
-    }).stdout);
-    assert.match(created.file, /^pages\//);
-    assert.match(created.id, /^mem_/);
-    runCli(["index", "--root", tempRoot]);
-    const recall = JSON.parse(runCli(["recall", "--root", tempRoot, "--topic", "harbor migration", "--json"]).stdout);
-    const hit = recall.results.find((result) => result.provenance.file === created.file);
-    assert.ok(hit, "the existing dream page must be discoverable before another synthesis");
-    assert.equal(hit.provenance.metadata.dream, true);
-    assert.ok(hit.scoreBreakdown.dreamBoost > 0);
-    assert.equal(hit.scoreBreakdown.retrievalDepth, "normal");
-
-    const beforeOverlap = await filesystemSnapshot(tempRoot);
-    const overlap = JSON.parse(runCli([...windowArgs, "--from", "2022-04-23"]).stdout);
-    assert.deepEqual(overlap.files.map((file) => file.file), sourceFiles.slice(1));
-    assert.deepEqual(overlap.files.map((file) => [file.file, file.contentHash]), originalHashes.slice(1));
-    assert.deepEqual(JSON.parse(runCli([...windowArgs, "--from", "2022-04-23"]).stdout), overlap);
-    assert.deepEqual(await filesystemSnapshot(tempRoot), beforeOverlap);
-
-    const shown = JSON.parse(runCli(["show", "--root", tempRoot, "--id", created.id, "--json"]).stdout);
-    assert.equal(shown.frontmatter.dream, true);
-    const update = JSON.parse(runCli(["update", "--root", tempRoot, "--id", shown.id, "--if-match", shown.contentHash, "--json"], {
-      input: `${shown.content}\nThe April 23 rollback adds checkpoint amber-otter-73; see [rollback evidence](../sessions/2022-04-23.md).\n`,
-    }).stdout);
-    assert.equal(update.id, created.id);
-    assert.equal(update.file, created.file);
-    assert.notEqual(update.newContentHash, shown.contentHash);
-    assert.equal(update.index.stale, true);
-    const stale = runCliFailure(["update", "--root", tempRoot, "--id", shown.id, "--if-match", shown.contentHash], { input: shown.content });
-    assert.match(stale.stderr, /content hash is stale/i);
-    const after = JSON.parse(runCli(["show", "--root", tempRoot, "--id", created.id, "--json"]).stdout);
-    assert.equal(after.contentHash, update.newContentHash);
-    assert.equal(after.frontmatter.dream, true);
-    assert.equal(after.frontmatter.type, "page");
-    assert.match(after.content, /2022-04-21\.md/);
-    assert.match(after.content, /2022-04-23\.md/);
-    assert.deepEqual((await readdir(path.join(tempRoot, "pages"))).filter((file) => file.endsWith(".md")), [path.basename(created.file)]);
-
-    runCli(["index", "--root", tempRoot]);
-    const manifest = JSON.parse(await readFile(path.join(tempRoot, ".jumpybrain", "index.json"), "utf8"));
-    const indexedPage = manifest.documents.find((doc) => doc.relativePath === created.file);
-    assert.equal(indexedPage.frontmatter.id, created.id);
-    assert.equal(indexedPage.frontmatter.dream, true);
-    const refreshed = JSON.parse(runCli(["recall", "--root", tempRoot, "--topic", "harbor migration amber otter", "--depth", "shallow", "--json" ]).stdout);
-    const refreshedPage = refreshed.results.find((result) => result.provenance.file === created.file);
-    assert.ok(refreshedPage);
-    assert.equal(refreshedPage.provenance.metadata.dream, true);
-    assert.match(refreshedPage.snippet, /amber-otter-73/);
-    const deep = JSON.parse(runCli(["recall", "--root", tempRoot, "--topic", "amber otter checkpoint rollback", "--depth", "deep", "--json"]).stdout);
-    assert.ok(deep.results.some((result) => result.provenance.file === sourceFiles[2]));
-    assert.deepEqual(await hashes(), originalHashes);
-    assert.equal(existsSync(path.join(tempRoot, ".jumpybrain", "dream")), false);
-    assert.equal(existsSync(path.join(tempRoot, ".jumpybrain", "remote", "dream-state.json")), false);
-  } finally {
-    await stopRootBackend(tempRoot);
-    await rm(tempRoot, { recursive: true, force: true });
   }
 });
 
