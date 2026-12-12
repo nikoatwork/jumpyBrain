@@ -577,7 +577,7 @@ function renderRecentNotes(recent) {
     const item = document.createElement("li");
     const link = document.createElement("a");
     link.className = "list-row recent-link";
-    link.href = appUrl(typeof companionMode !== "undefined" && companionMode ? companionScopeUrl("/?note=" + encodeURIComponent(note.id)) : "/?note=" + encodeURIComponent(note.id));
+    link.href = appUrl(companionMode ? companionScopeUrl("/?note=" + encodeURIComponent(note.id)) : "/?note=" + encodeURIComponent(note.id));
     const title = document.createElement("span"); title.className = "list-row-label";
     title.textContent = note.title || note.file || "Untitled";
     link.title = title.textContent + (note.file ? " · " + note.file : "");
@@ -815,7 +815,7 @@ const referenceAutocomplete = window.installReferenceAutocomplete($("note-editor
     }
   },
   getSession: () => state.noteToken + ":" + credentialRevision,
-  isEnabled: () => !(typeof companionMode !== "undefined" && companionMode && companionReadOnly()) && state.view === "note" && state.editor?.state.loaded && !state.editor.state.navigationPending
+  isEnabled: () => !(companionMode && companionReadOnly()) && state.view === "note" && state.editor?.state.loaded && !state.editor.state.navigationPending
     && !searchDialog.open && !connectionDialog.open && !dreamDialog.open && !feedback.isOpen() && !documentActions.isOpen(),
   onError: () => referenceMessage("Could not insert this reference. Keep editing or use Insert page reference.", true),
 });
@@ -858,7 +858,7 @@ function cancelReferenceInteraction() {
   referenceMessage("");
 }
 async function activatePageReference(title) {
-  if (typeof companionMode !== "undefined" && companionMode && companionFrozen) return;
+  if (companionMode && companionFrozen) return;
   const origin = state.editor, revision = credentialRevision;
   if (referenceRequest || !origin?.state.loaded || origin.state.navigationPending
       || searchDialog.open || connectionDialog.open || dreamDialog.open) return;
@@ -883,7 +883,7 @@ async function activatePageReference(title) {
         body: JSON.stringify({ title }), signal: request.signal,
       });
       if (!current()) throw new Error("cancelled");
-      if (result?.status === "missing" && typeof companionMode !== "undefined" && companionMode && !companionReadOnly()) {
+      if (result?.status === "missing" && companionMode && !companionReadOnly()) {
         result = await graphJson("/memories/all/ensure-title", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title, actor: browserActor }), signal: request.signal,
@@ -913,7 +913,7 @@ async function activatePageReference(title) {
     if (!current()) return;
     referenceMessage(Number(error.status) === 401 || Number(error.status) === 403
       ? "Connect with an access key to open this reference. Your draft is retained."
-      : error.outcome === "missing" ? (typeof companionMode !== "undefined" && companionMode && companionReadOnly()
+      : error.outcome === "missing" ? (companionMode && companionReadOnly()
         ? "No page has this title. Your access to this brain cannot create pages; see Settings → Access keys. Your draft is retained."
         : "No page has this title. Your draft is retained.")
       : error.outcome === "ambiguous" ? "Several pages share this title. Your draft is retained."
@@ -947,7 +947,7 @@ function noteLinkTargetId(files, currentId, destination) {
   return target?.id ? { status: "found", id: target.id } : { status: "missing", file };
 }
 async function activateNoteLink(destination) {
-  if (typeof companionMode !== "undefined" && companionMode && companionFrozen) return;
+  if (companionMode && companionFrozen) return;
   const origin = state.editor, revision = credentialRevision;
   if (referenceRequest || !origin?.state.loaded || origin.state.navigationPending
       || searchDialog.open || connectionDialog.open || dreamDialog.open) return;
@@ -995,7 +995,7 @@ $("recent-refresh").addEventListener("click", () => recentNotes.load());
 $("recent-connect").addEventListener("click", () => openConnection(false));
 
 function openSearch(mode = "navigate", range = null) {
-  if (typeof companionMode !== "undefined" && companionMode && companionFrozen) return;
+  if (companionMode && companionFrozen) return;
   if (searchDialog.open || connectionDialog.open || dreamDialog.open || feedback.isOpen()) return;
   cancelReferenceInteraction();
   searchMode = mode === "insert" ? "insert" : "navigate";
@@ -1095,7 +1095,7 @@ async function chooseSearchResult(result) {
   if ((!result?.documentId && !result?.drawing) || selectingResult) return;
   if (searchMode === "insert") { insertPageReference(result); return; }
   const destination = result.drawing ? "/?drawing=" + encodeURIComponent(result.drawing) : "/?note=" + encodeURIComponent(result.documentId);
-  const url = typeof companionMode !== "undefined" && companionMode ? companionScopeUrl(destination) : destination;
+  const url = companionMode ? companionScopeUrl(destination) : destination;
   if (url === shellUrl()) { closeSearch(); return; }
   selectingResult = true;
   noteSearch.cancel();
@@ -1130,7 +1130,7 @@ $("search-retry").addEventListener("click", () => noteSearch.query($("note-searc
 function handleNoteShortcut(event) {
   if (feedback.isOpen()) return;
   if (documentActions.isOpen() || documentActions.isBusy()) return;
-  if (typeof companionMode !== "undefined" && companionMode && (companionFrozen || state.view === "settings")) return;
+  if (companionMode && (companionFrozen || state.view === "settings")) return;
   if (!searchDialog.open && !connectionDialog.open && !dreamDialog.open && !document.querySelector("dialog[open]")) {
     if (browserCommands.shortcut(event)) return;
   }
@@ -1151,7 +1151,7 @@ function handleNoteShortcut(event) {
 document.addEventListener("keydown", handleNoteShortcut, true);
 
 function renderConnection() {
-  if (typeof companionMode !== "undefined" && companionMode) { renderCompanionConnection(); return; }
+  if (companionMode) { renderCompanionConnection(); return; }
   const connected = connectionStatus === "connected";
   const label = connected ? "Connected" : connectionStatus === "checking" ? "Connecting…" : "Connect";
   const button = $("open-connection");
@@ -1177,7 +1177,7 @@ function maskApiKey() {
   $("toggle-api-key").textContent = "Show key";
 }
 function openConnection(fromSearch) {
-  if (typeof companionMode !== "undefined" && companionMode) {
+  if (companionMode) {
     if (companionSessionFailed && state.editor?.hasPending()) {
       companionMessage("Your session ended; use Recover draft to copy your work before reopening the editor from the app menu.", true);
       documentActions.openRecovery();
@@ -1210,7 +1210,7 @@ $("toggle-api-key").addEventListener("click", () => {
   $("toggle-api-key").textContent = reveal ? "Hide key" : "Show key";
 });
 async function setConnectionKey(key) {
-  if (typeof companionMode !== "undefined" && companionMode) return;
+  if (companionMode) return;
   referenceCreation.reset();
   cancelReferenceInteraction();
   key = key.trim();
@@ -1332,7 +1332,7 @@ history.replaceState({ jumpyBrainIndex: initialEntry.index }, "", appUrl(initial
 const navigation = JumpyBrainBrowser.createPageNavigation({
   initial: initialEntry,
   beforeLeave: () => requestEditorNavigation(() => {}),
-  blocked: () => typeof companionMode !== "undefined" && companionMode && companionFrozen,
+  blocked: () => companionMode && companionFrozen,
   // Link hrefs are public URLs; navigation compares and stores app routes.
   scope: (url) => appRoute(companionMode ? companionScopeUrl(url) : url),
   resume: () => state.editor?.setNavigationPending(false),
@@ -1467,8 +1467,8 @@ function showPage(url) {
   graphTopicPreview.close();
   noteFind.close(false);
   feedback.close(false);
-  if (typeof companionMode !== "undefined" && companionMode && !companionRegistered) return;
-  if (typeof companionMode !== "undefined" && companionMode) {
+  if (companionMode && !companionRegistered) return;
+  if (companionMode) {
     const requested = new URL(url, location.origin);
     if ((requested.searchParams.has("note") || requested.searchParams.has("board") || requested.searchParams.has("drawing")) && requested.searchParams.get("brain") !== companionState.activeId) {
       companionMessage("This note link belongs to another brain. Open a note from this brain instead.", true);
@@ -1487,8 +1487,8 @@ function showPage(url) {
   if (connectionDialog.open) closeConnection();
   const target = new URL(url, location.origin);
   const documentId = target.searchParams.get("note");
-  if (typeof companionMode !== "undefined" && companionMode && state.view === "settings" && !/^\/settings\/?$/.test(target.pathname)) companionClearForm();
-  state.view = typeof companionMode !== "undefined" && companionMode && /^\/settings\/?$/.test(target.pathname) ? "settings" : companionMode && target.searchParams.has("board") ? "board" : target.searchParams.has("drawing") ? "drawing" : documentId !== null ? "note" : /^\/graph\/?$/.test(target.pathname) ? "graph" : "home";
+  if (companionMode && state.view === "settings" && !/^\/settings\/?$/.test(target.pathname)) companionClearForm();
+  state.view = companionMode && /^\/settings\/?$/.test(target.pathname) ? "settings" : companionMode && target.searchParams.has("board") ? "board" : target.searchParams.has("drawing") ? "drawing" : documentId !== null ? "note" : /^\/graph\/?$/.test(target.pathname) ? "graph" : "home";
   if (companionMode) { $("board-navigation").hidden=false; $("new-board").hidden=false; boardsUI.show(state.view === "board" ? target.searchParams.get("board") : null); }
   sidebarPages.select(documentId);
   folderExplorer.select(documentId);
@@ -1497,7 +1497,7 @@ function showPage(url) {
   if (companionMode) syncSettingsNavigation(url);
   if (typeof searchMaintenance !== "undefined") searchMaintenance?.check();
   if (state.view !== "graph") map.suspend();
-  if (typeof companionMode !== "undefined" && companionMode) $("companion-settings").hidden = state.view !== "settings";
+  if (companionMode) $("companion-settings").hidden = state.view !== "settings";
   $("home").hidden = state.view !== "home";
   $("note-panel").hidden = state.view !== "note";
   $("note-save-state").hidden = state.view !== "note";
@@ -1543,8 +1543,8 @@ function showPage(url) {
 }
 
 async function showNote(documentId, focusEnd = false) {
-  if (typeof companionMode !== "undefined" && companionMode && !companionRegistered) return;
-  if (typeof companionMode !== "undefined" && companionMode) companionNoteLoading++;
+  if (companionMode && !companionRegistered) return;
+  if (companionMode) companionNoteLoading++;
   try {
     referenceCreation.reset();
     const staged = stagedReferenceNote;
@@ -1618,7 +1618,7 @@ async function showNote(documentId, focusEnd = false) {
       if (status === 404) sidebarPages.remove(documentId);
       // Hosted shared links: missing or rejected credentials offer Connect, which reopens
       // this note after /session succeeds. A refusal for an accepted key is not a sign-in problem.
-      const hosted = !(typeof companionMode !== "undefined" && companionMode);
+      const hosted = !(companionMode);
       const authMissing = hosted && status === 401;
       const forbidden = hosted && status === 403;
       noteLoadError(status === 404 ? "This note is no longer available. Use Search to find another note."
@@ -1630,7 +1630,7 @@ async function showNote(documentId, focusEnd = false) {
       $("note-connect").hidden = !(authMissing || forbidden);
       $("note-load-retry").hidden = authMissing || forbidden;
     }
-  } finally { if (typeof companionMode !== "undefined" && companionMode) companionNoteLoading--; }
+  } finally { if (companionMode) companionNoteLoading--; }
 }
 function noteLoadError(message) {
   $("note-message").textContent = message;
@@ -1655,7 +1655,7 @@ $("note-name").addEventListener("input", (event) => {
   const singleLine = field.value.replace(/[\r\n]/g, "");
   if (field.value !== singleLine) field.value = singleLine;
   sizeNoteName();
-  if (!noteTitleComposing && !event.isComposing && !(typeof companionMode !== "undefined" && companionMode && companionReadOnly())) state.editor?.inputTitle(field.value);
+  if (!noteTitleComposing && !event.isComposing && !(companionMode && companionReadOnly())) state.editor?.inputTitle(field.value);
 });
 $("note-name").addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.key !== "Enter") return;
@@ -1674,7 +1674,7 @@ new ResizeObserver((entries) => {
 $("note-name").addEventListener("blur", () => {
   // Whitespace is kept while typing; leaving the field shows the saved spelling.
   const field = $("note-name"), trimmed = field.value.trim();
-  if (trimmed && trimmed !== field.value && !(typeof companionMode !== "undefined" && companionMode && companionReadOnly())) { field.value = trimmed; state.editor?.inputTitle(trimmed); }
+  if (trimmed && trimmed !== field.value && !(companionMode && companionReadOnly())) { field.value = trimmed; state.editor?.inputTitle(trimmed); }
   state.editor?.flush();
   if (state.editor?.state.loaded) syncEditorUi(state.editor.state);
 });
@@ -1763,7 +1763,7 @@ function createNoteSession(token, documentId, focusEnd) {
 }
 
 function noteEditingLocked(editorState = {}) {
-  return Boolean((typeof companionMode !== "undefined" && companionMode && companionReadOnly()) || editorState.liveStatus === "readonly" || editorState.liveStatus === "blocked" || (editorState.liveStatus && !editorState.liveHasOpened));
+  return Boolean((companionMode && companionReadOnly()) || editorState.liveStatus === "readonly" || editorState.liveStatus === "blocked" || (editorState.liveStatus && !editorState.liveHasOpened));
 }
 function syncEditorUi(editorState) {
   const companionLocked = noteEditingLocked(editorState);
@@ -1791,7 +1791,7 @@ function syncEditorUi(editorState) {
   }
 
   $("note-retry").hidden = cleanUnavailable || editorState.saveStatus !== "failed" || editorState.saveErrorCode === "precondition_failed";
-  $("note-recover").hidden = !editorState.recoveryDrafts?.length && (cleanUnavailable || editorState.saveStatus !== "failed") && !(typeof companionMode !== "undefined" && companionMode && companionSessionFailed);
+  $("note-recover").hidden = !editorState.recoveryDrafts?.length && (cleanUnavailable || editorState.saveStatus !== "failed") && !(companionMode && companionSessionFailed);
   if (editorState.loaded) {
     $("note-load-retry").hidden = !cleanUnavailable;
     $("note-load-retry").textContent = "Retry editing";
@@ -1930,7 +1930,7 @@ $("copy-note-link").addEventListener("click", () => {
 });
 
 function openReferenceSearch() {
-  if (typeof companionMode !== "undefined" && companionMode && companionReadOnly()) return;
+  if (companionMode && companionReadOnly()) return;
   if (!state.editor?.state.loaded || state.editor.state.navigationPending) return;
   const range = richEditor.referenceRange();
   if (range) openSearch("insert", range);
@@ -1938,7 +1938,7 @@ function openReferenceSearch() {
 $("format-controls").addEventListener("mousedown", (event) => { if (event.target.closest("button")) event.preventDefault(); });
 for (const button of document.querySelectorAll("[data-format]")) button.addEventListener("click", () => { if (!accessDenied("Formatting this note")) richEditor.format(button.dataset.format); });
 function insertPageReference(result) {
-  if (typeof companionMode !== "undefined" && companionMode && companionReadOnly()) return;
+  if (companionMode && companionReadOnly()) return;
   const editor = $("note-editor");
   const range = referenceSelection;
   if (!range || state.editor !== searchDocument || !state.editor?.state.loaded || state.editor.state.navigationPending || richEditor.getMarkdown() !== range.value) {
@@ -1990,7 +1990,7 @@ lifecycleActions = installDocumentActions({
   canPublish: editor => !noteEditingLocked(editor.state),
   filePath: editor => companionMode && !companionFrozen && !companionSessionFailed ? currentNoteFilePath(editor) : null,
   writable: () => accessWritable(),
-  scope: () => String(credentialRevision) + ":" + (typeof companionMode !== "undefined" && companionMode ? String(companionState?.generation) : ""),
+  scope: () => String(credentialRevision) + ":" + (companionMode ? String(companionState?.generation) : ""),
   json: graphJson, toast,
   onDeleted: async (id, message) => {
     sidebarPages.remove(id);

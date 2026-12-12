@@ -207,7 +207,7 @@ const { createRecentWriteSearch, installDocumentActions, referenceEligibility, c
 let browserActor;
 try { browserActor = JumpyBrainBrowser.browserMemoryActor(window.localStorage); } catch { browserActor = { kind: "human" }; }
 const recentWrites = createRecentWriteSearch({
-  scope: () => String(credentialRevision) + ":" + (typeof companionMode !== "undefined" && companionMode ? String(companionState?.generation) : ""),
+  scope: () => String(credentialRevision) + ":" + (companionMode ? String(companionState?.generation) : ""),
   fetch: createBrowserSearchRequest((url, options) => graphJson(url, options)),
 });
 const searchMemoryNotes = (query, signal) => recentWrites.search(query, signal);
@@ -339,7 +339,7 @@ window.addEventListener("beforeunload", protectPendingEditorUnload);
 
 function protectPendingEditorUnload(event) {
   if (typeof drawingsUI !== "undefined" && drawingsUI.hasPending()) { event.preventDefault(); event.returnValue = ""; return; }
-  if ((!state.editor || !state.editor.hasPending()) && !(typeof companionMode !== "undefined" && companionMode && (noteCapture.hasPending() || referenceCreation.hasPending()))) return;
+  if ((!state.editor || !state.editor.hasPending()) && !(companionMode && (noteCapture.hasPending() || referenceCreation.hasPending()))) return;
   event.preventDefault();
   event.returnValue = "";
 }
@@ -351,7 +351,7 @@ async function graphFetch(url, options) {
   const revision = credentialRevision;
   const diagnosticRequest = feedbackDiagnostics.begin();
   requestOptions.headers["X-JumpyBrain-Request"] = diagnosticRequest.id;
-  if (typeof companionMode !== "undefined" && companionMode) {
+  if (companionMode) {
     await companionReady;
     if (!companionRegistered || companionSessionFailed) {
       feedbackDiagnostics.event("connection", { request: diagnosticRequest.id, severity: "warn", outcome: "failed", code: "unavailable" });
@@ -363,7 +363,7 @@ async function graphFetch(url, options) {
   try {
     const response = await fetch(appUrl(url), requestOptions);
     feedbackDiagnostics.finish(url, requestOptions.method || "GET", diagnosticRequest, response);
-    const companion = typeof companionMode !== "undefined" && companionMode;
+    const companion = companionMode;
     const refusal = response.status === 403 || (companion && response.status === 409)
       ? (await response.clone().json().catch(() => null))?.error?.code : undefined;
     if (companion && refusal === "stale_generation") companionFence();
@@ -395,7 +395,7 @@ async function graphJson(url, options) {
   let payload;
   try { payload = await response.json(); } catch { payload = null; }
   // Every hosted read of /capabilities (opening a note, a drawing or Access keys) refreshes the role known here.
-  if (url === "/capabilities" && response.ok && revision === credentialRevision && !(typeof companionMode !== "undefined" && companionMode)) accessObserved(payload);
+  if (url === "/capabilities" && response.ok && revision === credentialRevision && !(companionMode)) accessObserved(payload);
   feedbackDiagnostics.result(url, options?.method || "GET", response, payload);
   if (!response.ok) {
     const error = new Error(payload?.error?.message || "Request failed with HTTP " + response.status);
@@ -463,7 +463,7 @@ async function selectNode(node) {
 async function requestEditorNavigation(action) {
   if ((typeof noteTitleComposing !== "undefined" && noteTitleComposing) || (typeof richEditor !== "undefined" && richEditor.isComposing?.())) return false;
   if (documentActions.isBusy()) return false;
-  if (typeof companionMode !== "undefined" && companionMode && companionFrozen) return false;
+  if (companionMode && companionFrozen) return false;
   referenceAutocomplete.dismiss();
   // An open drawing saves, or keeps the user here, before any destination applies.
   if (typeof drawingsUI !== "undefined" && !await drawingsUI.flush()) return false;
@@ -476,7 +476,7 @@ async function requestEditorNavigation(action) {
   editor.setNavigationPending(true);
   const saved = await editor.flush();
   if (state.editor !== editor) return false;
-  if (!saved || (typeof companionMode !== "undefined" && companionMode && !await referenceCreation.saved(editor.state.savedBody, editor.state.draft))) {
+  if (!saved || (companionMode && !await referenceCreation.saved(editor.state.savedBody, editor.state.draft))) {
     editor.setNavigationPending(false);
     return false;
   }

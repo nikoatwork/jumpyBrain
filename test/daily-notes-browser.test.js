@@ -8,7 +8,7 @@ import { extractCanonicalLinks, resolveCanonicalLinkTarget, buildCanonicalLinkTa
 
 const script = [...graphPageHtml("dailytest").matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].at(-1)[1];
 function runtime(names, globals = {}) {
-  const context = vm.createContext(globals);
+  const context = vm.createContext({ companionMode: false, ...globals });
   vm.runInContext(shellFunctions(script, names, context), context);
   return context;
 }

@@ -106,7 +106,7 @@ function browserHarness() {
     navigator: { clipboard: { async writeText() {} } },
     document: { querySelector() { return $("dream-handoff").open; } },
   };
-  const context = vm.createContext(globals);
+  const context = vm.createContext({ companionMode: false, ...globals });
   vm.runInContext(dreamScript, context);
   return { $, context };
 }

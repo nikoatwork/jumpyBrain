@@ -541,6 +541,7 @@ test("graph document transport sends optional Bearer auth", async () => {
     },
   };
   ctx.appBasePath = "";
+  ctx.companionMode = false;
   vm.createContext(ctx);
   vm.runInContext([extractFunction(script, "appUrl"), extractFunction(script, "graphFetch")].join("\n"), ctx);
   await ctx.graphFetch("/memories/all/graph.json");
@@ -566,7 +567,7 @@ test("graph editor document codec isolates read-only frontmatter and preserves b
 
 test("graph page warns on unload only while a draft or save is pending", () => {
   let pending = false;
-  const ctx = { state: { editor: { hasPending: () => pending } } };
+  const ctx = { companionMode: false, state: { editor: { hasPending: () => pending } } };
   vm.createContext(ctx);
   vm.runInContext(extractFunction(pageScript(), "protectPendingEditorUnload"), ctx);
   const cleanEvent = { prevented: false, preventDefault() { this.prevented = true; } };
