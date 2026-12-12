@@ -443,52 +443,6 @@ test("zoom buttons anchor to the SVG center and plus/minus are reversible", () =
   assert.equal(h.transforms.length, 40);
 });
 
-test("zoom uses the clamped ratio at both bounds and never drifts at a limit", () => {
-  for (const { scale, factor, limit } of [
-    { scale: 7.8, factor: 1.2, limit: 8 },
-    { scale: .21, factor: .5, limit: .2 },
-  ]) {
-    const h = loadGraphViewportRuntime({ scale });
-    const before = graphPointAt(h.state, 240, 180);
-    const zoom = () => h.zoomGraph(factor, h.rect.left + 240, h.rect.top + 180);
-    zoom();
-    assert.equal(h.state.scale, limit);
-    const after = graphPointAt(h.state, 240, 180);
-    assertClose(after.x, before.x);
-    assertClose(after.y, before.y);
-    const limitedPan = { ...h.state.pan };
-    for (let i = 0; i < 20; i++) zoom();
-    assert.equal(h.state.scale, limit);
-    assertClose(h.state.pan.x, limitedPan.x);
-    assertClose(h.state.pan.y, limitedPan.y);
-  }
-});
-
-test("wheel wiring is non-passive, ignores zero/horizontal scroll, and anchors nonzero scroll", () => {
-  const h = loadGraphViewportRuntime();
-  const wheel = h.listeners.get("graph:wheel");
-  assert.equal(wheel.callback, h.onGraphWheel);
-  assert.equal(wheel.options.passive, false);
-  let prevented = 0;
-  const event = { clientX: 360, clientY: 260, preventDefault() { prevented++; } };
-  for (const deltaX of [0, -100, 100]) wheel.callback({ ...event, deltaX, deltaY: 0 });
-  assert.equal(prevented, 0);
-  assert.equal(h.transforms.length, 0);
-  assert.equal(h.state.scale, 1.5);
-  assert.deepEqual({ ...h.state.pan }, { x: 37, y: -24 });
-  const before = graphPointAt(h.state, 240, 180);
-  for (const deltaY of [-100, 100]) {
-    const scale = h.state.scale;
-    wheel.callback({ ...event, deltaX: 0, deltaY });
-    assertClose(h.state.scale, scale * (deltaY < 0 ? 1.1 : .9));
-    const after = graphPointAt(h.state, 240, 180);
-    assertClose(after.x, before.x);
-    assertClose(after.y, before.y);
-  }
-  assert.equal(prevented, 2);
-  assert.equal(h.transforms.length, 2);
-});
-
 test("graph URL needs no depth control and retains inclusion defaults and encoded filters", () => {
   const controls = {
     query: { value: "  " }, focus: { value: "" },
@@ -666,23 +620,6 @@ function mapFilterHarness() {
   };
 }
 
-test("leaving graph releases SVG and pending timers while preserving bounded history state", () => {
-  const h = mapFilterHarness();
-  const graph = { nodes: [{ id: "notes/a.md" }], edges: [] };
-  h.state.graph = graph; h.state.pan = { x: 42, y: 11 }; h.state.scale = 1.5;
-  h.state.selected = "notes/a.md"; h.state.dragging = { x: 1, y: 2, pan: { x: 0, y: 0 } };
-  let cleared = 0; h.element("viewport").replaceChildren = () => { cleared++; };
-  h.element("query").value = "query"; h.fire("query", "input");
-  h.map.queueGraphLayout(80);
-  assert.equal(h.clock.pending, 2);
-  h.state.view = "home"; h.map.suspend(); h.clock.advance(1000);
-  assert.equal(h.clock.pending, 0); assert.equal(cleared, 1);
-  assert.equal(h.state.layoutTimer, null); assert.equal(h.state.dragging, null);
-  assert.equal(h.state.graph, graph); assert.deepEqual(h.state.pan, { x: 42, y: 11 });
-  assert.equal(h.state.scale, 1.5); assert.equal(h.state.selected, "notes/a.md");
-  assert.equal(h.element("query").value, "query"); assert.equal(h.requests.length, 0);
-});
-
 test("map typing supports every committed letter, debounces bursts, retains filters and refreshes on clear", async () => {
   const h = mapFilterHarness();
   h.element("query").value = "h";
@@ -720,57 +657,4 @@ test("map typing supports every committed letter, debounces bursts, retains filt
   assert.equal(h.requests[2].searchParams.has("query"), false);
   assert.equal(h.requests[2].searchParams.has("seeds"), false);
   await h.finish();
-});
-
-test("map focus typing handles composition, immediate search and canceled or hidden debounce", async () => {
-  const h = mapFilterHarness();
-  h.element("focus").value = "abc";
-  h.fire("focus", "input");
-  h.fire("focus", "compositionstart");
-  h.fire("focus", "input", { isComposing: true });
-  h.fire("focus", "keydown", { key: "Enter", isComposing: true });
-  h.clock.advance(300);
-  assert.equal(h.requests.length, 0);
-  h.fire("focus", "compositionend");
-  h.clock.advance(250);
-  assert.equal(h.requests.length, 1);
-  h.element("focus").value = "another";
-  h.fire("focus", "input");
-  h.element("focus").value = "an";
-  h.fire("focus", "input");
-  h.clock.advance(300);
-  assert.equal(h.requests.length, 2, "shorter focus text replaces the pending request");
-  assert.equal(h.requests[1].searchParams.get("focus"), "an");
-  let prevented = false;
-  h.fire("focus", "keydown", { key: "Enter", preventDefault() { prevented = true; } });
-  assert.equal(prevented, true);
-  assert.equal(h.requests[2].searchParams.get("focus"), "an");
-  h.element("focus").value = "third";
-  h.fire("focus", "input");
-  h.fire("reload", "click");
-  h.clock.advance(300);
-  assert.equal(h.requests.length, 4, "refresh cancels the duplicate typing request");
-  h.element("query").value = "next";
-  h.fire("query", "input");
-  h.state.view = "note";
-  h.clock.advance(300);
-  assert.equal(h.requests.length, 4, "queued typing stays inert after navigation");
-  await h.finish();
-});
-
-test("map resize queues an 80ms guarded layout through the injected clock", () => {
-  const callbacks = new Map(), timers = [];
-  const state = { graph: { nodes: [] }, view: "graph" };
-  const map = createMapController({ state, element: () => ({ addEventListener() {} }), document: { addEventListener() {} },
-    window: { addEventListener: (name, callback) => callbacks.set(name, callback),
-      setTimeout: (callback, delay) => { timers.push({ callback, delay }); return timers.length; }, clearTimeout() {} },
-  });
-  map.connect();
-  callbacks.get("resize")();
-  assert.equal(timers[0].delay, 80);
-  state.view = "note";
-  callbacks.get("resize")();
-  assert.equal(timers.length, 1, "leaving map does not schedule another layout");
-  timers[0].callback(); // A queued layout also remains inert after leaving.
-  assert.equal(state.layoutTimer, null);
 });

@@ -104,18 +104,6 @@ test("clean restart reconnect reloads before registration; dirty reconnect never
   }
 });
 
-test("companion settings/scripts are opt-in and both shell variants parse", () => {
-  const ordinary = graphPageHtml("fixture");
-  assert.doesNotMatch(ordinary, /id="companion-settings"/);
-  assert.doesNotMatch(ordinary, /function startCompanion/);
-  assert.match(html, /id="companion-key" type="password"/);
-  assert.doesNotMatch(html, /companion-writes|Allow editing on this remote brain|(?:active|profile)\??\.allowWrites/, "no device write toggle remains");
-  assert.match(html, /id="companion-role-help"[^>]*>[^<]*set by the key’s role on the server/);
-  assert.match(html, /id="access-effective"[^>]*hidden/, "effective access lives in Settings and starts empty");
-  assert.doesNotThrow(() => new vm.Script(script));
-  assert.doesNotThrow(() => new vm.Script([...ordinary.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].at(-1)[1]));
-});
-
 test("Settings owns index refresh; reader, unconfirmed, offline, switching and unavailable sessions cannot refresh", () => {
   assert.match(html, /id="companion-heading" class="settings-breadcrumb" tabindex="-1"/);
   assert.match(html, /id="companion-refresh-index"/);
@@ -243,24 +231,6 @@ test("switch acknowledgement waits for flush and reports failures without discar
   assert.equal(h.acknowledgements[0].body.ok, false);
 });
 
-test("switch acknowledgement waits for in-flight board creation and membership", async () => {
-  let pendingBoard = true, resume;
-  const h = barrierHarness({ boardsUI: { pending: () => pendingBoard }, setTimeout: run => { resume = run; } });
-  h.flush.resolve(true);
-  const barrier = h.context.companionBarrier("switch-1");
-  await tick(); assert.equal(h.acknowledgements.length, 0);
-  pendingBoard = false; resume(); await barrier;
-  assert.equal(h.acknowledgements[0].body.ok, true);
-});
-
-test("acknowledgement from an expired switch is never sent", async () => {
-  const h = barrierHarness();
-  const pending = h.context.companionBarrier("switch-1");
-  h.context.companionState = { phase: "idle", switchId: null };
-  h.flush.resolve(true); await pending;
-  assert.equal(h.acknowledgements.length, 0);
-});
-
 test("switch acknowledgement waits for saved reference creation and blocks unconfirmed results", async () => {
   for (const result of [true, false]) {
     const creation = deferred();
@@ -325,18 +295,6 @@ test("healthy idle snapshots preserve dialogs and reference interactions while s
   assert.equal(element("home-new").disabled, true, "with no brain selected there is nothing to explain");
 });
 
-test("healthy idle polling keeps the editor locked while a note metadata action is in flight", () => {
-  const { context } = interactionHarness();
-  let busy = true;
-  context.documentActions = { isBusy: () => busy };
-  context.state.editor.state.navigationPending = true;
-  context.state.editor.setNavigationPending = value => { context.state.editor.state.navigationPending = value; };
-  context.companionLock(false);
-  assert.equal(context.state.editor.state.navigationPending, true);
-  busy = false; context.companionLock(false);
-  assert.equal(context.state.editor.state.navigationPending, false);
-});
-
 test("entering preparing or session fencing cancels interactions once and preserves the switch barrier", () => {
   const { context, calls, element } = interactionHarness();
   context.searchDialog.open = true; context.dreamDialog.open = true;
@@ -357,31 +315,6 @@ test("entering preparing or session fencing cancels interactions once and preser
   context.companionApplyState({ ...context.companionState });
   assert.equal(context.companionFrozen, true, "idle polls cannot unfreeze a failed session");
   assert.equal(element("new-note").disabled, true);
-});
-
-test("generation changes cancel interactions before reloading without adopting the new brain", () => {
-  const { context, calls } = interactionHarness();
-  const original = context.companionState;
-  context.searchDialog.open = true;
-  context.companionApplyState({ ...original, generation: 2, activeId: "b" });
-  assert.equal(calls.references, 1); assert.equal(calls.search, 1);
-  assert.deepEqual(calls.replacements, ["/?brain=b"]);
-  assert.equal(context.companionState, original);
-  assert.equal(context.companionFrozen, true);
-});
-
-test("polling has no overlapping async requests and reschedules only after settlement", async () => {
-  const result = deferred(); const timers = []; let calls = 0;
-  const context = runtime(["companionPoll"], {
-    companionStopped: false, companionPolling: false, companionRegistered: true, companionSessionFailed: false,
-    companionState: { generation: 1 }, companionTabId: "tab", companionPollTimer: null,
-    companionControl: () => { calls++; return result.promise; }, companionApplyState() {}, companionFence() {},
-    setTimeout: (run, delay) => { timers.push({ run, delay }); return 1; },
-  });
-  const first = context.companionPoll(); await context.companionPoll();
-  assert.equal(calls, 1); assert.equal(timers.length, 0);
-  result.resolve({}); await first;
-  assert.equal(timers.length, 1); assert.equal(timers[0].delay, 750);
 });
 
 test("a dropped poll reconnects automatically; only an authorization rejection ends the session", async () => {

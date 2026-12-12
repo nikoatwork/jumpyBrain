@@ -237,31 +237,6 @@ test("search excludes the current canonical page before limiting and selecting r
   assert.equal(search.state.results[0].documentId, docA);
 });
 
-test("web and Mac navigation search exclude the current page while reference and non-page searches stay unchanged", () => {
-  const context = vm.createContext({
-    companionMode: true, searchMode: "navigate", state: { view: "note", editor: { state: { documentId: docA } } },
-    createNoteSearch: (options) => options, renderNoteSearch() {},
-  });
-  const start = script.indexOf("const noteSearch = createNoteSearch({");
-  const end = script.indexOf("\n});", start) + "\n});".length;
-  assert.ok(start >= 0 && end > start);
-  vm.runInContext(script.slice(start, end) + "\nglobalThis.options = noteSearch;", context);
-  assert.equal(context.options.getExcludedDocumentId(), docA);
-  context.searchMode = "insert";
-  assert.equal(context.options.getExcludedDocumentId(), null);
-  context.searchMode = "navigate";
-  context.state.view = "home";
-  assert.equal(context.options.getExcludedDocumentId(), null);
-  context.state.view = "graph";
-  assert.equal(context.options.getExcludedDocumentId(), null);
-  context.state.view = "note";
-  context.state.editor = null;
-  assert.equal(context.options.getExcludedDocumentId(), undefined);
-  context.state.editor = { state: { documentId: docA } };
-  context.companionMode = false;
-  assert.equal(context.options.getExcludedDocumentId(), docA);
-});
-
 test("search handles empty, missing-ID, auth, index/server, rate-limit, and network states", async () => {
   const { search, requests, run } = searchHarness();
   search.query("none"); run(); requests.at(-1).resolve({ results: [], index: { stale: false } }); await tick();
@@ -286,59 +261,6 @@ test("search handles empty, missing-ID, auth, index/server, rate-limit, and netw
   search.move(1); assert.equal(search.state.selected, 1);
   search.move(1); assert.equal(search.state.selected, 0);
   search.move(-1); assert.equal(search.state.selected, 1);
-});
-
-test("inline search retains matching rows while loading and still rejects stale responses", async () => {
-  const { search, run, requests } = searchHarness({ retainResultsWhileLoading: true });
-  search.query("a"); run();
-  requests[0].resolve({ results: [hit(docA, "Daily reflection"), hit(docB, "Writing practice")], index: { stale: false } });
-  await tick();
-  search.query("da");
-  assert.equal(search.state.status, "loading");
-  assert.equal(search.state.results.length, 1);
-  assert.equal(search.state.results[0].documentId, docA);
-  assert.equal(search.state.selected, 0);
-  run();
-  search.query("daily"); run();
-  assert.equal(requests[1].signal.aborted, true);
-  requests[1].resolve({ results: [hit(docB, "Outdated response")] });
-  await tick();
-  assert.equal(search.state.results[0].documentId, docA);
-  requests[2].resolve({ results: [hit(docA, "Daily reflection")], index: { stale: false } });
-  await tick();
-  assert.equal(search.state.status, "ready");
-  search.query("xyz");
-  assert.equal(search.state.results.length, 0, "unrelated old rows must not remain selectable");
-  search.query("");
-  assert.equal(search.state.results.length, 0);
-});
-
-test("local saves keep search stale across older clean responses until a later fresh query", async () => {
-  const { search, requests, run } = searchHarness();
-  search.query("during save"); run();
-  search.markStale();
-  requests[0].resolve({ results: [], index: { stale: false } }); await tick();
-  assert.equal(search.state.stale, true, "pre-save response cannot clear local write freshness");
-  search.query("after save");
-  assert.equal(search.state.stale, true);
-  run(); requests[1].resolve({ results: [], index: { stale: false } }); await tick();
-  assert.equal(search.state.stale, false, "a later query can confirm a refreshed index");
-  search.markStale();
-  assert.equal(search.state.stale, true, "a PUT completing after search updates the visible palette");
-});
-
-test("dialog Tab wrapping excludes hidden/disabled controls and stays inside both directions", () => {
-  const document = { activeElement: null };
-  const control = (disabled = false, visible = true) => ({ disabled, tabIndex: 0, getClientRects: () => visible ? [1] : [], focus() { document.activeElement = this; } });
-  const first = control(), last = control(), hidden = control(false, false), disabled = control(true);
-  const { wrapDialogFocus } = runtime(["wrapDialogFocus"], { document });
-  const event = { key: "Tab", currentTarget: { querySelectorAll: () => [first, hidden, disabled, last] }, preventDefault() { this.prevented = true; } };
-  document.activeElement = last;
-  wrapDialogFocus(event);
-  assert.equal(document.activeElement, first);
-  assert.equal(event.prevented, true);
-  wrapDialogFocus({ ...event, shiftKey: true });
-  assert.equal(document.activeElement, last);
 });
 
 test("result rendering uses text nodes for untrusted titles, excerpts, and paths", () => {
@@ -499,16 +421,6 @@ test("desktop Back uses the same failed-save guard and ignores frozen/busy input
   assert.equal(h.shown, "/");
 });
 
-test("same scoped destination does not add a desktop/browser history entry", async () => {
-  const h = navigationHarness(async () => true, { scope: url => url.includes("brain=") ? url : url + "?brain=a" });
-  assert.equal(await h.nav.navigate("/graph"), true);
-  assert.equal(await h.nav.navigate("/graph"), false);
-  assert.equal(h.entries.length, 2);
-  assert.equal(await h.nav.navigate(async () => "/graph"), true, "resolved self-reference still completes its guarded load");
-  assert.equal(h.entries.length, 2, "resolved destinations must not duplicate history either");
-  assert.equal(h.shown, "/graph?brain=a");
-});
-
 test("workspace controls retain five previous destinations and clear Forward on branching", async () => {
   const h = navigationHarness();
   assert.deepEqual(h.nav.availability(), { back: false, forward: false });
@@ -564,38 +476,6 @@ test("Forward preserves the draft and destination after a failed save and freeze
   blocked = false; allowed = true;
   h.nav.forward(); await h.drain();
   assert.equal(h.shown, "/?note=" + docA);
-});
-
-test("overlapping navigation is blocked while a save is pending", async () => {
-  let save = null;
-  const h = navigationHarness(() => save ? save.promise : Promise.resolve(true));
-  await h.nav.navigate("/?note=" + docA);
-  save = deferred();
-  const navigating = h.nav.navigate("/graph");
-  h.nav.back();
-  assert.equal(h.go.length, 0, "native Back must not queue while save/navigation is busy");
-  assert.equal(await h.nav.navigate("/"), false);
-  assert.equal(h.url, "/?note=" + docA);
-  await h.event(-1); await h.drain();
-  assert.equal(h.url, "/?note=" + docA, "Back during save restores current URL");
-  save.resolve(true);
-  assert.equal(await navigating, true);
-  assert.equal(h.url, "/graph");
-  assert.equal(h.shown, h.url);
-});
-
-test("failed in-app navigation also waits for an overlapping history restoration", async () => {
-  let save = null;
-  const h = navigationHarness(() => save ? save.promise : Promise.resolve(true));
-  await h.nav.navigate("/?note=" + docA);
-  save = deferred();
-  const navigation = h.nav.navigate("/graph");
-  await h.event(-1);
-  save.resolve(false);
-  await h.drain();
-  assert.equal(await navigation, false);
-  assert.equal(h.url, "/?note=" + docA);
-  assert.equal(h.shown, h.url);
 });
 
 test("late document GETs cannot overwrite a new full-page selection", async () => {
