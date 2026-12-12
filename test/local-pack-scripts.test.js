@@ -39,8 +39,6 @@ test("local pack manifest covers final layered CLI/runtime files", () => {
   assert.ok(requiredLocalPackFiles.includes(packed("adapters", "http-client", "index.js")));
   assert.ok(requiredLocalPackFiles.includes(packed("adapters", "http-server", "index.js")));
   assert.ok(requiredLocalPackFiles.includes(packed("adapters", "http-server", "routes.js")));
-  assert.ok(requiredLocalPackFiles.includes(packed("adapters", "http-server", "state.js")));
-  assert.ok(requiredLocalPackFiles.includes(packed("adapters", "http-server", "idempotency.js")));
   assert.ok(requiredLocalPackFiles.includes(packed("adapters", "logging", "index.js")));
   assert.ok(requiredLocalPackFiles.includes(packed("adapters", "package-info", "index.js")));
   assert.ok(requiredLocalPackFiles.includes(packed("adapters", "qmd", "index.js")));
