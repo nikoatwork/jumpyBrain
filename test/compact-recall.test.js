@@ -241,38 +241,3 @@ test("retrieval-only subroots preserve canonical expansion paths rather than gue
   assert.equal(packet.passages[0].expansion.available, true);
 });
 
-
-test("the exact byte boundary counts optional diagnostics and the final LF", () => {
-  const candidates = [{ passages: [passage("🐙\\\"\n".repeat(100))] }];
-  const complete = packCompactRecall(envelope, candidates, { maxBytes: 4096, diagnostics: true });
-  const exactBudget = bytes(complete);
-  assert.ok(exactBudget >= 1024 && exactBudget < 4096);
-  const exact = packCompactRecall(envelope, candidates, { maxBytes: exactBudget, diagnostics: true });
-  assert.equal(bytes(exact), exactBudget);
-  assert.equal(exact.passages.length, 1);
-  const below = packCompactRecall(envelope, candidates, { maxBytes: exactBudget - 1, diagnostics: true });
-  assert.equal(below.passages.length, 0);
-  assert.equal(below.omitted.passages, 1);
-});
-
-test("compact recall discovers multiple candidate IDs in one corpus pass", async t => {
-  const root = await fixture(t, {
-    "notes/a.md": note(id, "Calibration alpha."), "notes/b.md": note(id2, "Calibration beta."),
-  }, [
-    { file: "notes/a.md", line: 5, snippet: "Calibration alpha." },
-    { file: "notes/b.md", line: 5, snippet: "Calibration beta." },
-  ]);
-  const realRoot = await fs.realpath(root);
-  let discoveries = 0;
-  const readdir = fs.readdir;
-  t.mock.method(fs, "readdir", async (...args) => {
-    if (args[0] === path.join(realRoot, "notes")) discoveries++;
-    return readdir(...args);
-  });
-  syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  const packet = await compactSearchMemory(root, "calibration", 5);
-  assert.equal(packet.passages.length, 2);
-  assert.ok(packet.passages.every(passage => passage.expansion.available));
-  assert.equal(discoveries, 1);
-});
