@@ -74,12 +74,7 @@ test("duplicate IDs and ID/path collisions remain ambiguous without source-relat
 });
 
 test("full, collapsed and shortcut references use actual case/whitespace-normalized definitions", () => {
-  const content = [
-    "[Record][ Ledger   Source ] [ledger source][] [LEDGER SOURCE] [S1] [undefined][absent]",
-    "",
-    '[ledger source]: ../notes/copper%20ledger.md#claim "Record title"',
-    "[unused]: ../notes/unused.md",
-  ].join("\n");
+  const content = `[Record][ Ledger   Source ] [ledger source][] [LEDGER SOURCE] [S1] [undefined][absent]\n\n[ledger source]: ../notes/copper%20ledger.md#claim "Record title"\n[unused]: ../notes/unused.md`;
   const references = extractCanonicalLinks(content);
   assert.deepEqual(references, Array(3).fill({ kind: "markdown-link", target: "../notes/copper ledger.md" }));
   const lookup = buildCanonicalLinkTargetLookup([{ relativePath: "notes/copper ledger.md" }]);
@@ -89,14 +84,7 @@ test("full, collapsed and shortcut references use actual case/whitespace-normali
 });
 
 test("definitions do not create edges and first definitions win, including external targets", () => {
-  assert.deepEqual(extractCanonicalLinks([
-    "[record][ledger] [remote]",
-    "[ledger]: ../notes/first.md",
-    "[LEDGER]: ../notes/second.md",
-    "[remote]: https://example.invalid/record.md",
-    "[remote]: ../notes/second.md",
-    "[unused]: ../notes/third.md",
-  ].join("\n")), [{ kind: "markdown-link", target: "../notes/first.md" }]);
+  assert.deepEqual(extractCanonicalLinks(`[record][ledger] [remote]\n[ledger]: ../notes/first.md\n[LEDGER]: ../notes/second.md\n[remote]: https://example.invalid/record.md\n[remote]: ../notes/second.md\n[unused]: ../notes/third.md`), [{ kind: "markdown-link", target: "../notes/first.md" }]);
 });
 
 test("images, wiki embeds, URLs and inline labels cannot become reference shortcuts", () => {
@@ -111,12 +99,7 @@ test("images, wiki embeds, URLs and inline labels cannot become reference shortc
 });
 
 test("inline and reference destinations support URL encoding, angle brackets and titles", () => {
-  const references = extractCanonicalLinks([
-    '[record](../notes/copper%20ledger.md?view=raw#claim "Title")',
-    '[record](<../notes/copper ledger.md> "Title")',
-    "[record][ledger]",
-    '[ledger]: <../notes/copper ledger.md> "Title"',
-  ].join("\n"));
+  const references = extractCanonicalLinks(`[record](../notes/copper%20ledger.md?view=raw#claim "Title")\n[record](<../notes/copper ledger.md> "Title")\n[record][ledger]\n[ledger]: <../notes/copper ledger.md> "Title"`);
   assert.deepEqual(references, Array(3).fill({ kind: "markdown-link", target: "../notes/copper ledger.md" }));
 });
 

@@ -29,11 +29,7 @@ function multiplePassages() {
 test("plain results retain snippets/source lines and honestly label distinct creation and evidence dates", () => {
   const result = hit({ title: "Trial gate", type: "decision", created_at: "2026-04-03T12:30:00Z", date: "2024-01-02", confidence: "user-reviewed" });
   const before = JSON.stringify(result);
-  assert.equal(formatHumanResults([result]), [
-    "1. decisions/trial.md:14-18 session=session-1 score=0.75",
-    "   Title: Trial gate | Type: decision | Written date: 2026-04-03T12:30:00Z | Evidence date: 2024-01-02",
-    `   ${result.snippet}`,
-  ].join("\n"));
+  assert.equal(formatHumanResults([result]), `1. decisions/trial.md:14-18 session=session-1 score=0.75\n   Title: Trial gate | Type: decision | Written date: 2026-04-03T12:30:00Z | Evidence date: 2024-01-02\n   ${result.snippet}`);
   assert.equal(JSON.stringify(result), before, "formatting never mutates structured results");
   assert.doesNotMatch(formatHumanResults([result]), /Observed|Confidence|user-reviewed/);
 });

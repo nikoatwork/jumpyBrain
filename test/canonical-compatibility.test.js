@@ -10,19 +10,7 @@ import { initializeMemoryRoot, readMarkdownDocuments, rememberMemory, parseFront
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const fixtureRoot = path.join(testDir, "fixtures", "canonical-memory");
 
-const validWrapup = [
-  "## Findings",
-  "- IDs should be present on newly written session memories.",
-  "",
-  "## Decisions",
-  "- Keep canonical Markdown as the source of truth.",
-  "",
-  "## Conflicts / Corrections",
-  "- None captured.",
-  "",
-  "## Open Questions",
-  "- None captured.",
-].join("\n");
+const validWrapup = `## Findings\n- IDs should be present on newly written session memories.\n\n## Decisions\n- Keep canonical Markdown as the source of truth.\n\n## Conflicts / Corrections\n- None captured.\n\n## Open Questions\n- None captured.`;
 
 async function fixtureMemoryRoot() {
   const root = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-canonical-"));
