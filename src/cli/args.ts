@@ -101,8 +101,11 @@ function parseCommandFlags(argv: string[], operation: string): ParsedCliArgs | u
     backend: { values: ["root"], repeat: argv[1] === "list" ? ["root"] : [], positional: 2 },
     access: { values: argv[1] === "whoami" ? [...targets, "directory"] : ["root", "target-url", "remote-url", "name", "role", "id"], positional: 2 },
     collaborate: { values: [...targets, "id", "start", "delete", "epoch", "base-revision", "client-id", "stream-id"], positional: 2 },
+    // `diff` and `migrate remote` (parseSyncArgs adds the pairing rules).
+    diff: { values: targets, booleans: ["all"] },
+    migrate: { values: targets, booleans: ["dry-run", "apply"], positional: 2 },
   };
-  if (!Object.hasOwn(specs, operation)) return undefined;
+  if (!Object.hasOwn(specs, operation) || (argv[0] === "run" && ["diff", "migrate"].includes(operation))) return undefined;
   if (operation === "brains" && ["add", "key", "remove"].includes(argv[1] ?? "") && (argv[2] === undefined || argv[2].startsWith("-"))) {
     throw new Error(`jumpybrain brains ${argv[1]} needs a brain name first, e.g. jumpybrain brains ${argv[1]} work${argv[1] === "add" ? " --root <folder>" : argv[1] === "key" ? " --key-stdin" : ""}.`);
   }
@@ -298,30 +301,11 @@ function parseBoundedReadArgs(argv: string[], operation: string): ParsedCliArgs 
   return args;
 }
 
-// Keep migration strict without changing legacy argument behavior for other commands.
 /** `diff` and `migrate remote`: exactly one local --root and one --target-url (or --remote-url). */
 function parseSyncArgs(argv: string[]): ParsedCliArgs {
-  const diff = argv[0] === "diff", positional = diff ? 1 : 2;
-  const args: ParsedCliArgs = { _: argv.slice(0, positional) };
-  const values = new Set(["root", "target-url", "remote-url"]);
-  const booleans = new Set(["json", ...(diff ? ["all"] : ["dry-run", "apply"])]);
-  for (let index = positional; index < argv.length; index++) {
-    const token = argv[index]!;
-    if (!token.startsWith("--")) throw new Error(`Unexpected ${argv[0]} argument: ${token}. See jumpybrain ${argv[0]} --help.`);
-    const equal = token.indexOf("="), key = token.slice(2, equal < 0 ? undefined : equal);
-    if (!values.has(key) && !booleans.has(key)) throw new Error(`Unknown ${argv[0]} flag --${key}. See jumpybrain ${argv[0]} --help.`);
-    if (Object.hasOwn(args, key)) throw new Error(`--${key} must not be repeated.`);
-    if (booleans.has(key)) {
-      if (equal >= 0) throw new Error(`--${key} is a boolean flag and takes no value.`);
-      args[key] = true;
-      continue;
-    }
-    const value = equal >= 0 ? token.slice(equal + 1) : argv[++index];
-    if (!value || value.startsWith("--") || !value.trim()) throw new Error(`--${key} requires a value.`);
-    args[key] = value;
-  }
+  const args = parseCommandFlags(argv, argv[0]!)!;
   if (args["target-url"] !== undefined && args["remote-url"] !== undefined) throw new Error("Use only one of --target-url or --remote-url.");
-  if (args.root === undefined || (args["target-url"] ?? args["remote-url"]) === undefined) throw new Error(`jumpybrain ${diff ? "diff" : "migrate remote"} needs --root <local-brain> and --target-url <server>.`);
+  if (args.root === undefined || (args["target-url"] ?? args["remote-url"]) === undefined) throw new Error(`jumpybrain ${argv[0] === "diff" ? "diff" : "migrate remote"} needs --root <local-brain> and --target-url <server>.`);
   if (args.apply && args["dry-run"]) throw new Error("Choose --dry-run (the default) or --apply.");
   return args;
 }
