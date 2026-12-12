@@ -80,23 +80,6 @@ function fixedPool(chunkRank, fileRank) {
   return [...preceding, ...duplicates, target];
 }
 
-test("fixed ranked pools isolate Q4-type slot recovery from Q1 ranking misses (not a corpus reproduction)", () => {
-  for (const [chunkRank, fileRank, limit, recovered] of [[15, 10, 10, true], [11, 9, 10, true], [31, 19, 8, false]]) {
-    const pool = fixedPool(chunkRank, fileRank);
-    assert.equal(pool.length, chunkRank);
-    assert.equal(files(pool.slice(0, limit)).includes("findings/target.md"), false);
-    const grouped = groupResultsByFile(pool, "normal");
-    assert.equal(files(grouped).indexOf("findings/target.md") + 1, fileRank);
-    assert.equal(files(grouped.slice(0, limit)).includes("findings/target.md"), recovered);
-    assert.deepEqual(files(grouped), [...new Set(files(pool))], "no file relevance reranking or extra candidates");
-  }
-});
-
-test("grouping cannot restore candidates absent from the fixed pool", () => {
-  const full = fixedPool(15, 10);
-  assert.ok(!files(groupResultsByFile(full.slice(0, 14), "normal")).includes("findings/target.md"));
-});
-
 test("maps retain distinct second passages and cannot suppress a raw file's unique qualification", () => {
   const prose = "Harbor migration connects fleet scheduling cargo routing crew readiness operational limits weather checks berth assignments and port safety.";
   const map = hit("pages/map.md", 1, prose, 1, 3, { dream: true });

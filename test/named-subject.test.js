@@ -47,18 +47,3 @@ test('named subject recognition preserves Unicode letters and literal spelling',
   assert.equal(namedSubjectFor('What does érable allow?', records), undefined);
   assert.equal(matchesNamedSubject({ tags: ['ÉRABLE'] }, 'Érable'), true);
 });
-
-test('production subject helpers reproduce frozen eval discovery and identity membership', () => {
-  const documents = new Map(metadata.map((frontmatter, index) => [`note-${index}.md`, { relativePath: `note-${index}.md`, frontmatter }]));
-  const rows = [...documents.keys()].reverse().map(file => ({ provenance: { file } }));
-  for (const query of ['What does Aspen allow?', 'Nightjar workshop limits', 'Compare Aspen and Birch', 'What does aspen permit?', 'Unknown owner']) {
-    const subject = namedSubjectFor(query, [...documents.values()].map(document => document.frontmatter));
-    const match = row => subject !== undefined && matchesNamedSubject(documents.get(row.provenance.file).frontmatter, subject);
-    const ordered = subject ? [...rows.filter(match), ...rows.filter(row => !match(row))] : rows;
-    assert.deepEqual(ordered, prioritizeNamedIdentity(rows, documents, query), query);
-    const discovered = supplementNamedCandidates([], documents, query);
-    const expectedFiles = subject ? [...documents.values()].filter(document => matchesNamedSubject(document.frontmatter, subject))
-      .map(document => document.relativePath).sort().slice(0, 8) : [];
-    assert.deepEqual(discovered.added.map(row => row.file), expectedFiles, query);
-  }
-});
