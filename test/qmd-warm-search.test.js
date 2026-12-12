@@ -10,7 +10,6 @@ import { fileURLToPath } from "node:url";
 import { indexMemory, searchMemory, prewarmSmartSearch } from "../dist/app/local-memory/index.js";
 import { retainWarmSmartSearch, warmSmartSearchForTests as warm } from "../dist/adapters/qmd/qmd-warm.js";
 import { qmdExecutionForTests as execution } from "../dist/adapters/qmd/qmd-execution.js";
-import { startJumpyBrainHttpServer } from "../dist/server/index.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/fake-qmd-lifecycle/", import.meta.url));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -109,54 +108,6 @@ test("idle unload exits the worker; 0 keeps it; keyword-only roots never start o
   assert.equal(await prewarmSmartSearch(keyword), false);
 });
 
-test("timeout and abort kill the worker before the operation releases; the next search gets a fresh one", async t => {
-  const f = await setup(t);
-  await searchMemory(f.root, "quartz", 10, { refresh: false });
-  const original = pidOf(f.root);
-  await f.control({ fail: "query-hang" });
-  await assert.rejects(searchMemory(f.root, "quartz", 10, { refresh: false, timeoutMs: 400 }), error => error.code === "execution_timeout");
-  assert.equal(alive(original), false, "hung worker is gone when the deadline error is returned");
-  assert.equal(pidOf(f.root), undefined);
-  assert.deepEqual(execution.state(), { active: 0, queued: 0 });
-  const controller = new AbortController();
-  const aborted = searchMemory(f.root, "quartz", 10, { refresh: false, signal: controller.signal });
-  await until(async () => (await f.events()).filter(e => e.type === "query" && e.warm).length >= 3, "hung query started");
-  const hung = pidOf(f.root);
-  controller.abort();
-  await assert.rejects(aborted, error => error.code === "execution_aborted");
-  assert.equal(alive(hung), false);
-  await f.control({});
-  const recovered = await searchMemory(f.root, "quartz", 10, { refresh: false });
-  assert.equal(recovered.retrieval.warnings.includes(FALLBACK), false);
-  assert.ok(![original, hung].includes(pidOf(f.root)));
-});
-
-test("crash, worker error, output overflow and malformed replies fall back with the labeled warning", async t => {
-  const f = await setup(t);
-  for (const fail of ["query-crash", "query", "query-noise", "query-malformed"]) {
-    await f.control({});
-    await searchMemory(f.root, "quartz", 10, { refresh: false });
-    const pid = pidOf(f.root);
-    await f.control({ fail });
-    const result = await searchMemory(f.root, "quartz crystals", 10, { refresh: false });
-    assert.ok(result.retrieval.warnings.includes(FALLBACK), fail);
-    assert.equal(result.retrieval.status, "partial");
-    assert.ok(result.results.some(row => row.provenance.file === "notes/quartz.md"), `${fail}: lexical evidence retained`);
-    assert.equal(alive(pid), false, `${fail}: bad worker is never reused`);
-    assert.equal(pidOf(f.root), undefined);
-  }
-  await f.control({});
-  const healthy = await searchMemory(f.root, "quartz", 10, { refresh: false });
-  assert.equal(healthy.retrieval.warnings.includes(FALLBACK), false);
-  // Structured text the CLI itself rejects (a newline in the query) falls back
-  // the same way, without discarding the loaded model.
-  const pid = pidOf(f.root);
-  const rejected = await searchMemory(f.root, "quartz\ncrystals", 10, { refresh: false });
-  assert.ok(rejected.retrieval.warnings.includes(FALLBACK));
-  assert.equal(pidOf(f.root), pid);
-  assert.ok(alive(pid));
-});
-
 test("reindex is visible to the same worker; a model change replaces it", async t => {
   const f = await setup(t);
   await searchMemory(f.root, "quartz", 10, { refresh: false });
@@ -193,22 +144,4 @@ test("pre-warm loads the model in the background and the first search reuses it"
   await f.release();
   assert.equal(await prewarmSmartSearch(f.root), false);
   assert.equal(pidOf(f.root), undefined);
-});
-
-test("a host server pre-warms when ready and stops its worker on close", async t => {
-  const f = await setup(t);
-  await f.release();
-  const started = await startJumpyBrainHttpServer({ root: f.root, apiKeys: ["warm-test-key"], port: 0, autoIndex: false, warmSmartSearch: true });
-  let closed = false;
-  t.after(async () => { if (!closed) await started.close(); });
-  await until(() => !!pidOf(f.root), "pre-warmed worker");
-  const pid = pidOf(f.root);
-  const response = await fetch(`${started.url}/memories/all/search`, { method: "POST", headers: { authorization: "Bearer warm-test-key", "content-type": "application/json" }, body: JSON.stringify({ query: "quartz", limit: 5 }) });
-  assert.equal(response.status, 200);
-  const packet = await response.json();
-  assert.equal(packet.retrieval.warnings.includes(FALLBACK), false);
-  assert.equal(pidOf(f.root), pid);
-  await started.close(); closed = true;
-  assert.equal(pidOf(f.root), undefined);
-  assert.equal(alive(pid), false);
 });

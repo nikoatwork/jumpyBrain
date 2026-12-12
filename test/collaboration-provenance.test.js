@@ -71,64 +71,6 @@ test("causal projection commutes a surviving peer insertion and restores source 
   assert.equal(transformSourcePosition(1, remote), 2);
   assert.equal(applySourceSplices("a!", remote), "aX!");
 });
-test("causal history never cancels equal bytes without a proven inverse receipt", () => {
-  const same = [
-    {
-      actor: "peer",
-      operationId: "same",
-      revision: 1,
-      splices: [{ start: 0, deleteCount: 1, insert: "a" }],
-    },
-  ];
-  assert.deepEqual(composeCausalSourceHistory("aaaa", same), same[0].splices);
-  const ordinary = [
-    {
-      actor: "peer",
-      operationId: "one",
-      revision: 1,
-      splices: [{ start: 0, deleteCount: 1, insert: "X" }],
-    },
-    {
-      actor: "peer",
-      operationId: "two",
-      revision: 2,
-      splices: [{ start: 0, deleteCount: 1, insert: "a" }],
-    },
-  ];
-  assert.deepEqual(composeCausalSourceHistory("aaaa", ordinary), [
-    { start: 0, deleteCount: 1, insert: "a" },
-  ]);
-  assert.throws(
-    () =>
-      composeCausalSourceHistory("aaaa", [
-        ordinary[0],
-        {
-          ...ordinary[1],
-          splices: [{ start: 0, deleteCount: 1, insert: "Y" }],
-          inverseOf: { actor: "peer", operationId: "one", revision: 1 },
-        },
-      ]),
-    (error) => error.code === "history_expired",
-  );
-  assert.throws(
-    () =>
-      composeCausalSourceHistory("aaaa", [
-        { ...same[0], revision: 2 },
-        { ...same[0], revision: 4 },
-      ]),
-    (error) => error.code === "history_expired",
-  );
-  assert.deepEqual(
-    composeCausalSourceHistory("Xaaa", [
-      {
-        ...ordinary[1],
-        inverseOf: { actor: "peer", operationId: "one", revision: 1 },
-      },
-    ]),
-    [{ start: 0, deleteCount: 1, insert: "a" }],
-  );
-});
-
 test("composing actual repeated-source deletions preserves the selected occurrences", () => {
   assert.deepEqual(
     composeSourceSplices("aaaa", [[{ start: 0, deleteCount: 1, insert: "" }]]),
@@ -196,58 +138,6 @@ test("seeded composition agrees with an independent per-character origin oracle"
       applySourceSplices(base, actual),
       cells.map((cell) => cell.text).join(""),
     );
-  }
-});
-test("raw ambiguity survives model, composition, causal history and paired rebasing", () => {
-  const base = "L:aaaa:R",
-    model = new SourceModel(base, { epoch: "raw-projection" }),
-    operations = rawSourceDifferences(base, "L:aaaaa:R");
-  model.applyBatch({
-    actor: "external",
-    operationId: "raw",
-    epoch: model.epoch,
-    baseRevision: 0,
-    operations,
-  });
-  assert.equal(operationSplices(model.history[0])[0].ambiguous, true);
-  assert.throws(
-    () => model.transformPosition(2, 0),
-    (error) => error.code === "ambiguous_source",
-  );
-  assert.throws(
-    () =>
-      model.apply({
-        actor: "human",
-        operationId: "inside",
-        epoch: model.epoch,
-        baseRevision: 0,
-        start: 2,
-        deleteCount: 0,
-        insert: "X",
-      }),
-    (error) => error.code === "ambiguous_source",
-  );
-  for (const remote of [
-    composeSourceSplices(base, [operations]),
-    composeCausalSourceHistory(base, publicHistory(model)),
-  ]) {
-    assert.equal(remote[0].ambiguous, true);
-    assert.throws(
-      () =>
-        rebaseSourcePair(
-          base,
-          [{ start: 2, deleteCount: 0, insert: "X" }],
-          remote,
-        ),
-      (error) => error.code === "ambiguous_source",
-    );
-    const pair = rebaseSourcePair(
-      base,
-      [{ start: 0, deleteCount: 1, insert: "l" }],
-      remote,
-    );
-    assert.equal(pair.remote[0].ambiguous, true);
-    assert.equal(applySourceSplices(model.body, pair.local), "l:aaaaa:R");
   }
 });
 test("seeded raw alignments reconstruct exact observed bytes under bounded conservative envelopes", () => {

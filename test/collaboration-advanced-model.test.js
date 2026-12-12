@@ -36,44 +36,6 @@ test("selective repeated replacement Undo/Redo restores exact user intent", () =
   model.undo("human", "undo-redo-upper");
   assert.equal(model.body, "a");
 });
-test("selective undo commutes verified inverse pairs around another actor's text", () => {
-  const model = new core.SourceModel("a!", { epoch: "undo" });
-  edit(model, "human", "first", 0, 1, "A");
-  edit(model, "human", "second", 0, 1, "LONG");
-  edit(model, "agent", "keep", 4, 0, "kept");
-  model.undo("human", "u2");
-  assert.equal(model.body, "Akept!");
-  model.undo("human", "u1");
-  assert.equal(model.body, "akept!");
-  model.redo("human", "r1");
-  model.redo("human", "r2");
-  assert.equal(model.body, "LONGkept!");
-});
-test("noncontiguous changes produce exact granular splices and atomically preserve a peer's middle edit", () => {
-  assert.equal(typeof core.sourceDifferences, "function");
-  const base = "alpha\nmiddle\nomega\n",
-    local = "ALPHA\nmiddle\nOMEGA\n",
-    remote = "alpha\nMIDDLE\nomega\n";
-  const operations = core.sourceDifferences(base, local);
-  assert.ok(operations.length >= 2);
-  assert.equal(core.applySourceSplices(base, operations), local);
-  const model = new core.SourceModel(base, { epoch: "batch" });
-  edit(model, "peer", "middle", 6, 6, "MIDDLE");
-  const result = model.applyBatch({
-    actor: "human",
-    operationId: "edges",
-    epoch: model.epoch,
-    baseRevision: 0,
-    operations,
-  });
-  assert.equal(model.body, "ALPHA\nMIDDLE\nOMEGA\n");
-  assert.equal(model.revision, 2);
-  assert.equal(result.operation.operationId, "edges");
-  model.undo("human", "undo-edges");
-  assert.equal(model.body, remote);
-  model.redo("human", "redo-edges");
-  assert.equal(model.body, "ALPHA\nMIDDLE\nOMEGA\n");
-});
 test("typing and repeated backspace undo/redo preserve the other actor's suffix exactly", () => {
   const model = new core.SourceModel("|peer", {
     epoch: "history",

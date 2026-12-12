@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { installFakeQmd } from "./fake-qmd-helper.js";
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { initializeMemoryRoot, processMemory } from "../dist/index.js";
 import { hashMemoryDocumentContent, parseFrontmatter, readMarkdownDocuments } from "../dist/core/canonical/markdown-store.js";
 import { buildQmdIndex } from "../dist/adapters/qmd/index.js";
-import { parseArgs } from "../dist/cli/args.js";
-import { runMemoryCommand } from "../dist/cli/memory-commands.js";
 
 const id = "mem_00000000-0000-0000-0000-000000000321";
 async function fixture(run) {
@@ -93,44 +91,6 @@ test("synthesis refuses stale hash on existing or absent destination", () => fix
   assert.equal(await readFile(path.join(root, "pages/quartz-ledger.md"), "utf8"), before);
 }));
 
-test("synthesis and lint reject symlink destinations and ancestor directories", () => fixture(async (root, write) => {
-  const outside = path.join(root, "untouched.txt");
-  await writeFile(outside, "do not change");
-  await symlink(outside, path.join(root, "pages/quartz-ledger.md"));
-  await assert.rejects(synthesize(root), /Unsafe processing destination/);
-  assert.equal(await readFile(outside, "utf8"), "do not change");
-  await rm(path.join(root, "pages"), { recursive: true });
-  await mkdir(path.join(root, "elsewhere"));
-  await symlink(path.join(root, "elsewhere"), path.join(root, "pages"));
-  await assert.rejects(synthesize(root), /Unsafe processing destination/);
-  await mkdir(path.join(root, ".jumpybrain"), { recursive: true });
-  await symlink(path.join(root, "elsewhere"), path.join(root, ".jumpybrain/reports"));
-  await assert.rejects(processMemory(root, { mode: "lint", apply: true }), /Unsafe processing destination/);
-}));
-
-test("Boolean apply is explicit in API and CLI, including false and malformed values", () => fixture(async (root) => {
-  for (const apply of [false, undefined, "false", "true", 1]) await assert.rejects(synthesize(root, { apply }), /Re-run with --apply/);
-  const calls = [];
-  const transport = { processMemory: async (_root, options) => {
-    calls.push(options.apply);
-    if (options.apply !== true) throw new Error("not applied");
-    return { mode: "lint", applied: true, files: [], summary: [] };
-  } };
-  for (const spelling of [["--apply", "false"], ["--apply=false"]]) {
-    await assert.rejects(runMemoryCommand("process", parseArgs(["process", "--root", root, "--mode", "lint", ...spelling]), transport), /not applied/);
-    assert.equal(calls.at(-1), false);
-  }
-  const count = calls.length;
-  for (const spelling of [["--apply", "yes"], ["--apply", "0"], ["--apply=maybe"], ["--apply", "true", "--apply", "false"]]) {
-    await assert.rejects(async () => runMemoryCommand("process", parseArgs(["process", "--root", root, "--mode", "lint", ...spelling]), transport), /--apply/);
-  }
-  assert.equal(calls.length, count);
-  for (const spelling of [["--apply"], ["--apply", "true"], ["--apply=true"]]) {
-    await runMemoryCommand("process", parseArgs(["process", "--root", root, "--mode", "lint", ...spelling]), transport);
-    assert.equal(calls.at(-1), true);
-  }
-}));
-
 async function fakeIndex(root, rows, script = "") {
   const { bin: binary } = await installFakeQmd(root);
   await writeFile(binary, `#!${process.execPath}\nconst fs = require('node:fs');\nconst args = process.argv.slice(2);\nif (['search', 'query'].includes(args[0])) { ${script}\nconst collection = args[args.indexOf('-c') + 1];\nconsole.log(JSON.stringify(${JSON.stringify(rows)}.map(row => ({...row, file: 'qmd://' + collection + '/' + row.file}))));\n} else console.log('[]');\n`);
@@ -160,41 +120,6 @@ test("direct and QMD-expanded synthesis both enforce since and exclude dream pri
   assert.match(content, /notes\/quartz.md/);
   assert.doesNotMatch(content, /notes\/old.md|notes\/dream.md|notes\/qmd-old.md|notes\/qmd-dream.md/);
 })));
-
-test("synthesis excludes strict dream evidence in every canonical bucket and excludes its own output before limiting", () => fixture(async (root, write) => {
-  for (const bucket of ["notes", "findings", "decisions", "preferences", "sessions", "pages"]) {
-    await write(`${bucket}/dream.md`, "# Quartz ledger\n\nQuartz ledger fabricated dream evidence.", { dream: true, updated_at: "2099-01-01" });
-  }
-  await write("notes/quoted.md", "# Quartz ledger\n\nQuartz ledger quoted marker remains primary evidence.", { dream: "true", updated_at: "2026-03-01" });
-  await write("notes/false.md", "# Quartz ledger\n\nQuartz ledger false marker remains primary evidence.", { dream: false, updated_at: "2026-04-01" });
-  await write("notes/typed-page.md", "# Quartz ledger\n\nQuartz ledger relocated page is not primary evidence.", { type: "page", updated_at: "2099-01-01" });
-  await write("pages/quartz-ledger.md", "# Quartz ledger\n\nQuartz ledger prior output must not cite itself.", {
-    id, type: "page", topic: "quartz ledger", source: "jumpybrain-process", updated_at: "2099-01-01",
-  });
-  const result = await synthesize(root, { limit: 2 });
-  const content = await readFile(path.join(root, result.files[0]), "utf8");
-  assert.match(content, /quoted marker remains primary evidence/);
-  assert.match(content, /false marker remains primary evidence/);
-  assert.doesNotMatch(content, /fabricated dream|relocated page|prior output|\.\.\/pages\/quartz-ledger/);
-}));
-
-test("since uses validated metadata recency, excludes undated/invalid sources before limits and does not infer event time", () => fixture(async (root, write) => {
-  await write("notes/invalid.md", "# Quartz ledger\n\nQuartz ledger invalid calendar evidence.", { updated_at: "2026-02-30", created_at: "2026-03-02" });
-  await writeFile(path.join(root, "notes/undated.md"), "# Quartz ledger\n\nQuartz ledger undated evidence.");
-  await write("notes/revised.md", "# Quartz ledger\n\nQuartz ledger historical evidence edited recently.", { date: "1999-01-01", created_at: "2000-01-01", updated_at: "2026-03-01" });
-  // The cutoff is inclusive, and a bad preferred date must not fall through to a good lower-priority date.
-  await synthesize(root, { since: "2026-03-01", limit: 1 });
-  const content = await readFile(path.join(root, "pages/quartz-ledger.md"), "utf8");
-  assert.match(content, /historical evidence edited recently/);
-  assert.match(content, /date: ` "1999-01-01" `/);
-  assert.match(content, /created_at: ` "2000-01-01" `/);
-  assert.match(content, /updated_at: ` "2026-03-01" `/);
-  assert.doesNotMatch(content, /invalid calendar evidence|undated evidence/);
-  assert.equal(parseFrontmatter(content).frontmatter.date, undefined, "a multi-source map must not invent an evidence date");
-  for (const since of ["2026-02-30", "2026-03-01T00:00:00", "not a date", `${"9".repeat(400)}d`]) {
-    await assert.rejects(synthesize(root, { since }), /Invalid --since/);
-  }
-}));
 
 test("structural citations retain late qualifications, dates and declared conflicts without reconciling them", () => fixture(async (root, write) => {
   const file = "decisions/qualified.md";

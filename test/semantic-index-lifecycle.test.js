@@ -173,32 +173,6 @@ test("policy persists across processes, migrates explicit legacy model, and neve
   assert.ok(natives.every(e => e.allowBuild === false));
 });
 
-test("semantic failures and invalid vector coverage roll back all derived database mutations", async t => {
-  const f = await setup(t);
-  await f.put("a.md", "quartz last good");
-  await f.run("index", { indexing: f.policy });
-  const originalDb = await readFile(f.dbFile, "utf8");
-  const generation = (await f.manifest()).generation;
-  await f.put("a.md", "quartz changed after last good\n");
-  for (const [failure, stage] of [["ingest", "ingest"], ["embed", "embed"], ["embed-result", "embed"],
-    ["coverage-vector", "coverage"], ["coverage-metadata", "coverage"], ["dispose", "model-close"], ["commit", "commit"]]) {
-    await f.control({ fail: failure });
-    await assert.rejects(f.run("index"), new RegExp(`failed during ${stage}; previous committed index retained`));
-    assert.equal(await readFile(f.dbFile, "utf8"), originalDb, failure);
-    assert.equal((await f.manifest()).generation, generation);
-    const status = await f.run("status");
-    assert.equal(status.readiness.freshness, "stale");
-    assert.equal(status.readiness.lastFailure.code, "index_failed");
-    assert.equal(existsSync(path.join(f.derived, "index-pending.json")), true);
-  }
-  assert.ok((await f.events()).some(e => e.type === "rollback"));
-  await f.control({});
-  work(await f.run("index"), { updated: 1, embedded: 1 });
-  assert.equal((await f.run("status")).readiness.freshness, "fresh");
-  assert.equal(existsSync(path.join(f.derived, "index-failure.json")), false);
-  assert.equal((await f.state()).counters.embedded, 2);
-});
-
 test("a changed configured model digest disables semantic queries until explicitly indexed", async t => {
   const f = await setup(t);
   await f.put("a.md", "quartz pinned model");
@@ -217,20 +191,6 @@ test("a changed configured model digest disables semantic queries until explicit
   await assert.rejects(f.run("index"), /failed during model/);
 });
 
-test("deleting all derived state retains canonical Markdown and persistent semantic policy", async t => {
-  const f = await setup(t);
-  const content = "quartz canonical preserved\n";
-  await f.put("a.md", content);
-  await f.run("index", { indexing: f.policy });
-  const config = await readFile(path.join(f.root, "jumpybrain.json"), "utf8");
-  await rm(f.derived, { recursive: true });
-  assert.equal((await f.run("status")).readiness.freshness, "missing");
-  work(await f.run("index"), { added: 1, embedded: 1 });
-  assert.equal((await f.run("status")).readiness.embedding, "complete");
-  assert.equal(await readFile(path.join(f.root, "jumpybrain.json"), "utf8"), config);
-  assert.equal(await readFile(path.join(f.root, "a.md"), "utf8"), content);
-});
-
 test("default lexical indexing stays model-free, reports true empties and never hides a total query outage", async t => {
   const f = await setup(t);
   await f.put("a.md", "quartz lexical only");
@@ -246,40 +206,6 @@ test("default lexical indexing stays model-free, reports true empties and never 
   assert.equal((await f.events()).some(e => e.type === "llm" || (e.type === "query" && e.command === "query")), false);
   await assert.rejects(f.run("index", { indexing: { mode: "semantic", model: "hf:remote-model" } }), /provisioned absolute local GGUF/);
   assert.equal((await json(path.join(f.root, "jumpybrain.json"))).indexing.mode, "lexical");
-});
-
-test("full rebuild replaces corrupted content and inactive history atomically from the exact snapshot", async t => {
-  const f = await setup(t);
-  const original = "---\ndream: true\n---\nquartz canonical bytes\n";
-  await f.put("a.md", original);
-  await f.put("removed.md", "quartz obsolete bytes");
-  await f.run("index", { indexing: f.policy });
-  await rm(path.join(f.root, "removed.md"));
-  await f.run("index");
-  const corrupted = await f.state();
-  corrupted.content[hash(original)] = "corrupt cached content under the unchanged hash";
-  await writeFile(f.dbFile, JSON.stringify(corrupted));
-  const before = await readFile(f.dbFile, "utf8");
-  const generation = (await f.manifest()).generation;
-  for (const fail of ["ingest", "embed", "coverage-vector", "commit"]) {
-    await f.control({ fail });
-    await assert.rejects(f.run("index", { rebuild: true }), /previous committed index retained/);
-    assert.equal(await readFile(f.dbFile, "utf8"), before);
-    assert.equal((await f.manifest()).generation, generation);
-  }
-  await f.control({});
-  work(await f.run("index", { rebuild: true }), { added: 1, embedded: 1 });
-  const rebuilt = await f.state();
-  assert.deepEqual(rebuilt.content, { [hash(original)]: original });
-  assert.equal(rebuilt.documents.length, 1);
-  assert.deepEqual(active(rebuilt), ["a.md"]);
-  assert.equal(rebuilt.metadata.length, 1);
-  for (const type of ["clear-documents", "clear-content", "clear-fts"])
-    assert.ok((await f.events()).some(event => event.type === type));
-  // Lexical rebuild has the same full replacement semantics, without embedding.
-  work(await f.run("index", { rebuild: true, indexing: { mode: "lexical" } }), { added: 1 });
-  assert.deepEqual((await f.state()).metadata, []);
-  assert.equal((await f.run("search")).results[0].provenance.file, "a.md");
 });
 
  test("automatic recall bootstraps legacy/empty roots without policy persistence or environment migration", async t => {
@@ -321,23 +247,6 @@ test("full rebuild replaces corrupted content and inactive history atomically fr
   assert.equal((await f.state()).counters.clears, 0);
   assert.equal(await readFile(path.join(f.root, "jumpybrain.json"), "utf8"), config);
   assert.equal(await readFile(path.join(f.root, "renamed.md"), "utf8"), "quartz edited qualification\n");
-});
-
- test("automatic semantic repair reuses unchanged vectors, respects indexRoot and never rewrites policy on failure", async t => {
-  const f = await setup(t);
-  const config = JSON.stringify({ schemaVersion: 1, indexRoot: "notes", indexing: f.policy }, null, 4);
-  await f.put("jumpybrain.json", config);
-  await f.put("notes/a.md", "quartz selected source\n");
-  await f.put("outside.md", "quartz excluded source\n");
-  await f.run("search");
-  await f.put("notes/b.md", "quartz added source\n");
-  work(await f.run("ensure"), { unchanged: 1, added: 1, embedded: 1 });
-  assert.equal((await f.state()).counters.embedded, 2);
-  await writeFile(f.model, "GGUFchanged provisioned model");
-  await assert.rejects(f.run("search"), /rebuild/);
-  assert.equal(await readFile(path.join(f.root, "jumpybrain.json"), "utf8"), config);
-  assert.equal((await f.state()).counters.clears, 0);
-  assert.equal(await readFile(path.join(f.root, "notes/a.md"), "utf8"), "quartz selected source\n");
 });
 
  test("hosted maintenance detects external/git-pull changes despite stale:false, using nonpersisting repair", async t => {

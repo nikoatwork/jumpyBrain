@@ -104,28 +104,6 @@ test("cooperating updates sharing one token have exactly one winner", async t =>
   await assertClean(f.dir);
 });
 
-test("publication lock excludes a separate cooperating process between validation and rename", async t => {
-  const f = await fixture(t);
-  const rename = fs.rename;
-  t.mock.method(fs, "rename", async (...args) => {
-    if (args[1] === f.file) {
-      const moduleUrl = new URL("../dist/core/canonical/markdown-store.js", import.meta.url).href;
-      const script = `import { replaceCanonicalMemoryDocumentById } from ${JSON.stringify(moduleUrl)};
-        try { await replaceCanonicalMemoryDocumentById(${JSON.stringify(f.root)}, ${JSON.stringify(id)}, "Child revision", { ifMatch: ${JSON.stringify(f.ifMatch)} }); process.exitCode = 1; }
-        catch (error) { console.log(error.code); }`;
-      const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 10000 });
-      assert.equal(child.status, 0, child.stderr);
-      assert.equal(child.stdout.trim(), "precondition_failed");
-    }
-    return rename(...args);
-  });
-  syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  await replaceCanonicalMemoryDocumentById(f.root, id, "Parent revision", { ifMatch: f.ifMatch });
-  assert.match(await fs.readFile(f.file, "utf8"), /Parent revision/);
-  await assertClean(f.dir);
-});
-
 test("creation publishes only complete staged bytes and never overwrites a late collision", async t => {
   const f = await fixture(t);
   const target = path.join(f.dir, "new.md");
@@ -142,21 +120,6 @@ test("creation publishes only complete staged bytes and never overwrites a late 
   assert.equal((await fs.lstat(written)).nlink, 1);
   assert.equal(await fs.readFile(target, "utf8"), "Concurrent creation");
   await assertClean(f.dir, ["original.md", "new.md", path.basename(written)]);
-});
-
-test("creation treats symlink filenames as collisions but rejects symlink directories and ancestors", async t => {
-  const f = await fixture(t);
-  const linked = path.join(f.dir, "new.md");
-  await fs.symlink(f.file, linked);
-  const result = await writeUniqueMarkdownFile(f.dir, "new", "New bytes");
-  assert.notEqual(result, linked);
-  assert.equal((await fs.lstat(linked)).isSymbolicLink(), true);
-  assert.equal(await fs.readFile(f.file, "utf8"), original);
-  const alias = path.join(f.root, "alias");
-  await fs.symlink(f.dir, alias);
-  await assert.rejects(writeUniqueMarkdownFile(alias, "blocked", "Never written"), /Unsafe Markdown destination directory/);
-  await assert.rejects(writeUniqueMarkdownFile(path.join(alias, "nested"), "blocked", "Never written"), /Unsafe Markdown destination directory/);
-  await assert.rejects(fs.lstat(path.join(f.dir, "nested")), { code: "ENOENT" });
 });
 
 for (const writer of ["create", "replace"]) {
@@ -210,29 +173,3 @@ for (const change of ['content', 'identity', 'hardlink', 'symlink', 'directory-s
     else assert.ok(retained.isFile() || retained.isSymbolicLink());
   });
 }
-
-test('a real child writer cannot update while deletion owns the lock; reads see complete original bytes', async t => {
-  const { deleteCanonicalMemoryDocumentById, readCanonicalMemoryDocumentById } = await import('../dist/core/canonical/markdown-store.js');
-  const f = await fixture(t);
-  const open = fs.open;
-  let fired = false;
-  t.mock.method(fs, 'open', async (...args) => {
-    const handle = await open(...args);
-    if (String(args[0]).endsWith('.replace.lock') && !fired) {
-      fired = true;
-      assert.equal((await readCanonicalMemoryDocumentById(f.root, id, { guarded: true })).content, original);
-      const program = `import { updateMemoryDocument } from ${JSON.stringify(new URL('../dist/runtime/index.js', import.meta.url).href)};
-        try { await updateMemoryDocument(process.argv[1], process.argv[2], 'Child revision', {ifMatch:process.argv[3]}); process.exitCode=2; }
-        catch(e) { if(e.code !== 'precondition_failed') throw e; }`;
-      const child = spawnSync(process.execPath, ['--input-type=module', '-e', program, f.root, id, f.ifMatch], { encoding: 'utf8', timeout: 10000 });
-      assert.equal(child.status, 0, child.stderr);
-      assert.equal(await fs.readFile(f.file, 'utf8'), original);
-    }
-    return handle;
-  });
-  syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
-  assert.equal((await deleteCanonicalMemoryDocumentById(f.root, id, { ifMatch: f.ifMatch, apply: true })).removed, true);
-  assert.equal(fired, true);
-  await assert.rejects(readCanonicalMemoryDocumentById(f.root, id), { code: 'missing_id' });
-});

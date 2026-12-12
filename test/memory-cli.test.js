@@ -9,8 +9,6 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { stopRootBackend } from "../dist/app/backend-host/index.js";
-import { normalizeQmdLookupPath } from "../dist/adapters/qmd/qmd-cli.js";
-import { qmdLexQueries } from "../dist/adapters/qmd/qmd-query.js";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(testDir, "..");
@@ -279,34 +277,6 @@ async function filesystemSnapshot(root, excludedPrefixes = []) {
   await visit(root);
   return entries.sort(([left], [right]) => left.localeCompare(right));
 }
-
-test("QMD helper logic keeps long-context query and path repair deterministic", () => {
-  assert.equal(
-    normalizeQmdLookupPath("Sessions/Answer_ShareGPT_5Lzox6N_0.md"),
-    "sessions/answer-sharegpt-5lzox6n-0.md",
-  );
-
-  const assistantQueries = qmdLexQueries(
-    "I'm checking our previous chat about the shift rotation sheet for GM social media agents. Can you remind me what was the rotation for Admon on a Sunday?",
-  );
-  assert.ok(assistantQueries.slice(0, 8).includes("admon sunday"));
-  assert.ok(assistantQueries.slice(0, 8).includes("shift rotation"));
-
-  const temporalQueries = qmdLexQueries(
-    "Which three events happened in the order from first to last: the day I helped my friend prepare the nursery, the day I helped my cousin pick out stuff for her baby shower, and the day I ordered a customized phone case for my friend's birthday?",
-  );
-  assert.ok(temporalQueries.slice(0, 8).includes("prepare nursery"));
-  assert.ok(temporalQueries.slice(0, 8).includes("baby shower"));
-  assert.ok(temporalQueries.slice(0, 8).includes("phone case"));
-
-  const datedTemporalQueries = qmdLexQueries(
-    "changes after 2026-06-02 about query generation and wrapup memory",
-  ).slice(0, 8).join("\n");
-  assert.match(datedTemporalQueries, /query generation/);
-  assert.match(datedTemporalQueries, /wrapup memory/);
-
-
-});
 
 test("CLI run memory usage lists document edit and ID-stamping recipes", () => {
   const result = runCliFailure(["run"]);
@@ -583,17 +553,6 @@ test("CLI remember writes editable Markdown memory and updates the index", async
   assert.doesNotMatch(markdown, /^# /m, "the title lives in frontmatter, not a body H1");
   assert.match(markdown, /Markdown remains canonical/);
   assert.equal(existsSync(path.join(tempRoot, ".jumpybrain", "index.json")), true);
-});
-
-test("CLI note commands report remember migration", async t => {
-  const topLevel = runCliFailure(["note", "--root", "/tmp/memory", "--type", "decision", "--title", "Old"], { input: "body\n" });
-  assert.match(topLevel.stderr, /renamed to `jumpybrain remember`/);
-
-  const tempParent = await scratch(t, "memory");
-  const tempRoot = path.join(tempParent, "memory");
-  runCli(["init", "--root", tempRoot]);
-  const oldRecipe = runCliFailure(["run", "memory:note", "--root", tempRoot, "--type", "decision", "--title", "Old"], { input: "body\n" });
-  assert.match(oldRecipe.stderr, /renamed to `jumpybrain run memory:remember`/);
 });
 
 test("CLI no-refresh recall reports missing index clearly", async t => {

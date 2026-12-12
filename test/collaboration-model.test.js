@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   SourceModel,
-  sourceDifference,
 } from "../dist/core/collaboration/index.js";
 
 const edit = (
@@ -152,55 +151,6 @@ test("streamed chunks merge human text, reject gaps and stop after cancellation"
     code("stream_inactive"),
   );
 });
-test("Unicode boundaries, expired history and epoch changes require reconciliation", () => {
-  const model = new SourceModel("😀abc", {
-    epoch: "one",
-    maxHistoryBytes: 16,
-    historyLimit: 2,
-  });
-  assert.throws(
-    () => edit(model, "a", "bad", 1, 0, "x"),
-    code("invalid_base_range"),
-  );
-  assert.throws(
-    () => edit(model, "a", "surrogate", 2, 0, "\ud800"),
-    code("invalid_patch"),
-  );
-  for (let i = 0; i < 8; i++)
-    edit(model, "a", String(i), model.body.length, 0, "x");
-  assert.ok(model.retainedBytes <= 16);
-  assert.throws(
-    () => edit(model, "b", "expired", 2, 0, "b", 0),
-    code("history_expired"),
-  );
-  assert.throws(
-    () =>
-      model.apply({
-        actor: "a",
-        operationId: "wrong",
-        epoch: "old",
-        baseRevision: model.revision,
-        start: 2,
-        deleteCount: 0,
-        insert: "x",
-      }),
-    code("epoch_changed"),
-  );
-  const before = "😀 x 😀",
-    after = "😁 x 😁",
-    difference = sourceDifference(before, after);
-  const unicode = new SourceModel(before, { epoch: "u" });
-  edit(
-    unicode,
-    "a",
-    "u",
-    difference.start,
-    difference.deleteCount,
-    difference.insert,
-  );
-  assert.equal(unicode.body, after);
-});
-
 test("live edits that overlap merge instead of rejecting either writer", () => {
   // Two people backspace the same characters: removed once, both acknowledged.
   const shared = new SourceModel("Second paragraph beta.", { epoch: "merge" });

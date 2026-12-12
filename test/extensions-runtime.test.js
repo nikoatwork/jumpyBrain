@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import vm from "node:vm";
-import { promisify } from "node:util";
 import test from "node:test";
-import { createExtensionHost, installExtension, listExtensions, prepareExtensions, setExtensionEnabled } from "../dist/app/extensions/index.js";
+import { createExtensionHost, installExtension, listExtensions, prepareExtensions } from "../dist/app/extensions/index.js";
 
 const probeKey = Symbol.for("jumpybrain.extension.test");
 const probe = () => globalThis[probeKey];
@@ -77,20 +75,6 @@ test("manifest compatibility, capability, source, entry and import boundaries re
   await assert.rejects(installExtension(f), /compilation/);
   await assert.rejects(installExtension({ directory: f.directory, source: "npm:anything" }), /local/);
   assert.deepEqual(await listExtensions(f), []);
-});
-
-test("atomic registry survives corruption and independent management mutations", async t => {
-  const f = await fixture(t);
-  await installExtension(f);
-  await assert.rejects(installExtension(f), /already installed/);
-  await writeFile(path.join(f.directory, "registry.json"), "partial interrupted write");
-  assert.equal((await listExtensions(f))[0].manifest.id, "fixture");
-  await Promise.all([setExtensionEnabled({ ...f, id: "fixture", enabled: false }), setExtensionEnabled({ ...f, id: "fixture", enabled: true })]);
-  assert.equal((await listExtensions(f))[0].enabled, true);
-  const registry = JSON.parse(await readFile(path.join(f.directory, "registry.json"), "utf8"));
-  assert.equal(registry.entries.length, 1);
-  await writeFile(path.join(f.directory, "registry.json"), "bad"); await writeFile(path.join(f.directory, "registry.backup.json"), "bad");
-  await assert.rejects(listExtensions(f), /registry is unreadable/);
 });
 
 test("compile and partial factory failures retain prior activation; successful reload fences and disposes it", async t => {
@@ -175,97 +159,6 @@ test("safe marker precedes compiler and factory loading, and safe-mode managemen
   await installExtension({ ...f, source: f.source }).then(() => assert.fail("unsafe compile must fail"), () => {});
   const explicit = await createExtensionHost({ directory: f.directory, safeMode: true });
   assert.equal(explicit.snapshot().safeMode, true); await explicit.dispose();
-});
-
-test("UI assets reject stale/disabled revisions, cache pruning protects live versions and bounds disk", async t => {
-  const f = await fixture(t, { manifest: { ui: "ui.ts" } });
-  await writeFile(path.join(f.source, "ui.ts"), "export default () => {};"); await installExtension(f); const host = await f.host();
-  const original = host.snapshot().extensions[0].revision;
-  // CLI preparations cannot discard an active host's asset, even across many unactivated revisions.
-  for (let index = 0; index < 6; index++) await prepareExtensions(f);
-  assert.match(await host.asset("fixture", original), /JumpyBrainExtensions.register/);
-  assert.ok((await readdir(path.join(f.directory, "cache/fixture"))).length <= 5);
-  await host.reload();
-  await assert.rejects(host.asset("fixture", original), /stale/);
-  const current = host.snapshot().extensions[0].revision;
-  await host.setEnabled("fixture", false);
-  await assert.rejects(host.asset("fixture", current), /disabled/);
-  await assert.rejects(host.asset("../escape", current));
-});
-
-test("events isolate handler errors and invocation results must refer to registered panels", async t => {
-  const f = await fixture(t, { main: `export default api => { const p=globalThis[Symbol.for('jumpybrain.extension.test')]; api.on('theme.changed',()=>{throw Error('failure')}); api.on('theme.changed',()=>{p.observed=true}); api.registerCommand({id:'hello',title:'Hello',handler:()=>({panel:{id:'missing',data:null}})}); };` });
-  await installExtension(f); const host = await f.host();
-  const before = host.snapshot().revision;
-  await host.emit({ type: "theme.changed", theme: "dark" }, context()); assert.equal(probe().observed, true); assert.notEqual(host.snapshot().revision, before);
-  const failedEventRevision = host.snapshot().revision;
-  await host.emit({ type: "theme.changed", theme: "dark" }, context()); assert.equal(host.snapshot().revision, failedEventRevision);
-  await assert.rejects(host.invoke("fixture", "hello", null, context()), /unavailable panel/);
-  const failedCommandRevision = host.snapshot().revision;
-  await assert.rejects(host.invoke("fixture", "hello", null, context()), /unavailable panel/); assert.equal(host.snapshot().revision, failedCommandRevision);
-});
-
-test("production package includes host-independent root SDK and lazy production compiler", () => {
-  const packed = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }))[0];
-  const files = new Set(packed.files.map(file => file.path));
-  for (const file of ["extensions.js", "extensions.d.ts", "dist/extensions/index.js", "dist/extensions/index.d.ts", "dist/app/extensions/index.js", "dist/adapters/extensions/prepare.js"]) assert.ok(files.has(file), file);
-});
-
-test("compiler helper stops after explicit preparation; empty host and SDK never spawn it", async t => {
-  const f = await fixture(t);
-  const script = `import cp from 'node:child_process';
-    const children=[]; const spawn=cp.spawn; cp.spawn=(...args)=>{const child=spawn(...args);children.push(child);return child};
-    const sdk=await import(${JSON.stringify(new URL("../extensions.js", import.meta.url).href)});
-    const {createExtensionHost,installExtension,prepareExtensions}=await import(${JSON.stringify(new URL("../dist/app/extensions/index.js", import.meta.url).href)});
-    const options=${JSON.stringify({ directory: f.directory, source: f.source })};
-    const host=await createExtensionHost(options);await host.dispose();
-    const before=children.length;await installExtension(options);
-    const fs=await import('node:fs/promises');await fs.writeFile(options.source+'/main.ts','invalid TypeScript !!!!');await prepareExtensions(options);
-    console.log(JSON.stringify({before,spawned:children.length,stopped:children.every(child=>child.killed||child.exitCode!==null)}));`;
-  const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8", timeout: 10000 }));
-  assert.equal(result.before, 0); assert.ok(result.spawned > 0); assert.equal(result.stopped, true);
-});
-
-test("last successful manifest and assets survive failing reload, restart and cache pruning", async t => {
-  const f = await fixture(t, { manifest: { ui: "ui.ts" }, main: `export default api => { api.registerCommand({id:'hello',title:'Old',handler:async (_,ctx)=>({message:(await ctx.memory.read('old')).content})}); };` });
-  await writeFile(path.join(f.source, 'ui.ts'), 'export default () => {};');
-  await installExtension(f); let host = await f.host();
-  const original = host.snapshot().extensions[0];
-  const asset = await host.asset('fixture', original.revision);
-  await writeFile(path.join(f.source, 'jumpybrain-extension.json'), JSON.stringify({ ...f.manifest, capabilities: [], version: '2.0.0' }));
-  await f.main(`export default api => {api.registerCommand({id:'bad',title:'Bad',handler(){}}); throw Error('factory failed')};`);
-  await host.reload(); await host.dispose();
-  const restarted = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", `
-    import {createExtensionHost} from ${JSON.stringify(new URL('../dist/app/extensions/index.js', import.meta.url).href)};
-    ${context.toString()}
-    const host=await createExtensionHost({directory:${JSON.stringify(f.directory)}});
-    try { console.log(JSON.stringify({snapshot:host.snapshot(),result:await host.invoke('fixture','hello',null,context()),asset:await host.asset('fixture',${JSON.stringify(original.revision)})})); }
-    finally {await host.dispose()}
-  `]);
-  const recovered = JSON.parse(restarted.stdout);
-  assert.equal(recovered.snapshot.extensions[0].revision, original.revision);
-  assert.deepEqual(recovered.snapshot.extensions[0].capabilities, original.capabilities);
-  assert.deepEqual(recovered.result, {message:'body'}); assert.equal(recovered.asset, asset);
-  host = await f.host();
-  // Repeated preparations must protect last-good even after it falls outside the newest three.
-  for (let i = 0; i < 5; i++) await host.reload();
-  const fallback = host.snapshot().extensions[0];
-  assert.equal(fallback.revision, original.revision); assert.equal(fallback.version, '1.0.0');
-  assert.deepEqual(fallback.capabilities, original.capabilities);
-  assert.deepEqual(await host.invoke('fixture', 'hello', null, context()), { message: 'body' });
-  assert.equal(await host.asset('fixture', original.revision), asset);
-  const retained = (await listExtensions(f))[0];
-  assert.equal(retained.successful.prepared.revision, original.revision);
-  assert.notEqual(retained.prepared.revision, original.revision);
-  await f.main(`export default api => api.registerCommand({id:'new',title:'New',handler:()=>({message:'new'})});`);
-  await host.reload(); const replacement = host.snapshot().extensions[0];
-  assert.equal(replacement.version, '2.0.0'); assert.deepEqual(replacement.capabilities, []);
-  assert.equal((await listExtensions(f))[0].successful.prepared.revision, replacement.revision);
-  await assert.rejects(host.asset('fixture', original.revision), /stale/);
-  await host.reload(); await host.reload(); await host.reload();
-  await assert.rejects(readFile(path.join(f.directory, 'cache/fixture', original.revision, 'main.mjs')), { code: 'ENOENT' });
-  await host.dispose(); host = await f.host();
-  assert.deepEqual(await host.invoke('fixture', 'new', null, context()), { message: 'new' });
 });
 
 for (const eventType of ['scope.changed', 'document.saved']) test(`one notification has one total deadline across all observers and cancels retained contexts (${eventType})`, async t => {

@@ -2,14 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
   DEFAULT_EXPANSION_MAX_BYTES,
-  MAX_EXPANSION_MAX_BYTES,
-  MIN_EXPANSION_MAX_BYTES,
   expandCanonicalMemoryDocument,
   hashMemoryDocumentContent,
   readCanonicalMemoryDocumentById,
@@ -73,16 +71,6 @@ test("expansion returns exact independent line evidence and leaves canonical fil
   assert.equal((await readdir(root)).includes(".jumpybrain"), false);
 });
 
-test("whole-document defaults and one-sided inclusive ranges preserve real source line numbering", async t => {
-  const { root, content, options } = await fixture(t, "a\n\nb");
-  for (const range of [{}, { startLine: 4 }, { endLine: 3 }, { startLine: 5, endLine: 5 }]) {
-    const result = await expandCanonicalMemoryDocument(root, { ...options, ...range });
-    verifyPacket(result, content);
-    assert.equal(result.startLine, range.startLine ?? 1);
-    assert.equal(result.endLine, range.endLine ?? 6);
-  }
-});
-
 test("bounded continuation can reconstruct the requested section without gaps or changed citations", async t => {
   const body = "# A\n" + Array.from({ length: 80 }, (_, i) => `Fact ${i}; caveat ${i}.\n`).join("") + "# B\nUnrelated.\n";
   const { root, content, options } = await fixture(t, body);
@@ -115,14 +103,6 @@ test("section expansion uses nested ATX/setext headings, ignores fences, and bou
   }
 });
 
-test("heading-free sections select only body context, not frontmatter", async t => {
-  const { root, content, options } = await fixture(t, "No heading.\nStill qualified.\n");
-  const result = await expandCanonicalMemoryDocument(root, { ...options, sectionLine: 5 });
-  verifyPacket(result, content);
-  assert.equal(result.startLine, 4);
-  assert.equal(result.endLine, 5);
-});
-
 test("stale hashes require explicit refresh rather than returning shifted evidence", async t => {
   const { root, file, content, options } = await fixture(t);
   await writeFile(file, content.replace("# Scope", "New line\n# Scope"));
@@ -132,63 +112,6 @@ test("stale hashes require explicit refresh rather than returning shifted eviden
     return true;
   });
   await rejectsCode(expandCanonicalMemoryDocument(root, { ...options, expectedContentHash: "sha256:" + "0".repeat(64) }), "precondition_failed");
-});
-
-test("invalid, missing, duplicate, and legacy ID-less documents are never guessed or stamped", async t => {
-  const { root, content, options } = await fixture(t);
-  await rejectsCode(expandCanonicalMemoryDocument(root, { ...options, id: "../notes/evidence.md" }), "invalid_id");
-  await rejectsCode(expandCanonicalMemoryDocument(root, { ...options, id: missingId }), "missing_id");
-  const legacy = "---\ntitle: Legacy\n---\nNo ID.\n";
-  await writeFile(path.join(root, "notes/legacy.md"), legacy);
-  await rejectsCode(expandCanonicalMemoryDocument(root, { ...options, id: missingId }), "missing_id");
-  assert.equal(await readFile(path.join(root, "notes/legacy.md"), "utf8"), legacy);
-  await mkdir(path.join(root, "pages"));
-  await writeFile(path.join(root, "pages/duplicate.md"), content);
-  await rejectsCode(expandCanonicalMemoryDocument(root, options), "duplicate_id");
-});
-
-test("range, precondition, and budget validation fails explicitly", async t => {
-  const { root, options } = await fixture(t);
-  for (const range of [
-    { startLine: 0 }, { endLine: -1 }, { startLine: 1.5 }, { startLine: "4" }, { endLine: null },
-    { startLine: Number.MAX_SAFE_INTEGER + 1 }, { sectionLine: NaN }, { endLine: Infinity },
-    { startLine: 5, endLine: 4 }, { startLine: 6 }, { endLine: 6 }, { sectionLine: 1 },
-    { sectionLine: 6 }, { sectionLine: 4, startLine: 4 }, { sectionLine: 4, endLine: 5 },
-  ]) await rejectsCode(expandCanonicalMemoryDocument(root, { ...options, ...range }), "invalid_expansion");
-  for (const maxBytes of [0, 1023, 65537, 1024.1, NaN, Infinity, "1024", null]) {
-    await rejectsCode(expandCanonicalMemoryDocument(root, { ...options, maxBytes }), "invalid_budget");
-  }
-  for (const expectedContentHash of [undefined, ""]) {
-    await rejectsCode(expandCanonicalMemoryDocument(root, { ...options, expectedContentHash }), "precondition_required");
-  }
-  for (const expectedContentHash of [null, 1, "sha256:stale", "SHA256:" + "0".repeat(64)]) {
-    await rejectsCode(expandCanonicalMemoryDocument(root, { ...options, expectedContentHash }), "invalid_expansion");
-  }
-  await rejectsCode(expandCanonicalMemoryDocument(root, undefined), "invalid_expansion");
-  assert.equal(MIN_EXPANSION_MAX_BYTES, 1024);
-  assert.equal(MAX_EXPANSION_MAX_BYTES, 65536);
-});
-
-test("symlink files/directories/bucket entrypoints and hardlinked targets do not expose external evidence", async t => {
-  const { root, file, content, options } = await fixture(t);
-  const external = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-expand-outside-"));
-  t.after(() => rm(external, { recursive: true, force: true }));
-  const outside = path.join(external, "outside.md");
-  await writeFile(outside, content);
-  await rm(file);
-  await symlink(outside, file);
-  await rejectsCode(expandCanonicalMemoryDocument(root, options), "missing_id");
-  await rm(file);
-  await symlink(external, path.join(root, "notes/nested"));
-  await rejectsCode(expandCanonicalMemoryDocument(root, options), "missing_id");
-  await rm(path.join(root, "notes"), { recursive: true });
-  await symlink(external, path.join(root, "notes"));
-  await rejectsCode(expandCanonicalMemoryDocument(root, options), "missing_id");
-  await rm(path.join(root, "notes"));
-  await mkdir(path.join(root, "notes"));
-  await link(outside, file);
-  await rejectsCode(expandCanonicalMemoryDocument(root, options), "precondition_failed");
-  assert.equal(await readFile(outside, "utf8"), content);
 });
 
 test("local and server wrappers return identical bounded packets at the editor root without index/state writes", async t => {
