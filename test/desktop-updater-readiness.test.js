@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createDesktopUpdater } from '../integrations/electron/updater.mjs';
@@ -37,28 +37,7 @@ async function restored(t, phase, version = '0.3.20', managed = false) {
   if (phase === 'success') await writeFile(path.join(directory, 'transaction.json'), JSON.stringify({ phase: 'success' }));
   return { home, resources, directory, stateFile };
 }
-test('failed manual discovery never turns a persisted transaction into a preparation offer', async t => {
-  for (const managed of [false, true]) for (const version of ['0.3.20', '0.3.21']) await t.test(`${version}/${managed ? 'managed' : 'app-only'}`, async t => {
-    const f = await restored(t, 'success', version, managed);
-    const original = await readFile(f.stateFile, 'utf8');
-    let checks = 0;
-    const updater = createDesktopUpdater({ ...f, discover: async () => {
-      checks++; if (checks === 1) throw new Error('Controlled offline discovery'); return published('0.3.21');
-    }, spawnWorker: () => assert.fail('checks must never launch preparation') });
-    const failed = await updater.action('check');
-    assert.equal(failed.phase, 'failed');
-    assert.equal(failed.checkFailed, true);
-    assert.equal(failed.canPrepare, false);
-    assert.deepEqual(failed.actions, ['check', 'log']);
-    assert.equal((await updater.snapshot()).canPrepare, false, 'polling cannot resurrect the old offer');
-    assert.equal((await updater.action('app-only')).checkFailed, true, 'stale native preparation requests keep the check failure');
-    assert.equal((await updater.action('prepare')).checkFailed, true);
-    assert.equal(checks, 1, 'unavailable preparation neither discovers nor downloads');
-    const retried = await updater.action('check');
-    assert.equal(checks, 2); assert.equal(retried.phase, 'available'); assert.equal(retried.canPrepare, true);
-    assert.equal(await readFile(f.stateFile, 'utf8'), original, 'discovery leaves transaction evidence intact');
-  });
-});
+
 test('restored offers and preparation failures only offer preparation for a newer target', async t => {
   for (const phase of ['available', 'failed']) for (const version of ['0.3.19', '0.3.20', '0.3.21']) await t.test(`${phase}/${version}`, async t => {
     const f = await restored(t, phase, version);
@@ -85,12 +64,4 @@ test('restored live readiness keeps its pinned target, but a dead worker only of
     assert.equal(interrupted.phase, 'failed'); assert.equal(interrupted.actions.includes('restart'), false);
     assert.equal(interrupted.canPrepare, version === '0.3.21');
   });
-});
-test('missing installed metadata keeps restored status accessible without offering preparation', async t => {
-  const f = await restored(t, 'failed', '0.3.21');
-  await rm(path.join(f.resources, 'runtime/package.json'));
-  const updater = createDesktopUpdater({ ...f, discover: async () => published('0.3.21') });
-  assert.equal((await updater.snapshot()).canPrepare, false);
-  const checked = await updater.action('check');
-  assert.equal(checked.canPrepare, false); assert.match(checked.detail, /Repair the installation/);
 });

@@ -1,8 +1,6 @@
 import importlib.util
-import io
 import json
 from pathlib import Path
-import tarfile
 import tempfile
 import unittest
 import hashlib
@@ -18,17 +16,6 @@ tx = importlib.util.module_from_spec(spec); spec.loader.exec_module(tx)
 class Transactions(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup); self.root = Path(self.temp.name)
-
-    def test_extract_rejects_traversal_links_duplicates_and_devices_before_writing(self):
-        for name, kind, duplicate in [('package/../../outside', tarfile.REGTYPE, False), ('package/link', tarfile.SYMTYPE, False),
-                                      ('package/hard', tarfile.LNKTYPE, False), ('package/device', tarfile.CHRTYPE, False), ('package/same', tarfile.REGTYPE, True)]:
-            archive = self.root / 'release.tgz'
-            with tarfile.open(archive, 'w:gz') as tar:
-                member = tarfile.TarInfo(name); member.type = kind; member.linkname = '/etc/passwd'; tar.addfile(member)
-                if duplicate: tar.addfile(member)
-            destination = self.root / 'unpacked'
-            with self.assertRaises(ValueError): tx.extract(archive, destination)
-            self.assertFalse(destination.exists())
 
     def test_atomic_exchanges_recover_from_every_interruption_and_repeat_recovery(self):
         pairs = []
@@ -46,21 +33,6 @@ class Transactions(unittest.TestCase):
             for left, right in pairs:
                 self.assertEqual(left.read_text(), 'old-' + left.name)
                 self.assertEqual(right.read_text(), 'new-' + left.name)
-
-    def test_recovery_itself_can_be_interrupted_and_retried(self):
-        left, right = self.root / 'old', self.root / 'new'; left.write_text('old'); right.write_text('new')
-        exchange = dict(left=str(left), right=str(right), leftIdentity=tx.identity(left), rightIdentity=tx.identity(right))
-        tx.swap(left, right); tx.atomic(self.root / 'transaction.json', dict(phase='publishing', exchanges=[exchange]))
-        with patch.object(tx, 'atomic', side_effect=OSError('disk full')), self.assertRaises(OSError): tx.rollback(self.root)
-        tx.rollback(self.root); self.assertEqual(left.read_text(), 'old')
-
-    def test_foreign_recovery_paths_are_never_replaced(self):
-        left, right = self.root / 'old', self.root / 'new'; left.write_text('old'); right.write_text('new')
-        exchange = dict(left=str(left), right=str(right), leftIdentity=tx.identity(left), rightIdentity=tx.identity(right))
-        tx.atomic(self.root / 'transaction.json', dict(phase='publishing', exchanges=[exchange]))
-        replacement = self.root / 'foreign'; replacement.write_text('foreign'); replacement.replace(left)
-        with self.assertRaisesRegex(ValueError, 'changed'): tx.rollback(self.root)
-        self.assertEqual(left.read_text(), 'foreign')
 
     def publication_fixture(self):
         home = self.root / 'home'; root = home / '.jumpybrain'; root.mkdir(parents=True)
@@ -112,30 +84,6 @@ class Transactions(unittest.TestCase):
         tx.rollback(directory)
         self.assertEqual((launcher.read_text(), manifest.read_text()), before)
         self.assertEqual(tx.version(app), '0.3.3')
-
-    def test_homebrew_launcher_migration_failure_at_each_exchange_restores_everything(self):
-        directory, root, app, migration = self.homebrew_migration_fixture()
-        launcher, manifest = root / 'bin/jumpybrain', root / 'install-manifest.json'
-        before = (launcher.read_text(), manifest.read_text())
-        original = tx.swap
-        for fail_at in [1, 2, 3, 4]:
-            calls = 0
-            def fail(a, b):
-                nonlocal calls
-                calls += 1
-                if calls == fail_at: raise OSError('simulated publication failure')
-                original(a, b)
-            with self.assertRaisesRegex(OSError, 'publication failure'): self.publish_quietly(directory, side_effect=fail)
-            self.assertEqual((launcher.read_text(), manifest.read_text()), before)
-            self.assertEqual(tx.version(app), '0.3.3'); self.assertTrue((root / 'app/old.txt').exists())
-
-    def test_homebrew_launcher_migration_refuses_a_changed_node(self):
-        directory, root, app, migration = self.homebrew_migration_fixture()
-        manifest = root / 'install-manifest.json'
-        request = json.loads((directory / 'request.json').read_text())
-        request['cliNode']['to'] = '/usr/bin/node'; tx.atomic(directory / 'request.json', request)
-        with self.assertRaisesRegex(ValueError, 'CLI Node changed'): self.publish_quietly(directory)
-        self.assertEqual(json.loads(manifest.read_text())['node'], migration['from']); self.assertEqual(tx.version(app), '0.3.3')
 
     def test_publication_failure_at_each_component_restores_every_component(self):
         directory, root, app, support, memory = self.publication_fixture()

@@ -167,7 +167,7 @@ function isPublicIPv4(value) {
   return true;
 }
 
-export function looksLikeRealSecretValue(value) {
+function looksLikeRealSecretValue(value) {
   const lower = value.toLowerCase();
   if (!value || value.includes("<") || value.includes(">")) return false;
   if (/^\$\{?[A-Z_][A-Z0-9_]*\}?$/i.test(value)) return false;
@@ -182,7 +182,7 @@ export function isLikelyText(buffer) {
   return !sample.includes(0);
 }
 
-export function shouldScanContent(filePath) {
+function shouldScanContent(filePath) {
   return !CONTENT_SCAN_EXEMPT_PATHS.has(normalizePath(filePath));
 }
 

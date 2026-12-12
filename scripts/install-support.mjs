@@ -131,7 +131,6 @@ export async function atomicJSON(file, value) {
   await writeFile(temporary, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   await rename(temporary, file);
 }
-export async function selectEngine(options) { return (await selectEngineWithSource(options)).bin; }
 // Precedence: explicit override, compatible recorded engine, this installation's
 // owned matching private engine, then PATH; otherwise provision the private engine.
 // An incompatible explicit or recorded choice fails visibly instead of being skipped,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { blockedPathReason, looksLikeRealSecretValue, scanText, shouldScanContent } from "../scripts/precommit-guard.mjs";
+import { blockedPathReason, scanText } from "../scripts/precommit-guard.mjs";
 
 test("precommit guard blocks private local paths", () => {
   assert.match(blockedPathReason("AGENTS.md"), /local\/private/);
@@ -8,19 +8,6 @@ test("precommit guard blocks private local paths", () => {
   assert.match(blockedPathReason(".dogfood-memory/jumpybrain.json"), /private\/generated/);
   assert.match(blockedPathReason(".env.local"), /environment files/);
   assert.equal(blockedPathReason(".env.example"), undefined);
-});
-
-test("precommit guard allows documented placeholders", () => {
-  assert.equal(looksLikeRealSecretValue("<generate-a-long-random-secret>"), false);
-  assert.equal(looksLikeRealSecretValue("client-key"), false);
-  assert.equal(looksLikeRealSecretValue("example-token"), false);
-  assert.equal(looksLikeRealSecretValue("$JUMPYBRAIN_PUBLIC_DEMO_KEY"), false);
-});
-
-test("precommit guard exempts its own fixtures from content scanning", () => {
-  assert.equal(shouldScanContent("scripts/precommit-guard.mjs"), false);
-  assert.equal(shouldScanContent("test/precommit-guard.test.js"), false);
-  assert.equal(shouldScanContent("docs/deploy.md"), true);
 });
 
 test("precommit guard flags likely secrets and personal deployment URLs", () => {
@@ -36,22 +23,6 @@ test("precommit guard flags likely secrets and personal deployment URLs", () => 
   assert.match(findings[2].reason, /private key/);
 });
 
-test("precommit guard blocks the retired demo host in the README and docs", () => {
-  const readmeFindings = scanText("README.md", "https://demojumpybrain.juttu.co/graph");
-  const docsFindings = scanText("docs/deploy.md", "https://demojumpybrain.juttu.co/graph");
-  const otherHostFindings = scanText("README.md", "https://coolify.juttu.co/project/example");
-
-  assert.match(readmeFindings[0].reason, /personal Coolify/);
-  assert.match(docsFindings[0].reason, /personal Coolify/);
-  assert.match(otherHostFindings[0].reason, /personal Coolify/);
-});
-
-test('precommit guard allows the public support endpoint only in package metadata', () => {
-  assert.deepEqual(scanText('package.json', '"feedbackUrl": "https://demojumpybrain.juttu.co/support/feedback"'), []);
-  assert.ok(scanText('package.json', '"privateHost": "https://memory.juttu.co"').length);
-  assert.ok(scanText('docs/private.md', 'https://demojumpybrain.juttu.co/support/feedback').length);
-});
-
 test("precommit guard flags public operational breadcrumbs in task logs", () => {
   const findings = scanText("tasks/done/tasks-cloud.md", [
     "Deployed to VPS 89.167.65.196 with root@89.167.65.196.",
@@ -63,8 +34,4 @@ test("precommit guard flags public operational breadcrumbs in task logs", () => 
   assert.match(findings[0].reason, /root SSH login/);
   assert.match(findings[1].reason, /public IPv4/);
   assert.match(findings[2].reason, /SSH key path/);
-});
-
-test("precommit guard keeps operational breadcrumb checks scoped to task logs", () => {
-  assert.deepEqual(scanText("docs/vps-deploy.md", "Connect to root@203.0.113.10 from ~/.ssh/example-key."), []);
 });

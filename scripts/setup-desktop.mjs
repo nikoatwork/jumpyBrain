@@ -115,10 +115,7 @@ async function preparedSetup(args) {
 }
 // Desktop reuses the CLI's recorded Node, engine and brain. Older managed installs
 // that predate those records migrate through the installer instead of guessing.
-export function desktopCompatibilityBlockers(manifest, installRoot, env = process.env, { probeNode } = {}) {
-  return desktopCompatibility(manifest, installRoot, env, { probeNode }).blockers;
-}
-function desktopCompatibility(manifest, installRoot, env = process.env, { probeNode } = {}) {
+function desktopCompatibility(manifest, installRoot, env = process.env) {
   classifyManifest(manifest, installRoot, { refuse: message => `The managed CLI installation cannot be used by Desktop: ${message} Repair it before continuing.` });
   const blockers = [];
   let brokenNode = false;
@@ -128,7 +125,7 @@ function desktopCompatibility(manifest, installRoot, env = process.env, { probeN
   else if (typeof manifest.memoryRoot !== 'string') blockers.push('The managed CLI manifest records no brain folder.');
   if (typeof manifest.node !== 'string' || !path.isAbsolute(manifest.node) || typeof manifest.qmd !== 'string' || !path.isAbsolute(manifest.qmd)) {
     blockers.push(`The installed CLI (${capability.version || 'unknown version'}) predates recorded Node/engine selection, so Desktop cannot share its engine.`);
-  } else if (!nodeRuns(manifest.node, probeNode ? { probe: probeNode } : {})) {
+  } else if (!nodeRuns(manifest.node)) {
     // A Homebrew upgrade can leave a versioned Node path that no longer loads.
     brokenNode = true;
     blockers.push(`The Node.js recorded for the CLI no longer starts: ${manifest.node}. A Homebrew or other Node upgrade can remove it or a library it loads; Desktop setup will not reuse it.`);

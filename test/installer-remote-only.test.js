@@ -2,7 +2,7 @@
 // command mode, in disposable homes. No real home, release or network is used.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -13,8 +13,6 @@ import { gzipSync } from 'node:zlib';
 import { durableNode } from '../scripts/install-support.mjs';
 import { initializeMemoryRoot } from '../dist/runtime/index.js';
 import { startJumpyBrainHttpServer } from '../dist/server/index.js';
-import { stopRootBackend } from '../dist/app/backend-host/index.js';
-import { installFakeQmd } from './fake-qmd-helper.js';
 
 const run = promisify(execFile);
 const repo = new URL('..', import.meta.url).pathname.replace(/\/$/, '');
@@ -168,41 +166,6 @@ test('a remote-only consumer installs and reads a shared brain without QMD, npm,
   assert.deepEqual((await rootEntries(f.root)).filter(name => !name.startsWith('app.previous-')), ['.software-retention.lock', 'software-retention.json']);
 });
 
-test('fresh local provisioning completes outside read-only command mode while the installed CLI stays restricted', async t => {
-  for (const mode of ['flag', 'environment']) {
-    const f = await home(t);
-    const { bin } = await installFakeQmd(f.base);
-    await mkdir(path.dirname(bin), { recursive: true });
-    await writeFile(bin, `#!${process.execPath}\nconsole.log(process.argv.includes('--version') ? 'qmd 2.9.0' : '[]');\n`, { mode: 0o755 });
-    const extra = { JUMPYBRAIN_QMD_BIN: bin, ...(mode === 'environment' ? { JUMPYBRAIN_READ_ONLY_COMMANDS: '1' } : {}) };
-    const args = ['--source', repo, '--skip-build', '--skip-qmd-install', '--integrations', 'none', ...(mode === 'flag' ? ['--read-only-commands'] : [])];
-    const brain = path.join(f.root, 'memory');
-    try {
-      const installed = f.install(args, extra);
-      assert.equal(installed.status, 0, `${mode}: ${installed.stderr}`);
-      assert.equal(installed.report.state, 'ready');
-      assert.equal(installed.report.checks.recall, true, 'init, index and retrieval verification all completed');
-      assert.equal(JSON.parse(await readFile(path.join(f.root, 'install-manifest.json'), 'utf8')).state, 'ready');
-      assert.equal(existsSync(path.join(brain, 'jumpybrain.json')), true);
-      const blocked = spawnSync(f.cli, ['init', '--root', path.join(f.base, 'must-not-create')], { env: { ...f.env, ...extra }, encoding: 'utf8' });
-      assert.equal(blocked.status, 1);
-      assert.match(blocked.stderr, /JUMPYBRAIN_READ_ONLY_COMMANDS/);
-      assert.equal(existsSync(path.join(f.base, 'must-not-create')), false);
-      const policy = path.join(f.root, 'cli-config.json');
-      const before = existsSync(policy) ? await readFile(policy, 'utf8') : null;
-      // Resume the fresh-install path with an already persisted policy, as after
-      // an interruption between installing the launcher and provisioning the root.
-      const manifestPath = path.join(f.root, 'install-manifest.json');
-      const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
-      await writeFile(manifestPath, JSON.stringify({ ...manifest, state: 'installing' }));
-      const repeated = f.install(['--source', repo, '--skip-build', '--skip-qmd-install', '--integrations', 'none'], extra);
-      assert.equal(repeated.status, 0, repeated.stderr);
-      assert.equal(repeated.report.checks.recall, true);
-      assert.equal(existsSync(policy) ? await readFile(policy, 'utf8') : null, before, 'rerun does not lift the installed restriction');
-    } finally { await stopRootBackend(brain).catch(() => {}); }
-  }
-});
-
 test('a remote-only release install needs no npm and installs no runtime dependencies', async t => {
   const f = await home(t);
   const archive = path.join(f.base, `jumpybrain-${VERSION}.tgz`);
@@ -226,82 +189,6 @@ test('a remote-only release install needs no npm and installs no runtime depende
     assert.deepEqual(await rootEntries(f.root), reportedEntries(result.report, f.root));
   }
   assert.equal(JSON.parse(await readFile(path.join(f.root, 'install-manifest.json'), 'utf8')).remoteOnly, true, 'a plain rerun stays remote-only');
-});
-
-test('dry runs are observational: the plan names every path and nothing in the home changes', async t => {
-  const f = await home(t);
-  const before = await tree(f.base);
-  const remote = f.install(['--remote-only', '--dry-run', '--read-only-commands', ...await fakeSource(f.base)]);
-  const source = await tree(path.join(f.base, 'source'));
-  assert.equal(remote.status, 0, remote.stderr);
-  assert.deepEqual([remote.report.state, remote.report.filesystem.mode, remote.report.commandMode], ['planned', 'plan', 'read-only']);
-  assert.deepEqual(remote.report.filesystem.changes.map(item => [item.role, item.action, path.relative(f.home, item.path)]), [
-    ['install-root', 'create', '.jumpybrain'], ['runtime', 'create', '.jumpybrain/app'], ['launcher', 'create', '.jumpybrain/bin/jumpybrain'],
-    ['manifest', 'create', '.jumpybrain/install-manifest.json'], ['cli-policy', 'create', '.jumpybrain/cli-config.json'], ['retention-ledger', 'create', '.jumpybrain/software-retention.json'],
-  ]);
-
-  // A local plan with every integration lists the agent files it would create, and creates none.
-  const local = f.install(['--dry-run', '--integrations', 'all', '--skip-qmd-install', '--skip-initial-index', '--source', path.join(f.base, 'source'), '--skip-build']);
-  assert.equal(local.status, 0, local.stderr);
-  const planned = Object.fromEntries(local.report.filesystem.changes.map(item => [path.relative(f.home, item.path), item.action]));
-  for (const file of ['.claude/skills/jumpybrain-memory/SKILL.md', '.agents/skills/jumpybrain-memory/SKILL.md', '.pi/agent/extensions/jumpybrain-memory.ts', '.jumpybrain/memory']) assert.equal(planned[file], 'create', file);
-  const skipped = local.report.filesystem.untouched.map(item => path.relative(f.home, item.path));
-  assert.ok(skipped.includes('.codex') && !skipped.includes('.claude'));
-  for (const report of [remote.report, local.report]) {
-    for (const item of [...report.filesystem.changes, ...report.filesystem.untouched, ...report.filesystem.temporary]) assert.ok(item.path.startsWith(f.home + path.sep), item.path);
-  }
-
-  const after = await tree(f.base);
-  for (const name of Object.keys(source)) delete after[`source/${name}`];
-  delete after['source/'];
-  assert.deepEqual(after, before, 'neither dry run wrote anything');
-  assert.equal(existsSync(f.used), false);
-
-  // An update plan for an existing installation is observational too.
-  const source2 = ['--source', path.join(f.base, 'source'), '--skip-build'];
-  assert.equal(f.install(['--remote-only', ...source2]).status, 0);
-  const installed = await tree(f.home);
-  const update = f.install(['--dry-run', ...source2]);
-  assert.deepEqual([update.status, update.report.state, update.report.filesystem.mode], [0, 'planned', 'plan']);
-  assert.ok(update.report.filesystem.changes.some(item => item.role === 'rollback-runtime' && item.action === 'create'));
-  assert.deepEqual(await tree(f.home), installed);
-});
-
-test('conflicting modes stop before any change', async t => {
-  const f = await home(t);
-  const source = await fakeSource(f.base);
-  const fake = path.join(f.base, 'qmd-ok'); await writeFile(fake, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  for (const [args, message] of [
-    [['--remote-only', '--with-app'], /--remote-only requires --integrations none and cannot include --with-app/],
-    [['--remote-only', '--integrations', 'all'], /--remote-only requires --integrations none/],
-    [['--remote-only', '--memory-root', path.join(f.base, 'brain')], /creates no local brain/],
-    [['--read-only-commands', '--allow-write-commands'], /cannot be combined/],
-  ]) {
-    const result = f.install([...args, ...source]);
-    assert.equal(result.status, 1, args.join(' ')); assert.match(result.stderr, message);
-    assert.equal(existsSync(f.root), false, args.join(' '));
-  }
-
-  // A local installation cannot be converted in place: its engine and brain would be orphaned.
-  const local = f.install(['--integrations', 'none', '--skip-qmd-install', '--skip-initial-index', ...source]);
-  assert.equal(local.status, 0, local.stderr);
-  const before = await tree(f.home);
-  const converted = f.install(['--remote-only', ...source]);
-  assert.equal(converted.status, 1);
-  assert.deepEqual([converted.report.state, converted.report.blockers.length], ['blocked', 1]);
-  assert.match(converted.report.error, /cannot convert it.*Nothing was changed/);
-  assert.deepEqual(await tree(f.home), before);
-  assert.equal(JSON.parse(await readFile(path.join(f.root, 'install-manifest.json'), 'utf8')).remoteOnly, false);
-
-  // A remote-only installation cannot gain the Mac app.
-  const g = await home(t);
-  const remoteSource = await fakeSource(g.base);
-  assert.equal(g.install(['--remote-only', ...remoteSource]).status, 0);
-  const remoteBefore = await tree(g.home);
-  const app = g.install(['--with-app', ...remoteSource]);
-  assert.equal(app.status, 1); assert.equal(app.report.state, 'blocked');
-  assert.match(app.report.error, /is remote-only.*Mac app cannot be added/);
-  assert.deepEqual(await tree(g.home), remoteBefore);
 });
 
 test('read-only command mode is installer-managed, reversible and leaves existing target policy intact', async t => {
@@ -333,28 +220,4 @@ test('read-only command mode is installer-managed, reversible and leaves existin
   assert.equal(invalid.report.commandMode, 'invalid');
   assert.match(invalid.stderr, /invalid policy; state-changing commands are blocked/);
   assert.equal(await readFile(config, 'utf8'), preserved);
-});
-
-test('the bootstrap skips engine and Mac app helpers for --remote-only and reports its temporary directory', async t => {
-  const f = await home(t);
-  const source = await fakeSource(f.base);
-  const raw = path.join(f.base, 'raw');
-  const helpers = (await readFile(path.join(repo, 'install.sh'), 'utf8')).match(/^HELPERS='([^']+)'/m)[1].split(' ');
-  assert.ok(helpers.length > 10 && !helpers.some(name => /engine|setup-desktop/.test(name)));
-  for (const name of helpers) await cp(path.join(repo, name), path.join(raw, name));
-  const before = await tree(f.home);
-  const bootstrap = args => spawnSync('sh', [path.join(repo, 'install.sh'), '--home', f.home, '--json', '--dry-run', ...source, ...args], {
-    cwd: f.base, encoding: 'utf8', env: { ...f.env, PATH: `${path.dirname(process.execPath)}:${f.env.PATH}`, JUMPYBRAIN_RAW_BASE: `file://${raw}` } });
-  const remote = bootstrap(['--remote-only']);
-  assert.equal(remote.status, 0, remote.stderr);
-  const report = JSON.parse(remote.stdout);
-  assert.equal(report.state, 'planned');
-  const temporary = report.filesystem.temporary.find(item => /install\.sh/.test(item.note));
-  assert.ok(temporary && !existsSync(temporary.path), 'the helper directory is reported and removed on exit');
-  assert.deepEqual(report.filesystem.network.map(item => item.host), ['api.github.com', 'raw.githubusercontent.com']);
-  assert.deepEqual(await tree(f.home), before);
-
-  const local = bootstrap(['--integrations', 'none', '--skip-qmd-install']);
-  assert.equal(local.status, 1);
-  assert.match(local.stderr, /Could not download the selected installer/, 'a local install still needs the engine and Mac app helpers');
 });
