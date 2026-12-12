@@ -1,8 +1,6 @@
 // Production source binding: real contenteditable, real WS backend, disposable root.
 import assert from "node:assert/strict";
 import {runIntentProof,runRestartIntentProof} from "./collaboration-intent-proof.mjs";
-import {runActorChurnProof} from "./collaboration-actor-churn-proof.mjs";
-import { runStructuralCursorProof, runLiveCursorProof } from "./collaboration-cursor-proof.mjs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,7 +10,6 @@ import { build } from "esbuild";
 import { installCollaborationSmokeTransport } from "./collaboration-smoke-transport.mjs";
 import { loadPlaywrightChromium, launchPlaywrightChromium } from "./playwright-runtime.mjs";
 import { selectEditorText, appendEditorText, editorMarkdown, editorEnd, undoEditor } from "./editor-smoke-helpers.mjs";
-import { observeContract } from "./contract-observations.mjs";
 const root = await mkdtemp(path.join(os.tmpdir(), "jumpybrain-production-editor-"));
 const id = "mem_91111111-1111-4111-8111-111111111111", token = "disposable-production-editor-key";
 const original = ["# Live source", "", "Keep **bold** and [[Reference]].  ", "", "- [ ] Task", "", "```js", "console.log('retained');", "```", "", "| A | B |", "| --- | --- |", "| x | y |", "", "Last paragraph", ""].join("\n");
@@ -71,7 +68,6 @@ try {
   });
   await isolated.evaluate(() => new Promise(requestAnimationFrame));
   assert.deepEqual(await isolated.evaluate(() => richEditor.collaborativeSelection()), { anchor: crlf.indexOf("console.log") + 5, focus: crlf.indexOf("console.log") + 5 }, "code source projection accounts for CRLF and its fence");
-  observeContract('source-selection',await isolated.evaluate(()=>richEditor.collaborativeSelection()));
   { const result = await isolated.evaluate((body) => richEditor.applyCollaborativeMarkdown(body,{operationSequence:[ProductionCollaboration.fixtureSplices(richEditor.getMarkdown(),body)]}), "Added paragraph\n" + original); assert.equal(result.status, "applied", result.reason); }
   assert.equal(await isolated.evaluate(() => getSelection().anchorOffset), 5, "newline-style changes retain an unchanged code leaf caret");
   assert.equal(await isolated.evaluate(() => Boolean(getSelection().anchorNode.parentElement.closest('pre'))), true);
@@ -86,7 +82,6 @@ try {
   await isolated.waitForFunction((body) => richEditor.getMarkdown() === body, repeated);
   assert.equal(await editorMarkdown(isolated), repeated, "removing a final local paragraph preserves its trailing newline");
   assert.deepEqual(errors, []);
-  await runStructuralCursorProof(isolated);
   await isolated.close();
   if (process.env.JUMPYBRAIN_EDITOR_ISOLATED_ONLY === "1") { console.log("Production editor reconciliation smoke passed (isolated structural subset)."); }
   else {
@@ -132,7 +127,6 @@ try {
     await appendEditorText(pages[0], "Human zero");
     await pages[0].waitForFunction(() => live.state.status === "saved" && richEditor.getMarkdown().includes("Human zero"));
     await pages[1].waitForFunction(() => richEditor.getMarkdown().includes("Human zero"));
-    observeContract('own-edit', {body:await editorMarkdown(pages[0]),operations:heldTransport.observed.filter(frame=>frame.method==='edit').at(-1).params.operations,status:await pages[0].evaluate(()=>live.state.status)});
     assert.ok((await editorMarkdown(pages[0])).startsWith(original), "append retains all initial source " + await editorMarkdown(pages[0]));
     // Different human edits survive concurrent source operations.
     await Promise.all(pages.map((page, index) => appendEditorText(page, ` concurrent-${index}`)));
@@ -150,7 +144,6 @@ try {
     await pages[0].waitForFunction(() => live.state.status === "saved");
     await pages[1].waitForFunction(() => !richEditor.getMarkdown().includes("concurrent-0"));
     assert.ok((await editorMarkdown(pages[1])).includes("concurrent-1"));
-    observeContract('own-undo-preserves-peer', {body:await editorMarkdown(pages[1]),status:await pages[0].evaluate(()=>live.state.status),dirty:await pages[0].evaluate(()=>live.state.dirty)});
     await pages[0].evaluate(() => live.redo());
     await pages[1].waitForFunction(() => richEditor.getMarkdown().includes("concurrent-0") && richEditor.getMarkdown().includes("concurrent-1"));
     await undoEditor(pages[0]);
@@ -236,7 +229,6 @@ try {
     assert.equal(await pages[0].evaluate(() => live.snapshot.title), "Offline recovered title");
     assert.deepEqual(errors, []);
     for (const context of contexts) await context.close();
-    await runLiveCursorProof({browser,serverUrl:server.url,token,root,bundle:bundle.outputFiles[0].text,errors});
     await runIntentProof({browser,serverUrl:server.url,token,root,bundle:bundle.outputFiles[0].text,errors});
     await runIntentProof({browser,serverUrl:server.url,token,root,bundle:bundle.outputFiles[0].text,errors,shipped:true});
     // The shipped shell must use the same live path without legacy PUT autosave.
@@ -336,9 +328,8 @@ try {
     assert.equal((await readFile(path.join(root, "notes/live.md"), "utf8")).includes("unique current A body"), false, "private recovery does not silently publish either version");
     await cloneContext.close();
     await runRestartIntentProof({browser,root,token,errors,startServer:port=>startJumpyBrainHttpServer({root,apiKeys:[token],port,autoIndex:false})});
-    await runActorChurnProof({browser,errors});
     assert.deepEqual(errors, []);
-    console.log("Production collaboration editor smoke passed: two contexts, source convergence, actor undo, canonical external writes, agent streams, IME, offline body/title reload recovery, shipped notes shell, cloned-tab actor isolation and explicit recovery selector, title normalization and draft-version preservation, granular edits and visible revisioned cursors, actual positional intent and authoritative selection history, bounded default CLI actor churn.");
+    console.log("Production collaboration editor smoke passed: two contexts, source convergence, actor undo, canonical external writes, agent streams, IME, offline body/title reload recovery, shipped notes shell, cloned-tab actor isolation and explicit recovery selector, title normalization and draft-version preservation, actual positional intent and authoritative selection history.");
   }
 } finally {
   agent?.close(); await browser?.close(); await server?.close(); if (sourceServer) await new Promise((resolve) => sourceServer.close(resolve)); await rm(root, { recursive: true, force: true });

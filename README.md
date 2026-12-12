@@ -123,4 +123,4 @@ Already installed? Use the [update guide](docs/install.md#update). Beta updates 
 - `docs/` — guides, [glossary](docs/glossary.md) and [research](docs/deep-dives/).
 - `deploy/` — container definitions and service configuration; Docker builds use the repository root as their context.
 - `integrations/`, `skills/`, `examples/` — desktop and agent integrations, workflows and extension examples.
-- `evals/`, `prototypes/`, `tasks/` — evaluations, experiments and work tracking.
+- `tasks/` — work tracking.

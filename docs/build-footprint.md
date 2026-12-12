@@ -169,12 +169,7 @@ when a supported variant exists.
 
 ## Repeatable checks
 
-- `npm run build` then `npm run check:package-size`: compressed download,
-  unpacked files, compiled runtime and file count, plus indispensable installers.
-- `npm run benchmark:build`: three sequential clean builds and machine metadata.
-  Each build has a generous 10-second ceiling to catch runaway work; override
-  with positive integer `JUMPYBRAIN_BUILD_MAX_MS` on slower machines. Run on an
-  idle machine, separately from other builds and tests that consume `dist`.
+- `npm run cli:pack`: enforces the package budget below on the packed tarball.
 - `npm audit` and `npm --prefix integrations/electron audit`: both lockfiles.
 
 Budgets in `scripts/package-budget.mjs` are 3.3 MB compressed, 9.1 MB unpacked,
@@ -182,8 +177,7 @@ Budgets in `scripts/package-budget.mjs` are 3.3 MB compressed, 9.1 MB unpacked,
 186.5 KB gzip for the shared editor and 6 KB gzip for the optional desktop
 extension renderer; `test/drawings.test.js` holds the lazy drawing editor to
 4.2 MB on disk and a 245 KB gzip entry. A budget increase needs a measured explanation and review;
-do not increase it just to make an upgrade pass. Timing ceilings are outside the
-normal concurrent test suite to avoid machine-load-dependent failures.
+do not increase it just to make an upgrade pass.
 
 ## 2026-11-10 built-in drawing editor
 

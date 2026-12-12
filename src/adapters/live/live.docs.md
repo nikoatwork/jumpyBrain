@@ -52,11 +52,6 @@ publication and agent stream finish/cancel/expiry. The
 adds profile/tab/generation admission. The CLI has its own producer lifecycle in
 [`collaborate.ts`](../../cli/collaborate.ts).
 
-For UX evaluation, use the [observable state model](../../../evals/workspace-experience/state-model.md)
-and [missions](../../../evals/workspace-experience/journeys/core.md): socket readiness,
-canonical save and confirmed agent completion need separate evidence. This
-connection table documents the implementation; it does not establish eval coverage.
-
 ## Non-responsibilities
 
 This adapter does not parse Markdown, publish files, choose conflict policy, own service lifetime, or parse CLI commands. It delegates document operations to the collaboration application and keeps secrets out of URLs.

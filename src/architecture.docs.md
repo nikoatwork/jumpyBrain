@@ -17,7 +17,6 @@ Before finalizing changes, [choose tests for the affected behavior and boundary]
 | What handles ordinary requests? | [HTTP server](adapters/http-server/http-server.docs.md) and [HTTP client](adapters/http-client/http-client.docs.md); CLI commands compose explicit local/remote transports through [the CLI boundary](cli/cli.docs.md). |
 | Who owns the local process and Mac app? | [Root backend](app/backend-host/backend-host.docs.md), [desktop](../integrations/electron/electron.docs.md), [gateway](../integrations/macos-companion/gateway.docs.md). Local and VPS hosts run the same memory app. |
 | What handles search/indexing? | [Local memory app](app/local-memory/local-memory.docs.md) and [QMD adapter](adapters/qmd/qmd.docs.md); Markdown stays canonical. |
-| Where do we evaluate live-update behavior? | [Experience eval routine](../evals/workspace-experience/RUN.md), [observable states/transitions](../evals/workspace-experience/state-model.md), and [coauthoring/interruption missions](../evals/workspace-experience/journeys/core.md). Functional transport checks live in [collaboration-live.test.js](../test/collaboration-live.test.js) and [companion-live-gateway.test.js](../test/companion-live-gateway.test.js). |
 
 ## Module docs convention
 
@@ -98,8 +97,7 @@ type, re-export and dynamic imports; it is not a proof for computed imports,
 embedded browser scripts or native integration modules. Scanner fixtures and
 unknown-layer negative controls live in `test/source-graph-contracts.test.js`
 and `test/architecture-boundaries.test.js`. Native/host behavior uses focused
-integration tests. The [contract profile](../docs/architecture-contracts.md)
-freezes selected assertions and observable editor states before refactors.
+integration tests.
 
 Support diagnostics use a browser-safe event schema and host persistence under `src/adapters/diagnostics/`; `src/app/diagnostics/` composes explicit bounded snapshot sources. HTTP/gateway hosts supply authenticated local scope. Core never imports diagnostics, and no public hosted raw-log transport is introduced.
 
@@ -149,5 +147,4 @@ live mutations share one publication queue. Derived QMD work keeps independent
 admission. The browser binding preserves source and unaffected editor nodes;
 private drafts reconnect before publishing. Markdown remains authoritative and
 collaboration history is rebuildable. Access/recovery records are unique
-operational state. See [behavior and limits](../docs/collaboration.md) and the
-[verification contract](../docs/deep-dives/multiplayer-editing/production-gate-contract.json).
+operational state. See [behavior and limits](../docs/collaboration.md).

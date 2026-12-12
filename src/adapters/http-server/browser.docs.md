@@ -457,10 +457,6 @@ Preserve these observations:
 | Recovery / retained versions | Compare/copy is observational. Restoration is explicit and hash/revision guarded. Preserve a unique current draft before adopting another version. |
 | Disposal | Retire listeners/lifetimes and fence late callbacks. Disposal never implies publication or discarding a recoverable draft. |
 
-The [focused contract profile](../../../docs/architecture-contracts.md) reuses
-four Chromium scenario owners and records source selection, actual operations,
-own Undo/peer preservation, private draft/save states, retained restoration and
-credential transitions. These contracts preserve behavior independently of the session implementation.
 `test/editor-session.test.js` adds deterministic ownership/lifecycle checks and
 `test/lexical-bundle.test.js` retains the unchanged bundle-size gate. The existing source/history tests retain epoch, identity,
 contiguous-history and source-hash assertions beyond the compact checkpoints.

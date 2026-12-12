@@ -48,9 +48,9 @@ After building, choose the scenario matching the change:
 
 For selected cases verify exact canonical content and draft preservation plus relevant visible feedback, caret/focus, Undo and navigation. Do not infer Saved from socket readiness or completion from disappearing presence. Keep fault injection on disposable brains.
 
-The uncertain-save runner defaults to no idle soak and one peer edit. Use `--peer-edits`, `--idle-ms` and `--out` only for relevant contention/long-idle concerns or retained replay evidence. `collaboration-composed-smoke.mjs`, production resource proofs and long soaks remain opt-in cross-layer diagnostics, not routine feature gates.
+The uncertain-save runner defaults to no idle soak and one peer edit. Use `--peer-edits`, `--idle-ms` and `--out` only for relevant contention/long-idle concerns or retained replay evidence.
 
-Chromium is the default verification surface for the shared Mac/browser editor. Add native evidence for native boundary changes or native-only failures. The [native experience eval](../evals/workspace-experience/RUN.md) and [retrieval eval](../evals/workspace-retrieval/PROTOCOL.md) answer broader usability/quality questions when explicitly selected; they are not routine commit gates.
+Chromium is the default verification surface for the shared Mac/browser editor. Add native evidence for native boundary changes or native-only failures.
 
 ## Periodic Docker cleanup
 

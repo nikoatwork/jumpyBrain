@@ -1,6 +1,6 @@
 # Multiplayer editing: architecture and verification proposal
 
-Status: historical architecture proposal from 2026-11-01. The [completed task](../../../tasks/done/2026-11-02_tasks-multiplayer-editing-architecture.md), [operating guide](../../collaboration.md) and [production verification](production-verification.md) record the delivered implementation and automated maturity evidence. Planning-seed behavior below is historical.
+Status: historical architecture proposal from 2026-11-01. The [completed task](../../../tasks/done/2026-11-02_tasks-multiplayer-editing-architecture.md), [operating guide](../../collaboration.md) record the delivered implementation and automated maturity evidence. Planning-seed behavior below is historical.
 
 ## Outcome and agreed scope
 

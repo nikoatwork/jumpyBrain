@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -64,19 +64,4 @@ test('package budgets fail on compressed growth, disk growth, runtime growth and
   assert.throws(() => validatePackageBudget({ ...valid, size: undefined }), /Invalid package metric/);
   assert.throws(() => validatePackageBudget({ ...valid, size: NaN }), /Invalid package metric/);
   assert.throws(() => validatePackageBudget({}), /file manifest/);
-});
-
-test('build benchmark rejects invalid ceilings and arguments before starting a build', () => {
-  const script = new URL('../scripts/benchmark-build.mjs', import.meta.url);
-  for (const value of ['0', '-1', 'NaN', 'Infinity', '1.5', '']) {
-    const result = spawnSync(process.execPath, [script.pathname], {
-      encoding: 'utf8', env: { ...process.env, JUMPYBRAIN_BUILD_MAX_MS: value }, timeout: 5000,
-    });
-    assert.equal(result.status, 1, value);
-    assert.match(result.stderr, /must be a positive integer/);
-  }
-  const invalid = spawnSync(process.execPath, [script.pathname, '--unknown'], { encoding: 'utf8', timeout: 5000 });
-  assert.equal(invalid.status, 1);
-  assert.match(invalid.stderr, /no positional arguments/);
-  assert.match(execFileSync(process.execPath, [script.pathname, '--help'], { encoding: 'utf8', timeout: 5000 }), /Usage:/);
 });
