@@ -59,7 +59,7 @@ test("lint exposes bounded same-paragraph candidate evidence, while abstaining o
   await write("notes/oversized-adjacent-caveat.md", `# Draft\n\nWe decided quartz ledger retries prevent duplicate invoices with a queue.\n\nThis decision is provisional and unresolved. ${"Further qualification. ".repeat(80)}`);
   await write("notes/boundaries.md", "# Not tokens\n\nWe decided quartzite ledgerish retriesx prevented duplicated invoicesx.");
   await write("notes/long.md", `# Oversized\n\nWe decided quartz ledger retries prevent duplicate invoices. ${"unrelated text ".repeat(110)}But this remains unresolved.`);
-  await write("pages/dream.md", "# Dream\n\nWe decided quartz ledger retries prevent duplicate invoices.", { dream: true });
+  await write("pages/summary.md", "# Summary\n\nWe decided quartz ledger retries prevent duplicate invoices.", { type: "page" });
   const before = await readFile(path.join(root, "notes/questions.md"), "utf8");
   const result = await processMemory(root, { mode: "lint", apply: true });
   const candidates = result.issues.filter(issue => issue.code === "QUESTION_ANSWER_CANDIDATE");

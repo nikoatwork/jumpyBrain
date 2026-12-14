@@ -33,7 +33,6 @@ export interface ScoreBreakdown {
   /** Only from servers before the 2026-12 removal of the provenance-structure boost. */
   provenanceConfidence?: number;
   depthPolicyBoost?: number;
-  dreamBoost?: number;
   retrievalDepth?: RetrievalDepth;
   finalScore: number;
   driver: string;

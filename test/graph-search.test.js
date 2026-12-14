@@ -8,7 +8,7 @@ const hit = (name, qmdScore, extra = {}) => ({
 });
 test('graph keeps three strong semantic matches and rejects a boosted long tail', () => {
   const strong = [hit('a', .95), hit('b', .9), hit('c', .82)];
-  const weak = Array.from({ length: 117 }, (_, n) => hit(`weak-${n}`, .6, { score: 10, scoreBreakdown: { qmdScore: .6, dreamBoost: 4, temporalRelevance: 2 } }));
+  const weak = Array.from({ length: 117 }, (_, n) => hit(`weak-${n}`, .6, { score: 10, scoreBreakdown: { qmdScore: .6, depthPolicyBoost: 4, temporalRelevance: 2 } }));
   assert.deepEqual(selectGraphSearchResults('sleep quality', [...strong, ...weak]), strong);
 });
 test('absolute floor does not admit an entirely weak semantic set or unknown scores', () => {

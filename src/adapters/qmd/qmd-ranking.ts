@@ -1,5 +1,5 @@
 import path from "node:path";
-import { isDreamDocument, isSourceFocusedQuery } from "../../core/retrieval-policy/index.js";
+import { isSourceFocusedQuery } from "../../core/retrieval-policy/index.js";
 import type { IndexedDocument, RetrievalDepth, SearchResult } from "../../types.js";
 import { tokenize } from "./qmd-query.js";
 
@@ -96,8 +96,7 @@ export function documentTime(metadata: Record<string, unknown>): number | undefi
   // Evidence date wins; otherwise creation dates ordinary notes. updated_at and
   // filesystem mtime do not date claims: metadata-only edits must not rejuvenate
   // evidence. Invalid explicit dates stay undated instead of silently falling back.
-  // A synthesized map needs an explicit evidence date, never its write timestamp.
-  const value = metadata.dream === true ? metadata.date : metadata.date ?? metadata.created_at;
+  const value = metadata.date ?? metadata.created_at;
   return parseIsoLikeTime(value);
 }
 
@@ -158,8 +157,8 @@ export function round(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
-/** Require real lexical overlap as well as QMD relevance before preferring maps. */
-export function dreamRelevance(query: string, snippet: string, metadata: Record<string, unknown>, qmdScore: number): number {
+/** Require real lexical overlap as well as QMD relevance. */
+export function lexicalRelevance(query: string, snippet: string, metadata: Record<string, unknown>, qmdScore: number): number {
   const terms = [...new Set(tokenize(query))];
   if (!terms.length || qmdScore < 0.15) return 0;
   const words = new Set(tokenize(`${metadata.title ?? ""} ${snippet}`));
@@ -223,52 +222,4 @@ function redundantPassages(left: SearchResult, right: SearchResult): boolean {
   // overlapping windows can contain different evidence, including negations.
   return leftText === rightText || Boolean(leftText && rightText
     && (leftText.includes(rightText) || rightText.includes(leftText)));
-}
-
-/**
- * Keep one result per map in everyday context, and omit near-verbatim echoes only
- * when a map is involved. Merely citing a source never suppresses that source.
- * Deep retrieval retains distinct chunks, including raw details from one file.
- */
-export function diversifyResults(results: SearchResult[], depth: RetrievalDepth): SearchResult[] {
-  if (depth === "deep") return results;
-  const selected: SearchResult[] = [];
-  const mapFiles = new Set<string>();
-  for (const result of results) {
-    const dream = isDreamDocument({ frontmatter: result.provenance.metadata ?? {} });
-    if (dream && mapFiles.has(result.provenance.file)) continue;
-    if (selected.some((other) => {
-      const otherDream = other.provenance.metadata?.dream === true;
-      if (!dream && !otherDream) return false;
-      // A grouped hit is an echo only when *every* retained passage is an
-      // echo. Unknown omitted evidence also prevents cross-file suppression.
-      if (result.omittedPassages || other.omittedPassages) return false;
-      const incoming = [result, ...(result.passages ?? [])];
-      const existing = [other, ...(other.passages ?? [])];
-      return incoming.every((passage) => existing.some((kept) => {
-        if (!nearIdentical(passage.snippet, kept.snippet)) return false;
-        // Token similarity is only a gate, never proof that evidence is
-        // redundant. Preserve new qualifications in maps as well as raw notes,
-        // even when negation moves without changing the token set.
-        const incomingText = passageText(passage.snippet);
-        return Boolean(incomingText && passageText(kept.snippet).includes(incomingText));
-      }));
-    })) continue;
-    selected.push(result);
-    if (dream) mapFiles.add(result.provenance.file);
-  }
-  return selected;
-}
-
-function nearIdentical(left: string, right: string): boolean {
-  const a = diversityTokens(left);
-  const b = diversityTokens(right);
-  // Short phrases and shared headings are not sufficient evidence of duplication.
-  if (Math.min(a.size, b.size) < 8) return false;
-  const overlap = [...a].filter((term) => b.has(term)).length;
-  return overlap / (a.size + b.size - overlap) >= 0.85;
-}
-
-function diversityTokens(text: string): Set<string> {
-  return new Set(text.toLowerCase().match(/[a-z0-9][a-z0-9._/-]*/g) ?? []);
 }

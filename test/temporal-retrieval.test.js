@@ -71,9 +71,8 @@ test("evidence provenance does not confuse edit/import/written dates, invalid de
   for (const date of ["", "impossible", "2023-02-29", "2020-01-01T12:00:00", true]) {
     assert.deepEqual(evidenceDate("sessions/2020-02-29.md", { date, created_at: "2026-01-01" }), { basis: "unknown", reason: "invalid" });
   }
-  for (const metadata of [{ dream: true }, { source: "jumpybrain-process" }]) {
-    assert.deepEqual(evidenceDate("sessions/2020-02-29.md", metadata), { basis: "unknown", reason: "synthesis" });
-  }
+  const synthesis = evidenceDate("sessions/2020-02-29.md", { source: "jumpybrain-process" });
+  assert.deepEqual(synthesis, { basis: "unknown", reason: "synthesis" });
   assert.equal(evidenceDate("sessions/2023-02-29.md", {}).reason, "invalid");
   assert.equal(evidenceInInterval({ basis: "unknown", reason: "missing" }, interval({ from: "2020-01-01" })), false);
   assert.equal(evidenceInInterval({ basis: "unknown", reason: "missing" }, interval({ order: "chronological" })), true);
@@ -106,14 +105,14 @@ const files = packet => packet.results.map(r => r.provenance.file);
 
 test("in-range evidence beyond original cutoff backfills before limit across depths, titles and topic pages", async () => fixture(async ({ put,index,search }) => {
   const out = await put("notes/exact.md", { title: "Helios calibration", date: "2026-01-01" });
-  const dream = await put("notes/dream.md", { dream: true, date: "2026-01-01" });
+  const page = await put("notes/page.md", { date: "2026-01-01" });
   const old = await put("notes/target.md", { date: "2020-02-29", updated_at: "2026-01-01" });
   const invalid = await put("notes/invalid.md", { date: "2020-02-30" });
   const written = await put("notes/created.md", { created_at: "2020-02-29" });
-  const undatedDream = await put("sessions/2020-02-29-map.md", { dream: true, created_at: "2020-02-29" });
+  const synthesis = await put("sessions/2020-02-29-map.md", { source: "jumpybrain-process", created_at: "2020-02-29" });
   const recent = [];
   for (let i=0;i<45;i++) recent.push(await put(`notes/new-${i}.md`, { date: "2026-01-01" }));
-  await index([out, ...recent, old, invalid, written, dream, undatedDream]);
+  await index([out, ...recent, old, invalid, written, page, synthesis]);
   assert.equal(files(await search(undefined,1))[0], out.file);
   for (const depth of ["normal", "shallow", "deep"]) {
     const result = await search({ from: "2020-02-29", to: "2020-02-29" },1,depth);
@@ -128,7 +127,7 @@ test("in-range evidence beyond original cutoff backfills before limit across dep
 
 test("chronology sorts a relevance-selected set, preserves declared conflicts and undated items last", async () => fixture(async ({ put,index,search }) => {
   const older = await put("notes/a.md", { date: "2020-01-01", conflicts_with: ["notes/z.md"] });
-  const newer = await put("notes/z.md", { date: "2025-01-01", supersedes: "notes/a.md", dream: true });
+  const newer = await put("notes/z.md", { date: "2025-01-01", supersedes: "notes/a.md" });
   const tie = await put("notes/b.md", { date: "2020-01-01" });
   const undated = await put("notes/undated.md");
   const weak = await put("notes/weak.md", { date: "2010-01-01" }, "Irrelevant kitchen facts.");

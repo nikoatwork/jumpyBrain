@@ -1,6 +1,5 @@
 import type { MarkdownDocument } from "../../types.js";
 import { selectEvidenceExcerpt } from "../../core/retrieval-policy/excerpts.js";
-import { isDreamDocument } from "../../core/retrieval-policy/index.js";
 
 export interface SourceDocument extends MarkdownDocument { content: string; body: string }
 
@@ -20,7 +19,7 @@ export function isPage(document: SourceDocument): boolean {
   return document.relativePath.startsWith("pages/") || String(document.frontmatter.type ?? "").toLowerCase() === "page";
 }
 export function isPrimarySource(document: SourceDocument): boolean {
-  return !isPage(document) && !isDreamDocument(document);
+  return !isPage(document);
 }
 export function headingTitle(body: string): string | undefined {
   return body.split(/\r?\n/).find(line => /^#\s+/.test(line))?.replace(/^#\s+/, "").trim();

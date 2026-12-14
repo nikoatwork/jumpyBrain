@@ -4,7 +4,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { installFakeQmd } from "./fake-qmd-helper.js";
-import { groupResultsByFile, diversifyResults } from "../dist/adapters/qmd/qmd-ranking.js";
+import { groupResultsByFile } from "../dist/adapters/qmd/qmd-ranking.js";
 import { searchQmdIndex } from "../dist/adapters/qmd/index.js";
 import { searchMemory } from "../dist/runtime/index.js";
 import { createServerMemoryRuntime, startJumpyBrainHttpServer } from "../dist/server/index.js";
@@ -36,34 +36,6 @@ test("file grouping collapses overlapping contained excerpts, retains the richer
   }
   assert.deepEqual(input, before, "grouping must not mutate ranked candidates");
   assert.strictEqual(groupResultsByFile(input, "deep"), input);
-});
-
-test("maps retain distinct second passages and cannot suppress a raw file's unique qualification", () => {
-  const prose = "Harbor migration connects fleet scheduling cargo routing crew readiness operational limits weather checks berth assignments and port safety.";
-  const map = hit("pages/map.md", 1, prose, 1, 3, { dream: true });
-  const mapExtra = hit("pages/map.md", 0.9, "The fallback route requires an independent safety review.", 40);
-  const echo = hit("notes/raw.md", 0.8, prose, 1, 3);
-  const qualifier = hit("notes/raw.md", 0.7, "The external rollout is not approved; only the pilot may proceed.", 50);
-  const copy = hit("notes/echo.md", 0.6, prose, 1, 3);
-  const output = diversifyResults(groupResultsByFile([map, mapExtra, echo, qualifier, copy], "normal"), "normal");
-  assert.deepEqual(files(output), [map.provenance.file, echo.provenance.file]);
-  assert.equal(output[0].passages[0].snippet, mapExtra.snippet);
-  assert.equal(output[1].passages[0].snippet, qualifier.snippet);
-});
-
-
-test("cross-file map diversity never loses added or rearranged qualifications", () => {
-  const shared = "The dispatch review covers safety controls recipient consent monitoring rollback and operator readiness. ";
-  for (const [firstDream, secondDream] of [[true, true], [true, false], [false, true]]) {
-    const approved = hit("notes/first.md", 1, shared + "The pilot is approved.", 1, 2, { dream: firstDream });
-    const qualified = hit("notes/second.md", 0.9, shared + "The pilot is approved. External sharing is not decided.", 1, 2, { dream: secondDream });
-    assert.equal(diversifyResults([approved, qualified], "normal").length, 2, "neither maps nor raw notes may lose new evidence");
-    const negationA = { ...approved, snippet: shared + "Approve the pilot, not publication." };
-    const negationB = { ...qualified, snippet: shared + "Approve publication, not the pilot." };
-    assert.equal(diversifyResults([negationA, negationB], "normal").length, 2, "equal token sets do not imply equal claims");
-    const echo = { ...qualified, snippet: approved.snippet };
-    assert.equal(diversifyResults([approved, echo], "normal").length, 1);
-  }
 });
 
 test("normal/shallow file limits and additional evidence are identical across adapter/runtime/HTTP; deep/source limits remain chunks", { timeout: 30000 }, async () => {

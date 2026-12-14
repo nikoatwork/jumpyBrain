@@ -17,17 +17,16 @@ import { prewarmWarmQmdWorker, warmSmartSearchEnabled } from "./qmd-warm.js";
 import {
   clampScore,
   dateStats,
-  diversifyResults,
-  dreamRelevance,
   groupResultsByFile,
   exactBoost,
+  lexicalRelevance,
   isExactTitleMatch,
   titleMatchBoostFor,
   memoryStrengthBoost,
   round,
   temporalBoostFor,
 } from "./qmd-ranking.js";
-import { depthPolicyFor, dreamBoostFor, isDreamDocument, isSourceFocusedQuery, matchesNamedSubject, namedSubjectFor, normalizeRetrievalDepth } from "../../core/retrieval-policy/index.js";
+import { depthPolicyFor, isSourceFocusedQuery, matchesNamedSubject, namedSubjectFor, normalizeRetrievalDepth } from "../../core/retrieval-policy/index.js";
 import {
   canonicalPrefixCache,
   type CanonicalPrefix,
@@ -296,8 +295,7 @@ async function searchGeneration(root: string, query: string, limit: number, opti
   const ordered = namedSubject
     ? [...pool.filter(namedMatch), ...pool.filter(result => !namedMatch(result)), ...grouped.slice(40)]
     : grouped;
-  // Explicit history keeps declared conflicts/updates even when snippets echo a map.
-  const selected = (interval ? ordered : diversifyResults(ordered, diversityDepth)).slice(0, limit);
+  const selected = ordered.slice(0, limit);
   // Selection is relevance-first; chronology is a presentation of that same set.
   if (interval?.order === "chronological") selected.sort((a, b) => {
     const time = (hit: SearchResult) => {
@@ -376,20 +374,14 @@ function toSearchResult(options: {
   });
   const exactMatchBoost = exactBoost(options.query, options.snippet);
   const titleMatchBoost = titleMatchBoostFor(options.query, options.document);
-  const relevance = dreamRelevance(options.query, options.snippet, options.document.frontmatter, clampScore(options.candidateScore));
+  const relevance = lexicalRelevance(options.query, options.snippet, options.document.frontmatter, clampScore(options.candidateScore));
   const temporalRelevance = options.interval ? 0 : temporalBoostFor(options.query, options.document.frontmatter, options.temporalStats, relevance);
   const memoryStrength = memoryStrengthBoost(options.document.frontmatter);
   const qmdScore = clampScore(options.candidateScore);
   const depthPolicy = depthPolicyFor(options.document, options.depth);
-  // A dream's write time is not the date of the claims it summarizes. Explicit
-  // source/date requests also bypass the large shallow page preference for maps.
-  if (isDreamDocument(options.document) && isSourceFocusedQuery(options.query)) {
-    depthPolicy.boost = Math.min(0.1, depthPolicy.boost);
-  }
-  const dreamBoost = dreamBoostFor(options.document, options.depth, options.query, relevance);
   // The frontmatter-keyword and provenance-structure boosts were removed after
   // the 2026-12 leave-one-out eval: turning either off lost no case.
-  const finalScore = qmdScore + exactMatchBoost + titleMatchBoost + temporalRelevance + memoryStrength + depthPolicy.boost + dreamBoost;
+  const finalScore = qmdScore + exactMatchBoost + titleMatchBoost + temporalRelevance + memoryStrength + depthPolicy.boost;
 
   return {
     id: options.id,
@@ -407,7 +399,6 @@ function toSearchResult(options: {
       temporalRelevance: round(temporalRelevance),
       memoryStrength: round(memoryStrength),
       depthPolicyBoost: round(depthPolicy.boost),
-      dreamBoost: round(dreamBoost),
       retrievalDepth: options.depth,
       finalScore: round(finalScore),
       driver: `qmd-cli:${depthPolicy.bucket}`,

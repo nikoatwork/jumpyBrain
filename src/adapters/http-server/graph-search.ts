@@ -30,7 +30,7 @@ export function selectGraphSearchResults(query: string, results: unknown): Graph
   if (!query.trim() || !Array.isArray(results)) return [];
   const hits: GraphSearchHit[] = results.filter(hit => hit && typeof hit === "object");
   const threshold = Math.max(SEMANTIC_SCORE_FLOOR, SEMANTIC_RELATIVE_FLOOR * Math.max(0, ...hits.map(baseScore)));
-  // Rank/recency/dream boosts are not semantic confidence. Never promote a weak
+  // Rank/recency boosts are not semantic confidence. Never promote a weak
   // tail just to fill the display; scoreless results need literal evidence.
   return hits.filter(hit => hit.confirmedWriteMatch === true
     || graphLexicalMatch(query, hit.provenance?.metadata?.title)
