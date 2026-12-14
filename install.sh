@@ -48,8 +48,8 @@ else
   [ "${#SHA}" = 40 ] || fail 'Could not resolve the installer revision.'
   RAW_BASE="https://raw.githubusercontent.com/nikoatwork/jumpyBrain/$SHA"
 fi
-mkdir -p "$TMP_DIR/scripts/engine" "$TMP_DIR/integrations/macos-companion" "$TMP_DIR/integrations/electron"
-HELPERS='scripts/bootstrap-node.sh scripts/public-install.mjs scripts/install-compatibility.mjs scripts/install-profiles.mjs scripts/install-support.mjs scripts/installation-storage.mjs scripts/desktop-prerequisites.mjs scripts/qmd-install-check.mjs scripts/remote-target-origin.mjs scripts/macos-companion.mjs integrations/electron/update-release.mjs integrations/electron/install-shim.mjs integrations/electron/managed-integrations.mjs integrations/electron/update-retention.py integrations/electron/installation-retention.py integrations/macos-companion/update.py integrations/macos-companion/lifecycle.py'
+mkdir -p "$TMP_DIR/scripts/engine" "$TMP_DIR/integrations/electron"
+HELPERS='scripts/bootstrap-node.sh scripts/public-install.mjs scripts/install-compatibility.mjs scripts/install-profiles.mjs scripts/install-support.mjs scripts/installation-storage.mjs scripts/desktop-prerequisites.mjs scripts/qmd-install-check.mjs scripts/remote-target-origin.mjs integrations/electron/update-release.mjs integrations/electron/install-shim.mjs integrations/electron/managed-integrations.mjs integrations/electron/update-retention.py integrations/electron/installation-retention.py'
 # A remote-only CLI never provisions the search engine or the Mac app: skip their recipes.
 [ "$REMOTE_ONLY" = 1 ] || HELPERS="$HELPERS scripts/setup-desktop.mjs scripts/engine/package.json scripts/engine/package-lock.json"
 for FILE in $HELPERS; do

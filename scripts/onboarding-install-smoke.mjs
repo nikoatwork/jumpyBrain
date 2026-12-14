@@ -26,8 +26,7 @@ Object.assign(env, { HOME: home, TMPDIR: scratch, XDG_CACHE_HOME: path.join(temp
   JUMPYBRAIN_QMD_BIN: process.env.JUMPYBRAIN_QMD_BIN || 'qmd' });
 const steps = [], requests = [];
 const files = new Set(['install.sh', 'scripts/public-install.mjs', 'scripts/qmd-install-check.mjs',
-  'scripts/remote-target-origin.mjs', 'scripts/macos-companion.mjs',
-  'integrations/macos-companion/update.py', 'integrations/macos-companion/lifecycle.py']);
+  'scripts/remote-target-origin.mjs']);
 const server = http.createServer(async (request, response) => {
   const file = new URL(request.url, 'http://localhost').pathname.slice(1);
   if (!files.has(file)) { response.writeHead(404).end(); return; }

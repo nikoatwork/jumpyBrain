@@ -8,10 +8,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { normalizeRemoteTargetOrigin } from "./remote-target-origin.mjs";
-import { companionUpdatePlan, checkCompanionUpdate, commitCompanionUpdate } from "./macos-companion.mjs";
 import { checkQmdInstallation, QMD_PACKAGE } from "./qmd-install-check.mjs";
 import { atomicJSON, cliShim, durableNode, preflight, selectEngineWithSource, discoverRelease, installRelease, filesystemReport, observeFilesystem, formatFilesystem } from "./install-support.mjs";
-import { classifyManifest, classifyVerification, DEFAULT_REPO, incompatibleRuntimeError, INSTALLER_NAME, MANIFEST_VERSION, migrationBlockers, migrationCommand, runtimeCapabilities, sourcePolicy } from "./install-compatibility.mjs";
+import { assertNoStandaloneCompanion, classifyManifest, classifyVerification, DEFAULT_REPO, incompatibleRuntimeError, INSTALLER_NAME, MANIFEST_VERSION, migrationBlockers, migrationCommand, runtimeCapabilities, sourcePolicy } from "./install-compatibility.mjs";
 import { softwareStorage, finishSoftware, maintainSoftware } from './installation-storage.mjs';
 import { applyProfileFlags, askSmartSearch, browseInstructions, describePlan, effectiveProfile, formatPlan, promptChoices, recordedProfile, removeSmartSearchModel, shouldPrompt, SMART_SEARCH, smartSearchModelPath } from './install-profiles.mjs';
 
@@ -415,14 +414,8 @@ async function updateExistingInstall({
   log("Existing managed installation detected");
   log(`Install root: ${installRoot}`);
   log(options.remoteOnly ? "Memory root: none (remote-only)" : `Memory root (preserved): ${memoryRoot}`);
-  const companion = companionUpdatePlan({ installRoot, home });
-  log(companion
-    ? "Updating shared runtime, CLI, and installed macOS companion; memory and agent integrations are preserved"
-    : "Updating app and CLI only; memory, memory-root config, derived indexes remain unchanged; untouched managed integrations refresh (CLI policy changes only with explicit target flags)");
-  if (companion) {
-    log("macOS companion: wait for Saved, Quit from the menu bar before updating, then reopen after success. No automatic restart.");
-    if (!options.dryRun) checkCompanionUpdate(companion);
-  }
+  if (!options.reuseApp) assertNoStandaloneCompanion(home, appDir, "updating the CLI");
+  log("Updating app and CLI only; memory, memory-root config, derived indexes remain unchanged; untouched managed integrations refresh (CLI policy changes only with explicit target flags)");
   const policyPlan = await planRemoteAccessPolicy(cliConfigPath, options);
   logPolicyPlan(policyPlan);
   reportFilesystem({ policy: policyPlan, integrations: (previousManifest.integrations || []).filter(item => item && typeof item.path === "string"), existing: true });
@@ -447,7 +440,7 @@ async function updateExistingInstall({
   };
   // A reused runtime must prove the current readiness contract before its shim/manifest change.
   if (options.reuseApp) await verifyRuntime(appDir, "installed");
-  else await installApp({ source, ref, appDir, skipBuild: options.skipBuild, dependencies, companion, beforePublish: stagingDir => verifyRuntime(stagingDir, "candidate") });
+  else await installApp({ source, ref, appDir, skipBuild: options.skipBuild, dependencies, beforePublish: stagingDir => verifyRuntime(stagingDir, "candidate") });
   await mkdir(binDir, { recursive: true });
   await writeCliShim({ cliPath, appDir, cliConfigPath });
   await writeRemoteAccessPolicy(policyPlan);
@@ -683,7 +676,7 @@ function ensureNodeVersion() {
   if (!Number.isInteger(major) || major < 22) throw new Error(`Node >=22 is required. Current Node is ${process.version}. Install a recent Node first, then rerun the installer.`);
 }
 
-async function installApp({ source, ref, appDir, skipBuild, dependencies, companion, beforePublish }) {
+async function installApp({ source, ref, appDir, skipBuild, dependencies, beforePublish }) {
   await mkdir(path.dirname(appDir), { recursive: true });
   // Only delete scratch directories created by THIS invocation. Legacy fixed
   // app.installing/app.previous paths may contain user-configured preserved data.
@@ -732,17 +725,6 @@ async function installApp({ source, ref, appDir, skipBuild, dependencies, compan
 
     // Validate the new runtime selection, not package-local QMD in the old app.
     await beforePublish?.(stagingDir);
-
-    if (companion) {
-      commitCompanionUpdate(companion, stagingDir);
-      try {
-        const file = path.join(path.dirname(appDir), 'companion-retention-pending.json');
-        const receipt = JSON.parse(await readFile(file, 'utf8'));
-        pendingSoftware.push({ generation: receipt.generation });
-        await rm(file);
-      } catch (error) { log(`Companion software retention receipt unavailable: ${error.message}`); }
-      return;
-    }
 
     backupContainer = await mkdtemp(`${appDir}.previous-`);
     const backupDir = path.join(backupContainer, "app");

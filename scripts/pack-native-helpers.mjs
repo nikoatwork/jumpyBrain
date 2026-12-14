@@ -23,7 +23,7 @@ if not node or not qmd: raise RuntimeError('Provision Node and supported QMD bef
 for arch,node_arch in [('arm64','arm64'),('x86_64','x64')]:
     with tempfile.TemporaryDirectory(prefix='jumpybrain-native-release-') as folder:
         scratch=Path(folder)
-        app=install.build_app(repo,scratch,dict(node=node,qmd=qmd,runtimeRoot=str(repo),supportDirectory=str(scratch/'support')),reuse_artifact=True,architecture=arch)
+        app=install.build_app(repo,scratch,dict(node=node,qmd=qmd,runtimeRoot=str(repo),supportDirectory=str(scratch/'support')),architecture=arch)
         record=json.loads((app/'Contents/Resources/NativeBuild.json').read_text())
         code=scratch/'unsigned-helper';shutil.copy2(app/'Contents/MacOS/jumpyBrain',code)
         install.run('codesign','--remove-signature',code)

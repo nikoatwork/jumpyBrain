@@ -51,7 +51,6 @@
     "uninstall.sh",
     "scripts/public-install.mjs",
     "scripts/qmd-install-check.mjs",
-    "scripts/macos-companion.mjs",
     "scripts/remote-target-origin.mjs",
     "scripts/public-uninstall.mjs",
     "extensions.js",

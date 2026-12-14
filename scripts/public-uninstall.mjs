@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { readFile, rm, lstat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { classifyManifest, INSTALLER_NAME } from "./install-compatibility.mjs";
+import { assertNoStandaloneCompanion, classifyManifest, INSTALLER_NAME } from "./install-compatibility.mjs";
 
 async function main(argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
@@ -17,7 +17,7 @@ async function main(argv = process.argv.slice(2)) {
   const installRoot = path.resolve(expandHome(options.installRoot ?? path.join(home, ".jumpybrain"), home));
   const manifestPath = path.join(installRoot, "install-manifest.json");
   const manifest = await readManifest(manifestPath, { installRoot, home });
-  await assertNoDependentCompanion(home, manifest.appDir);
+  assertNoStandaloneCompanion(home, manifest.appDir, "uninstalling the CLI");
   if (options.deleteMemory && existsSync(manifest.memoryRoot)) await assertMemoryRootDeletable(manifest.memoryRoot);
   const engineRoot = path.join(installRoot, 'engines');
   let removeEngine = false;
@@ -90,21 +90,6 @@ async function main(argv = process.argv.slice(2)) {
   if (deletedMemory.length > 0) {
     console.log(options.dryRun ? "Would delete memory:" : "Memory deleted:");
     for (const item of deletedMemory) console.log(`- ${item}`);
-  }
-}
-
-async function assertNoDependentCompanion(home, appDir) {
-  if (process.platform !== "darwin") return;
-  const configPath = path.join(home, "Applications/jumpyBrain.app/Contents/Resources/Configuration.json");
-  if (!existsSync(configPath)) return;
-  let config;
-  try {
-    config = JSON.parse(await readFile(configPath, "utf8"));
-  } catch {
-    throw new Error("Cannot verify macOS companion runtime ownership. Remove the companion before uninstalling the CLI.");
-  }
-  if (typeof config?.runtimeRoot === "string" && path.resolve(config.runtimeRoot) === appDir) {
-    throw new Error("The macOS companion depends on this installed runtime. Wait for Saved, quit it, and run integrations/macos-companion/uninstall.py from the installed app directory before uninstalling the CLI.");
   }
 }
 

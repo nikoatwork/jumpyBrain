@@ -8,10 +8,7 @@ struct Configuration: Decodable {
     let memoryRoot: String
     var runtimeRoot: String
     let supportDirectory: String
-    let launchAgent: String
-    let label: String
     let port: Int
-    let revision: String
 }
 
 // Anonymous child pipes carry native capabilities (folder selection). Remote access
@@ -176,8 +173,6 @@ final class NativeBridge {
 
 private struct BrainProfile: Decodable {
     let name: String
-    let kind: String
-    let root: String?
 }
 
 private struct CompanionState: Decodable {
@@ -186,36 +181,14 @@ private struct CompanionState: Decodable {
     let active: BrainProfile?
 }
 
+// Internal host of the Electron app: Electron owns the menu bar, updates and login.
 final class Companion: NSObject, NSApplicationDelegate {
-    private let desktopHost = ProcessInfo.processInfo.arguments.contains("--desktop-host")
     private let desktopParent = getppid()
     private var parentTimer: Timer?
     private var config: Configuration!
-    private var statusItem: NSStatusItem!
-    // Desktop brain contours as an adaptive monochrome menu-bar template.
-    private lazy var brainIcon: NSImage? = {
-        guard let url = Bundle.main.url(forResource: "MenuBarBrain", withExtension: "png"),
-              let image = NSImage(contentsOf: url) else { return nil }
-        image.size = NSSize(width: 18, height: 18)
-        image.isTemplate = true
-        return image
-    }()
-    private let statusLine = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
-    private var openItem: NSMenuItem!
-    private var settingsItem: NSMenuItem!
-    private var memoryItem: NSMenuItem!
+    private var status = "Starting…"
     private var connectionState: CompanionState?
-    private var switching: Bool { connectionState?.phase == "preparing" }
     private var nativeBridge: NativeBridge?
-    private var restartItem: NSMenuItem!
-    private var loginItem: NSMenuItem!
-    private var updateItem: NSMenuItem!
-    private var checkUpdateItem: NSMenuItem!
-    private let updateStatus = NSMenuItem(title: "Updates: not checked", action: nil, keyEquivalent: "")
-    private var updateTimer: Timer?
-    private var updateCheck: Process?
-    private var updating = false
-    private var updateHandoffDirectory: URL?
     private var server: Process?
     private var output: FileHandle?
     private var errorPipe: Pipe?
@@ -223,14 +196,12 @@ final class Companion: NSObject, NSApplicationDelegate {
     private var healthTimer: Timer?
     private var signals: [DispatchSourceSignal] = []
     private var healthInFlight = false
-    private var ready = false
     private var stopping = false
     private var quitting = false
     private var lockFD: Int32 = -1
     private var ownsLock = false
     private var apiKey = ""
     private var startupTime = Date()
-    private var openWhenReady = false
     private var baseURL: String { "http://127.0.0.1:\(config.port)" }
     private var logURL: URL { URL(fileURLWithPath: config.supportDirectory).appendingPathComponent("server.log") }
     private let diagnosticSession = "d_" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -239,8 +210,8 @@ final class Companion: NSObject, NSApplicationDelegate {
     // credential frames never enter this snapshot or the support attachment.
     private func recordNativeDiagnostic(_ operation: String, _ code: String, exitCode: Int32? = nil) {
         guard config != nil else { return }
-        let operations = ["startup", "shutdown", "bridge", "update", "connection"]
-        let codes = ["none", "native_start_failed", "native_update_failed", "child_terminated", "bridge_lost", "unavailable", "normal"]
+        let operations = ["startup", "shutdown", "bridge", "connection"]
+        let codes = ["none", "native_start_failed", "child_terminated", "bridge_lost", "unavailable", "normal"]
         guard operations.contains(operation), codes.contains(code) else { return }
         let fm = FileManager.default, directory = URL(fileURLWithPath: config.supportDirectory)
         var parent = stat()
@@ -287,15 +258,15 @@ final class Companion: NSObject, NSApplicationDelegate {
         do {
             let url = Bundle.main.url(forResource: "Configuration", withExtension: "json")!
             config = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: url))
-            if desktopHost {
-                // The nested helper and runtime move with the enclosing app.
-                let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
-                config.runtimeRoot = resources.appendingPathComponent("runtime").path
-                guard desktopParent > 1 else { throw NSError(domain: "Companion", code: 3) }
-                parentTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-                    guard let self = self else { return }
-                    if getppid() != self.desktopParent { RunLoop.main.perform { NSApp.terminate(nil) } }
-                }
+            // The nested helper and runtime move with the enclosing app.
+            let resources = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            config.runtimeRoot = resources.appendingPathComponent("runtime").path
+            guard ProcessInfo.processInfo.arguments.contains("--desktop-host"), desktopParent > 1 else {
+                throw NSError(domain: "Companion", code: 3)
+            }
+            parentTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                guard let self = self else { return }
+                if getppid() != self.desktopParent { RunLoop.main.perform { NSApp.terminate(nil) } }
             }
             // Lock is NOT inherited by Node. A second app must never adopt/kill another server.
             lockFD = Darwin.open(config.supportDirectory + "/companion.lock", O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
@@ -309,14 +280,12 @@ final class Companion: NSObject, NSApplicationDelegate {
                   FileManager.default.fileExists(atPath: config.runtimeRoot + "/dist/cli.js") else {
                 throw NSError(domain: "Companion", code: 2, userInfo: [NSLocalizedDescriptionKey: "Installed runtime is missing. Repair the managed CLI installation before reopening jumpyBrain."])
             }
-            openWhenReady = ProcessInfo.processInfo.arguments.contains("--open-editor")
             apiKey = try String(contentsOfFile: config.supportDirectory + "/api-key", encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard apiKey.count == 64, apiKey.allSatisfy({ $0.isHexDigit }) else {
-                throw NSError(domain: "Companion", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing/invalid local key. Re-run install.py."])
+                throw NSError(domain: "Companion", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing/invalid local key."])
             }
             signal(SIGPIPE, SIG_IGN) // A closing child pipe must not terminate the app.
-            if !desktopHost { makeMenu() }
             prepareLog()
             for sig in [SIGTERM, SIGINT] {
                 signal(sig, SIG_IGN)
@@ -331,85 +300,17 @@ final class Companion: NSObject, NSApplicationDelegate {
             }
             startServer()
             healthTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkHealth() }
-            if !desktopHost {
-                checkForUpdates()
-                updateTimer = Timer.scheduledTimer(withTimeInterval: 6 * 60 * 60, repeats: true) { [weak self] _ in self?.checkForUpdates() }
-            }
         } catch {
-            showError("Could not start jumpyBrain", error.localizedDescription)
+            reportFailure()
             NSApp.terminate(nil)
         }
     }
 
-    private func makeMenu() {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        statusLine.isEnabled = false
-        menu.addItem(statusLine)
-        menu.addItem(.separator())
-        openItem = add(menu, "Open Editor in Chrome", #selector(openEditor), "o")
-        settingsItem = add(menu, "Settings…", #selector(openSettings), ",")
-        menu.addItem(.separator())
-        let appItem = NSMenuItem(title: "App", action: nil, keyEquivalent: "")
-        let appMenu = NSMenu()
-        appMenu.autoenablesItems = false
-        appItem.submenu = appMenu
-        menu.addItem(appItem)
-        loginItem = add(appMenu, "Start at Login", #selector(toggleLogin))
-        updateLoginState()
-        updateStatus.isEnabled = false
-        appMenu.addItem(updateStatus)
-        checkUpdateItem = add(appMenu, "Check for Updates", #selector(checkForUpdates))
-        updateItem = add(appMenu, "Update jumpyBrain…", #selector(updateApp))
-        let build = NSMenuItem(title: "Version \(config.revision) (beta)", action: nil, keyEquivalent: "")
-        build.isEnabled = false
-        appMenu.addItem(build)
-
-        let troubleshootingItem = NSMenuItem(title: "Troubleshooting", action: nil, keyEquivalent: "")
-        let troubleshootingMenu = NSMenu()
-        troubleshootingMenu.autoenablesItems = false
-        troubleshootingItem.submenu = troubleshootingMenu
-        menu.addItem(troubleshootingItem)
-        restartItem = add(troubleshootingMenu, "Restart Server…", #selector(restartServer))
-        memoryItem = add(troubleshootingMenu, "Open Memory Folder", #selector(openMemory))
-        _ = add(troubleshootingMenu, "Show Logs", #selector(showLogs))
-        menu.addItem(.separator())
-        _ = add(menu, "Quit jumpyBrain", #selector(quit), "q")
-        statusItem.menu = menu
-        setStatus("Starting…", healthy: false)
-    }
-
-    private func add(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String = "") -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-        item.target = self
-        menu.addItem(item)
-        return item
-    }
-
-    private func setStatus(_ text: String, healthy: Bool) {
-        ready = healthy
-        if statusLine.title != text && connectionState == nil {
+    private func setStatus(_ text: String) {
+        if status != text && connectionState == nil {
             if let line = "\(Date().ISO8601Format()) companion: \(text)\n".data(using: .utf8) { appendPrivateLog(line) }
         }
-        statusLine.title = text
-        let connected = healthy && (connectionState == nil || connectionState?.health == "connected")
-        if let image = brainIcon {
-            image.accessibilityDescription = "jumpyBrain: \(text)"
-            statusItem?.button?.image = image
-        } else {
-            // Older/minimal bundles can still start without the artwork resource.
-            statusItem?.button?.image = NSImage(systemSymbolName: connected ? "brain" : "exclamationmark.circle", accessibilityDescription: "jumpyBrain: \(text)")
-            statusItem?.button?.image?.isTemplate = true
-        }
-        statusItem?.button?.toolTip = "jumpyBrain — \(text)"
-        openItem?.isEnabled = healthy && !stopping && !updating
-        settingsItem?.isEnabled = healthy && !stopping && !updating
-        memoryItem?.isEnabled = healthy && connectionState?.active?.kind == "local" && !stopping && !updating && !switching
-        restartItem?.isEnabled = !stopping && !updating && !switching
-        updateItem?.isEnabled = !stopping && !updating
-        checkUpdateItem?.isEnabled = !stopping && !updating && updateCheck == nil
-        loginItem?.isEnabled = !stopping && !updating
+        status = text
     }
 
     private func prepareLog() {
@@ -450,10 +351,10 @@ final class Companion: NSObject, NSApplicationDelegate {
         for key in ["JUMPYBRAIN_INDEX_TIMEOUT_MS", "JUMPYBRAIN_MODEL_DIRECTORY"] {
             if let value = ProcessInfo.processInfo.environment[key] { p.environment?[key] = value }
         }
-        if desktopHost, let instance = ProcessInfo.processInfo.environment["JUMPYBRAIN_DESKTOP_INSTANCE"] {
+        if let instance = ProcessInfo.processInfo.environment["JUMPYBRAIN_DESKTOP_INSTANCE"] {
             p.environment?["JUMPYBRAIN_DESKTOP_INSTANCE"] = instance
         }
-        if desktopHost, ProcessInfo.processInfo.environment["JUMPYBRAIN_READINESS_ONLY"] == "1" {
+        if ProcessInfo.processInfo.environment["JUMPYBRAIN_READINESS_ONLY"] == "1" {
             p.environment?["JUMPYBRAIN_READINESS_ONLY"] = "1"
         }
         p.standardInput = FileHandle.nullDevice
@@ -470,11 +371,11 @@ final class Companion: NSObject, NSApplicationDelegate {
     private func startServer() {
         guard !quitting, server == nil else { return }
         stopping = false
-        setStatus("Starting…", healthy: false)
+        setStatus("Starting…")
         // A bind probe catches normal conflicts; successful authenticated health below
         // still requires our child to be alive. Never attach to an existing service.
         guard portIsAvailable() else {
-            setStatus("Port \(config.port) is busy — stop jbl-serve first", healthy: false)
+            setStatus("Port \(config.port) is busy — stop jbl-serve first")
             return
         }
         let gateway = config.runtimeRoot + "/integrations/macos-companion/gateway.mjs"
@@ -495,7 +396,7 @@ final class Companion: NSObject, NSApplicationDelegate {
             guard let self = self, let p = p, self.server === p else { return }
             if !self.stopping { self.recordNativeDiagnostic("bridge", "bridge_lost") }
             if p.isRunning { p.terminate() }
-            self.setStatus("Native connection service unavailable — restart server", healthy: false)
+            self.setStatus("Native connection service unavailable — restart server")
         }
         nativeBridge = bridge
         p.terminationHandler = { [weak self] child in
@@ -508,7 +409,7 @@ final class Companion: NSObject, NSApplicationDelegate {
                 self.nativeBridge = nil
                 self.connectionState = nil
                 self.server = nil
-                if !self.stopping { self.setStatus("Server stopped (\(child.terminationStatus)) — see logs", healthy: false) }
+                if !self.stopping { self.setStatus("Server stopped (\(child.terminationStatus)) — see logs") }
             }
         }
         do {
@@ -526,8 +427,8 @@ final class Companion: NSObject, NSApplicationDelegate {
             recordNativeDiagnostic("startup", "native_start_failed")
             nativeBridge = nil
             server = nil
-            setStatus("Could not start server — see logs", healthy: false)
-            showError("Could not start server", error.localizedDescription)
+            setStatus("Could not start server — see logs")
+            reportFailure()
         }
     }
 
@@ -564,9 +465,8 @@ final class Companion: NSObject, NSApplicationDelegate {
                 guard self.server === child, child.isRunning, !self.stopping, !self.quitting else { return }
                 if ok, let state = state {
                     self.present(state)
-                    if self.openWhenReady { self.openWhenReady = false; self.openEditor() }
                 } else if Date().timeIntervalSince(self.startupTime) > 15 {
-                    self.setStatus("Server not responding — see logs", healthy: false)
+                    self.setStatus("Server not responding — see logs")
                 }
             }
         }.resume()
@@ -584,14 +484,13 @@ final class Companion: NSObject, NSApplicationDelegate {
         // Profile names are untrusted display text, not log messages.
         let label = state.active?.name.replacingOccurrences(of: "\n", with: " ") ?? "Selected brain"
         let text = "\(label) · \(suffix)" + (state.phase == "preparing" ? " · Switching…" : "")
-        setStatus(text, healthy: true)
-        // Editor and Settings stay enabled when only the selected target is offline.
+        setStatus(text)
     }
 
     // Stop only Process instances we created; never kill by port/name/stale PID.
     private func stopServer(_ completion: @escaping () -> Void) {
         stopping = true
-        setStatus("Stopping…", healthy: false)
+        setStatus("Stopping…")
         nativeBridge?.stop()
         nativeBridge = nil
         let children = [server].compactMap { $0 }.filter { $0.isRunning }
@@ -606,283 +505,8 @@ final class Companion: NSObject, NSApplicationDelegate {
         wait()
     }
 
-    @objc private func openEditor() {
-        guard ready else { openWhenReady = true; return }
-        openBrowser("/")
-    }
-
-    @objc private func openSettings() {
-        guard ready else { return }
-        openBrowser("/settings")
-    }
-
-    private func openBrowser(_ path: String) {
-        // Gateway consumes/removes the control fragment in an HttpOnly-cookie
-        // handshake. Remote credentials never enter the browser.
-        let url = URL(string: baseURL + path + "#companion=" + apiKey)!
-        guard let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome") else {
-            showError("Google Chrome not found", "Install Chrome, then choose Open Editor again.")
-            return
-        }
-        let options = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open([url], withApplicationAt: chrome, configuration: options) { _, error in
-            if let error = error { DispatchQueue.main.async { self.showError("Could not open Chrome", error.localizedDescription) } }
-        }
-    }
-
-    @objc private func restartServer() {
-        guard !switching else { return }
-        guard server == nil || confirm("Restart local server?", "Wait for “Saved” in Chrome first. Browser-only drafts cannot be saved while the server is restarting.", "Restart") else { return }
-        stopServer { [weak self] in self?.server = nil; self?.startServer() }
-    }
-
-    private var installRoot: URL { URL(fileURLWithPath: config.runtimeRoot).deletingLastPathComponent() }
-
-    // Maintenance must not inherit the local server key or remote credentials.
-    private var maintenanceEnvironment: [String: String] {
-        ["HOME": FileManager.default.homeDirectoryForCurrentUser.path,
-         "PATH": "\(URL(fileURLWithPath: config.node).deletingLastPathComponent().path):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-         "LANG": "en_US.UTF-8"]
-    }
-
-    @objc private func checkForUpdates() {
-        guard updateCheck == nil, !updating, !quitting else { return }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: config.node)
-        p.arguments = [Bundle.main.resourceURL!.appendingPathComponent("update-check.mjs").path, installRoot.path]
-        p.environment = maintenanceEnvironment
-        p.currentDirectoryURL = URL(fileURLWithPath: config.supportDirectory)
-        p.standardInput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        updateCheck = p
-        updateStatus.title = "Checking for updates…"
-        checkUpdateItem.isEnabled = false
-        p.terminationHandler = { [weak self] child in
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            DispatchQueue.main.async {
-                guard let self = self, self.updateCheck === child else { return }
-                self.updateCheck = nil
-                guard !self.updating, !self.quitting else { return }
-                let status = child.terminationStatus == 0 ? json?["status"] as? String : nil
-                self.updateStatus.title = status == "available" ? "Update available" : status == "current" ? "Up to date" : "Updates: unable to check"
-                self.updateItem.title = status == "available" ? "Update jumpyBrain… (available)" : "Update jumpyBrain…"
-                self.checkUpdateItem.isEnabled = !self.stopping
-            }
-        }
-        do { try p.run() } catch {
-            updateCheck = nil
-            updateStatus.title = "Updates: unable to check"
-            checkUpdateItem.isEnabled = true
-        }
-    }
-
-    @objc private func updateApp() {
-        guard !updating, !stopping, !quitting else { return }
-        let fm = FileManager.default
-        let directory = URL(fileURLWithPath: config.supportDirectory).appendingPathComponent("update-" + UUID().uuidString)
-        do {
-            guard fm.fileExists(atPath: installRoot.appendingPathComponent("install-manifest.json").path) else {
-                throw NSError(domain: "Companion", code: 3, userInfo: [NSLocalizedDescriptionKey: "Updating requires a managed CLI installation."])
-            }
-            try fm.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
-            let helper = directory.appendingPathComponent("menu-update.mjs")
-            try fm.copyItem(at: Bundle.main.resourceURL!.appendingPathComponent("menu-update.mjs"), to: helper)
-            let label = "local.jumpybrain.updater." + directory.lastPathComponent
-            let request: [String: Any] = ["parentPid": ProcessInfo.processInfo.processIdentifier,
-                "installRoot": installRoot.path, "appPath": Bundle.main.bundlePath,
-                "home": fm.homeDirectoryForCurrentUser.path, "node": config.node, "qmd": config.qmd,
-                "launchdLabel": label]
-            let requestURL = directory.appendingPathComponent("request.json")
-            try JSONSerialization.data(withJSONObject: request).write(to: requestURL, options: .atomic)
-            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: requestURL.path)
-            let job = directory.appendingPathComponent("update.plist")
-            let launchLog = directory.appendingPathComponent("launcher.log")
-            fm.createFile(atPath: launchLog.path, contents: nil, attributes: [.posixPermissions: 0o600])
-            let plist: [String: Any] = ["Label": label,
-                "ProgramArguments": [config.node, helper.path, requestURL.path],
-                "RunAtLoad": true, "KeepAlive": false, "ProcessType": "Background",
-                "LimitLoadToSessionType": "Aqua", "WorkingDirectory": directory.path,
-                "EnvironmentVariables": maintenanceEnvironment,
-                "StandardOutPath": launchLog.path, "StandardErrorPath": launchLog.path]
-            try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0).write(to: job, options: .atomic)
-            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: job.path)
-            updating = true
-            updateItem.title = "Starting updater…"
-            setStatus(statusLine.title, healthy: ready)
-            updateHandoffDirectory = directory
-            // A separate launchd job survives shutdown of the companion's job;
-            // ordinary child processes can be killed with the app's process group.
-            let launcher = Process()
-            launcher.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-            launcher.arguments = ["bootstrap", "gui/\(getuid())", job.path]
-            launcher.environment = maintenanceEnvironment
-            launcher.standardInput = FileHandle.nullDevice
-            launcher.standardOutput = FileHandle.nullDevice
-            launcher.standardError = FileHandle.nullDevice
-            launcher.terminationHandler = { [weak self] child in
-                DispatchQueue.main.async {
-                    guard let self = self, !self.quitting, self.updateHandoffDirectory == directory else { return }
-                    if child.terminationStatus != 0 {
-                        self.updateHandoffFailed(directory, "Could not launch the background updater. The app is still running; check companion logs and try again.")
-                    }
-                }
-            }
-            try launcher.run()
-            waitForUpdater(directory, deadline: Date().addingTimeInterval(20))
-        } catch { updateHandoffFailed(directory, error.localizedDescription) }
-    }
-
-    private func waitForUpdater(_ directory: URL, deadline: Date) {
-        guard updating, !quitting, updateHandoffDirectory == directory else { return }
-        guard Date() < deadline else {
-            updateHandoffFailed(directory, "The background updater did not acknowledge the update in time. The app is still running; try again.")
-            return
-        }
-        let fm = FileManager.default
-        if fm.fileExists(atPath: directory.appendingPathComponent("cancelled").path) {
-            updateHandoffFailed(directory, "The updater was cancelled. The app is still running.")
-            return
-        }
-        if fm.fileExists(atPath: directory.appendingPathComponent("ready").path) {
-            do {
-                let proceed = directory.appendingPathComponent("proceed")
-                if !fm.fileExists(atPath: proceed.path) {
-                    try "update\n".write(to: proceed, atomically: true, encoding: .utf8)
-                }
-                if let data = try? Data(contentsOf: directory.appendingPathComponent("acknowledged")),
-                   let ack = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                   let pid = ack["pid"] as? Int32, let expires = ack["expires"] as? Double,
-                   pid > 1, expires > Date().timeIntervalSince1970 * 1000, Darwin.kill(pid, 0) == 0 {
-                    // A live runner has acknowledged this attempt. Clicking Update
-                    // is authorization; do not show a second save/quit confirmation.
-                    RunLoop.main.perform {
-                        guard self.updateHandoffDirectory == directory, !self.quitting else { return }
-                        guard !fm.fileExists(atPath: directory.appendingPathComponent("cancelled").path),
-                              expires > Date().timeIntervalSince1970 * 1000, Darwin.kill(pid, 0) == 0 else {
-                            self.updateHandoffFailed(directory, "The updater stopped before shutdown. The app is still running.")
-                            return
-                        }
-                        self.updateHandoffDirectory = nil
-                        NSApp.terminate(nil)
-                    }
-                    return
-                }
-            } catch { updateHandoffFailed(directory, error.localizedDescription); return }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in self?.waitForUpdater(directory, deadline: deadline) }
-    }
-
-    private func updateHandoffFailed(_ directory: URL, _ message: String) {
-        recordNativeDiagnostic("update", "native_update_failed")
-        updateHandoffDirectory = nil
-        try? "cancelled\n".write(to: directory.appendingPathComponent("cancelled"), atomically: true, encoding: .utf8)
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent("proceed"))
-        // Revocation prevents a late runner from treating a later ordinary quit as
-        // permission to update. Leave claimed directories for timeout diagnostics.
-        // Revoke before unloading: even a late runner cannot use an ordinary
-        // later Quit as update authorization. Also unload jobs whose Node failed
-        // to start, since those have no runner to clean themselves up.
-        let cleanup = Process()
-        cleanup.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        cleanup.arguments = ["bootout", "gui/\(getuid())/local.jumpybrain.updater.\(directory.lastPathComponent)"]
-        cleanup.environment = maintenanceEnvironment
-        cleanup.standardInput = FileHandle.nullDevice
-        cleanup.standardOutput = FileHandle.nullDevice
-        cleanup.standardError = FileHandle.nullDevice
-        cleanup.terminationHandler = { child in
-            guard child.terminationStatus == 0 else { return }
-            for name in ["request.json", "update.plist", "menu-update.mjs"] {
-                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
-            }
-        }
-        // Give a cancelling runner a short grace period to flush its failure
-        // result and clean up itself; bootout otherwise kills it mid-write.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { try? cleanup.run() }
-        if let line = "Update handoff failed: \(message)\nDiagnostics: \(directory.path)\n".data(using: .utf8) {
-            try? output?.write(contentsOf: line)
-        }
-        updating = false
-        updateItem?.title = "Update jumpyBrain…"
-        if updateCheck == nil { updateStatus.title = "Updates: not checked" }
-        setStatus(statusLine.title, healthy: ready)
-        showError("Could not start update", message)
-    }
-
-    @objc private func openMemory() {
-        guard ready, !stopping, !switching, let child = server, child.isRunning else { return }
-        // Recheck, rather than opening a stale local root after a browser switch.
-        URLSession.shared.dataTask(with: controlRequest("/companion/state", timeout: 4)) { [weak self] data, response, error in
-            let state = data.flatMap { try? JSONDecoder().decode(CompanionState.self, from: $0) }
-            DispatchQueue.main.async {
-                guard let self = self, self.server === child, !self.stopping, !self.quitting,
-                      error == nil, (response as? HTTPURLResponse)?.statusCode == 200,
-                      let state = state, state.active?.kind == "local", let root = state.active?.root else { return }
-                var directory: ObjCBool = false
-                if FileManager.default.fileExists(atPath: root, isDirectory: &directory), directory.boolValue {
-                    NSWorkspace.shared.open(URL(fileURLWithPath: root))
-                }
-            }
-        }.resume()
-    }
-    @objc private func showLogs() { NSWorkspace.shared.activateFileViewerSelecting([logURL]) }
-    @objc private func quit() { NSApp.terminate(nil) }
-
-    private func updateLoginState() {
-        loginItem.state = FileManager.default.fileExists(atPath: config.launchAgent) ? .on : .off
-    }
-
-    @objc private func toggleLogin() {
-        do {
-            let fm = FileManager.default
-            if fm.fileExists(atPath: config.launchAgent) {
-                // Don't bootout the running GUI. Removing the plist disables the NEXT login.
-                try fm.removeItem(atPath: config.launchAgent)
-            } else {
-                let plist: [String: Any] = [
-                    "Label": config.label,
-                    "ProgramArguments": [Bundle.main.executablePath!],
-                    "RunAtLoad": true,
-                    "KeepAlive": false,
-                    "ProcessType": "Interactive",
-                    "LimitLoadToSessionType": "Aqua",
-                    "AssociatedBundleIdentifiers": ["local.jumpybrain.companion"],
-                    "StandardOutPath": config.supportDirectory + "/companion.log",
-                    "StandardErrorPath": config.supportDirectory + "/companion.log"
-                ]
-                let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-                try fm.createDirectory(at: URL(fileURLWithPath: config.launchAgent).deletingLastPathComponent(), withIntermediateDirectories: true)
-                try data.write(to: URL(fileURLWithPath: config.launchAgent), options: .atomic)
-                try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: config.launchAgent)
-            }
-            updateLoginState()
-        } catch { showError("Could not change login setting", error.localizedDescription) }
-    }
-
-    private func confirm(_ title: String, _ text: String, _ action: String) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = text
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: action)
-        return alert.runModal() == .alertSecondButtonReturn
-    }
-
-    private func showError(_ title: String, _ text: String) {
-        if desktopHost { fputs("jumpyBrain internal host failed; see private diagnostics.\n", stderr); return }
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = text
-        alert.runModal()
-    }
-
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        openEditor()
-        return false
+    private func reportFailure() {
+        fputs("jumpyBrain internal host failed; see private diagnostics.\n", stderr)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -891,8 +515,6 @@ final class Companion: NSObject, NSApplicationDelegate {
         quitting = true
         parentTimer?.invalidate()
         healthTimer?.invalidate()
-        updateTimer?.invalidate()
-        if let check = updateCheck, check.isRunning { check.terminate() }
         stopServer { NSApp.reply(toApplicationShouldTerminate: true) }
         return .terminateLater
     }
