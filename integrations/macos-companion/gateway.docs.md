@@ -4,7 +4,7 @@ Select checks using [the testing guide](../../docs/testing.md); [WebSocket/edito
 
 ## Responsibilities
 
-The native menu-bar button uses bundled `MenuBarBrain.png`, generated from `MenuBarBrain.svg`: the Electron brain contours as a transparent monochrome outline at 18 points. AppKit template rendering adapts it to light/dark menu bars. Health remains explicit in the tooltip and menu status. Minimal/older bundles fall back to system symbols. The native installer copies this resource independently of executable reuse.
+The Electron menu-bar icon is `MenuBarBrain.png`, generated from `MenuBarBrain.svg`: the brain contours as a transparent monochrome outline at 18 points.
 
 Support diagnostics use private schema stores under `<support>/diagnostics/{gateway,electron}` (seven-day/10 MiB per store, ten 1 MiB segments, bounded queues). The owned local server exposes its store in process; a remote profile never supplies server filesystem evidence. Authenticated same-origin `GET /companion/diagnostics` uses existing generation/tab admission for browsers, pins active scope during collection, and returns sanitized source snapshots plus runtime/editor fingerprints. Cache entries are brain/generation scoped for two seconds. No arbitrary path/log reader, public hosted log endpoint, memory/index mutation, or provider execution.
 
@@ -83,7 +83,7 @@ GET `/memories/all/files` is an observational canonical metadata listing forward
 
 Owned local engines use the same host automatic incremental index lifecycle as hosted servers: startup, coalesced confirmed writes and five-minute external-write reconciliation. The gateway no longer disables local maintenance; stopping/switching away from the owned engine cancels its scheduler and drains work. Remote profiles never acquire a client-created maintenance timer or an implicit index mutation; target permissions and server policy still apply. No process-global/default CLI root is retargeted.
 
-The bundled Swift helper runs with `--desktop-host`: no separate menu/update/login UI, runtime resolved within the enclosing app, and a parent watchdog. Electron verifies its fresh host-instance identifier in authenticated gateway state; an existing service is never adopted. Standalone mode remains for legacy installations and maintenance.
+The bundled Swift helper runs only with `--desktop-host` under a live parent: no menu/update/login UI, runtime resolved within the enclosing app, and a parent watchdog. Electron verifies its fresh host-instance identifier in authenticated gateway state; an existing service is never adopted.
 
 Native-only POST `/companion/shutdown` with `{action: "prepare"}` reuses the registered-tab save/acknowledgement barrier and request drain. Success returns an opaque `id` and holds admission closed without changing the selected brain or generation. `{action: "cancel", id}` releases that freeze; a 30-second lease also releases an abandoned prepared shutdown. Failure keeps the service available. Ordinary browser sessions cannot invoke this lifecycle control. After window-close guards and diagnostic flushing, native `{action: "commit", id}` must revalidate the live lease and permanently fence admission before the parent stops its host. An expired lease blocks shutdown; the user can retry Quit.
 

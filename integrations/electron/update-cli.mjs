@@ -14,7 +14,7 @@ export async function pairedInstallation({ home, installRoot, source, ref, platf
   try { await regular(appPath, { directory: true }); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
   const { stdout } = await execute('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { timeout: 10000 });
-  if (stdout.trim() !== 'local.jumpybrain.desktop') return null; // Legacy companion keeps its existing installer.
+  if (stdout.trim() !== 'local.jumpybrain.desktop') return null; // The installer refuses a legacy companion's runtime.
   const policy = await cliPolicy(home);
   // Release installs follow published releases and carry no ref (`jumpybrain update` passes ''); source installs track master.
   const defaultPolicy = ref == null || ref === '' || ['master', 'refs/heads/master'].includes(ref);

@@ -89,9 +89,9 @@ test("local pack validation reports missing and stale pre-refactor files", () =>
 // Keep this list independent of the validator so an omitted assertion fails.
 for (const resource of [
   "install.sh", "uninstall.sh", "scripts/public-install.mjs", "scripts/public-uninstall.mjs",
-  "scripts/macos-companion.mjs", "scripts/qmd-install-check.mjs", "scripts/remote-target-origin.mjs",
-  ...["Companion.swift", "install.py", "update.py", "uninstall.py", "lifecycle.py",
-    "menu-update.mjs", "update-check.mjs", "gateway.mjs", "extensions-gateway.mjs", "connections.mjs", "switch-coordinator.mjs"]
+  "scripts/qmd-install-check.mjs", "scripts/remote-target-origin.mjs",
+  ...["Companion.swift", "install.py", "lifecycle.py",
+    "gateway.mjs", "extensions-gateway.mjs", "connections.mjs", "switch-coordinator.mjs"]
     .map((file) => `integrations/macos-companion/${file}`),
 ]) {
   test(`local pack rejects omission of indispensable resource ${resource}`, () => {

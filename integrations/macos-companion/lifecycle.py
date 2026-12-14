@@ -9,8 +9,10 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -19,10 +21,6 @@ QUIT_MESSAGE = 'Wait for “Saved” in Chrome, then Quit jumpyBrain from its me
 
 
 class SafetyError(RuntimeError):
-    pass
-
-
-class NotOwned(SafetyError):
     pass
 
 
@@ -62,7 +60,7 @@ def validate_runtime(runtime, require_companion_source=True):
     if require_companion_source:
         source = runtime / "integrations/macos-companion"
         for helper in ("Companion.swift", "gateway.mjs", "extensions-gateway.mjs", "connections.mjs", "switch-coordinator.mjs",
-                       "menu-update.mjs", "update-check.mjs", "install.py", "update.py", "uninstall.py", "lifecycle.py"):
+                       "install.py", "lifecycle.py"):
             regular(source / helper)
     return package
 
@@ -93,7 +91,7 @@ def inspect_companion(install_root, home):
     """Read-only ownership detection. A custom root never claims a legacy app."""
     app = app_path(home)
     if not os.path.lexists(app):
-        raise NotOwned(f"No companion at {app}")
+        raise SafetyError(f"No companion at {app}")
     if app.is_symlink() or not app.is_dir():
         raise SafetyError(f"Refusing non-directory/symlink companion {app}")
     try:
@@ -101,16 +99,16 @@ def inspect_companion(install_root, home):
     except (OSError, ValueError, plistlib.InvalidFileException) as error:
         raise SafetyError(f"Cannot validate companion bundle: {error}") from error
     if not isinstance(info, dict) or info.get("CFBundleIdentifier") != LABEL:
-        raise NotOwned(f"Unrelated app at {app}")
+        raise SafetyError(f"Unrelated app at {app}")
     config = read_json(app / "Contents/Resources/Configuration.json")
     # A valid explicit runtime binding takes precedence over all legacy heuristics.
     if "runtimeRoot" in config:
         runtime = absolute(config["runtimeRoot"], "runtimeRoot")
         if runtime != install_root / "app":
-            raise NotOwned(f"Companion belongs to a different runtime: {runtime}")
+            raise SafetyError(f"Companion belongs to a different runtime: {runtime}")
     else:
         if install_root != home / ".jumpybrain":
-            raise NotOwned("Legacy companion migration is only allowed for the default ~/.jumpybrain install")
+            raise SafetyError("Legacy companion migration is only allowed for the default ~/.jumpybrain install")
         snapshot = app / "Contents/Resources/runtime"
         if read_json(snapshot / "package.json").get("name") != "jumpybrain":
             raise SafetyError("Legacy companion snapshot is not a jumpybrain runtime")
@@ -138,6 +136,28 @@ def inspect_companion(install_root, home):
         if not isinstance(job, dict) or job.get("Label") != LABEL or job.get("ProgramArguments") != [str(app / "Contents/MacOS/jumpyBrain")]:
             raise SafetyError(f"Refusing unrelated LaunchAgent {agent}")
     return config
+
+
+def owned_loaded_job(app, agent):
+    """launchctl's diagnostic format is not an ownership API: reject ambiguity.
+
+    Only explicit service absence or exact top-level origin/program fields are
+    accepted. Unknown command failures and changed output formats fail closed.
+    """
+    target = f"gui/{os.getuid()}/{LABEL}"
+    result = subprocess.run(["launchctl", "print", target], capture_output=True, text=True,
+                            env={**os.environ, "LC_ALL": "C"})
+    if result.returncode:
+        if (result.returncode == 113 and "Could not find service" in result.stderr
+                and f'"{LABEL}"' in result.stderr):
+            return None
+        raise SafetyError("Cannot prove the loaded companion job's ownership; launchctl inspection failed")
+    def field(name):
+        return re.findall(r"^\t" + re.escape(name) + r" = (.*)$", result.stdout, re.MULTILINE)
+    if (field("path") != [str(agent)] or field("program") != [str(app / "Contents/MacOS/jumpyBrain")]
+            or field("type") != ["LaunchAgent"]):
+        raise SafetyError("Refusing an unrelated or ambiguous loaded LaunchAgent")
+    return target
 
 
 def validate_key(support):
@@ -175,13 +195,6 @@ def companion_lock(support, create=False):
         yield
     finally:
         os.close(fd)
-
-
-def preflight(install_root, home):
-    config = inspect_companion(install_root, home)
-    validate_manifest(install_root)
-    validate_key(Path(config["supportDirectory"]))
-    return config
 
 
 def cleanup(path):

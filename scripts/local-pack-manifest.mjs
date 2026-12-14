@@ -65,7 +65,6 @@ export const requiredLocalPackFiles = Object.freeze([
   "package/scripts/public-install.mjs",
   "package/scripts/public-uninstall.mjs",
   "package/integrations/macos-companion/Companion.swift",
-  "package/integrations/macos-companion/uninstall.py",
   "package/docs/logseq-migration.md",
   "package/docs/obsidian-migration.md",
   ...moduleFiles("app", "migration", "obsidian-discovery"),
@@ -81,13 +80,9 @@ export const requiredLocalPackFiles = Object.freeze([
   ...moduleFiles("core", "migration", "body"),
   "package/scripts/remote-target-origin.mjs",
   "package/scripts/qmd-install-check.mjs",
-  "package/scripts/macos-companion.mjs",
   "package/scripts/multiplayer-upgrade.mjs",
-  "package/integrations/macos-companion/update.py",
   "package/integrations/macos-companion/lifecycle.py",
   "package/integrations/macos-companion/install.py",
-  "package/integrations/macos-companion/menu-update.mjs",
-  "package/integrations/macos-companion/update-check.mjs",
   "package/integrations/macos-companion/gateway.mjs",
   "package/integrations/macos-companion/extensions-gateway.mjs",
   "package/integrations/macos-companion/live-gateway.mjs",
@@ -182,7 +177,7 @@ export const forbiddenLocalPackPathPrefixes = Object.freeze([...staleTopLevelDis
 export const forbiddenLocalPackFiles = Object.freeze([
   ...moduleFiles("package-info"),
   ...staleServerProtocolModules.flatMap((name) => moduleFiles("server", name)),
-  ...['test_update.py', 'test_connections_native.py', 'smoke.py', 'smoke_menu_update.py'].map(file => `package/integrations/macos-companion/${file}`),
+  ...['test_connections_native.py', 'smoke.py', 'smoke_menu_update.py'].map(file => `package/integrations/macos-companion/${file}`),
 ]);
 
 export function validateLocalPackFiles(files) {

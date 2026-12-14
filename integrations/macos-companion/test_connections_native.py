@@ -2,7 +2,7 @@
 """Disposable macOS native connection regressions; no app install or login changes.
 
 Compile a COPY of Companion.swift, replacing only its top-level app entrypoint.
-Production bridge and menu methods remain intact. A cold Swift module cache can
+Production bridge, diagnostics and log methods remain intact. A cold Swift module cache can
 take minutes. Remote access keys live in the runtime's ~/.config/jumpybrain/.env
 (see test/env-file-credentials.test.js); the native host must hold no Keychain code
 and must reject the removed get/set/delete bridge operations.
@@ -23,133 +23,12 @@ HERE = Path(__file__).resolve().parent
 
 HARNESS = r'''
 extension Companion {
-    func fixtureMenu(_ directory: String) {
+    func fixtureHost(_ directory: String) {
         config = Configuration(node: "/unused", qmd: "/unused", memoryRoot: directory,
-            runtimeRoot: directory, supportDirectory: directory,
-            launchAgent: directory + "/never-created.plist", label: "fixture", port: 3787,
-            revision: "fixture")
-        makeMenu()
-        defer { NSStatusBar.system.removeStatusItem(statusItem) }
+            runtimeRoot: directory, supportDirectory: directory, port: 3787)
         func check(_ value: Bool, _ message: String) {
-            if !value { fputs("Menu assertion: " + message + "\n", stderr); exit(1) }
+            if !value { fputs("Host assertion: " + message + "\n", stderr); exit(1) }
         }
-        guard let menu = statusItem.menu,
-              let appMenu = menu.items.first(where: { $0.title == "App" })?.submenu,
-              let troubleshootingMenu = menu.items.first(where: { $0.title == "Troubleshooting" })?.submenu else {
-            check(false, "required submenus exist"); return
-        }
-        func titles(_ menu: NSMenu) -> [String] {
-            menu.items.map { $0.isSeparatorItem ? "---" : $0.title }
-        }
-        check(titles(menu) == ["Starting…", "---", "Open Editor in Chrome", "Settings…", "---",
-                               "App", "Troubleshooting", "---", "Quit jumpyBrain"], "compact top-level order")
-        check(titles(appMenu) == ["Start at Login", "Updates: not checked", "Check for Updates",
-                                  "Update jumpyBrain…", "Version fixture (beta)"], "App submenu order")
-        check(titles(troubleshootingMenu) == ["Restart Server…", "Open Memory Folder", "Show Logs"],
-              "Troubleshooting submenu order")
-        check(!menu.autoenablesItems && !appMenu.autoenablesItems && !troubleshootingMenu.autoenablesItems,
-              "explicit enabled state on every menu")
-        let build = appMenu.items.last!
-        let logs = troubleshootingMenu.items.last!
-        let quitItem = menu.items.last!
-        let actions: [(NSMenuItem, Selector, String)] = [
-            (openItem, #selector(openEditor), "o"), (settingsItem, #selector(openSettings), ","),
-            (loginItem, #selector(toggleLogin), ""), (checkUpdateItem, #selector(checkForUpdates), ""),
-            (updateItem, #selector(updateApp), ""), (restartItem, #selector(restartServer), ""),
-            (memoryItem, #selector(openMemory), ""), (logs, #selector(showLogs), ""),
-            (quitItem, #selector(quit), "q")]
-        for (item, action, key) in actions {
-            check(item.action == action && item.target as? Companion === self && item.keyEquivalent == key,
-                  "action target/shortcut: " + item.title)
-        }
-        let allItems = menu.items + appMenu.items + troubleshootingMenu.items
-        check(!allItems.contains { $0.title.contains("127.0.0.1") || $0.title.contains("localhost") ||
-                                   $0.title == "Brain Connections" || $0.title.contains("Refresh Search Index") },
-              "no loopback address or obsolete native controls")
-        check(loginItem.state == .off, "absent fixture login item is unchecked")
-
-        // Decode production-shaped payloads: effective access (the server role) is
-        // browser/gateway presentation, not a reason to hide any of the remaining native
-        // recovery controls. `legacyFlag` is the write flag older gateways also sent.
-        func state(_ kind: String?, _ health: String, _ phase: String = "idle", _ role: String? = "admin", legacyFlag: Bool? = nil) -> CompanionState {
-            var object: [String: Any] = ["phase": phase, "health": health, "generation": 3,
-                                       "profiles": [], "activeId": kind as Any? ?? NSNull()]
-            if let kind = kind {
-                var active: [String: Any] = ["id": kind, "kind": kind,
-                    "name": kind == "local" ? "Local fixture" : "Remote\nfixture"]
-                if let legacyFlag = legacyFlag { active["allowWrites"] = legacyFlag }
-                let granted = role == "admin" ? ["read", "write", "manage_access"] : role == "writer" ? ["read", "write"] : role == "reader" ? ["read"] : []
-                var access: [String: Any] = ["source": kind == "local" ? "local" : "server", "role": role as Any? ?? NSNull(), "capabilities": granted]
-                if role == nil { access["reason"] = health == "connected" ? "unsupported" : health }
-                object["access"] = access
-                if kind == "local" { active["root"] = directory }
-                else { active["url"] = "https://fixture.invalid" }
-                object["active"] = active
-            } else { object["active"] = NSNull() }
-            return try! JSONDecoder().decode(CompanionState.self, from: JSONSerialization.data(withJSONObject: object))
-        }
-        func controls(_ browser: Bool, _ folder: Bool, _ restart: Bool, _ maintenance: Bool, _ canCheck: Bool? = nil) {
-            check(openItem.isEnabled == browser && settingsItem.isEnabled == browser, "editor/settings availability")
-            check(memoryItem.isEnabled == folder, "selected local folder availability")
-            check(restartItem.isEnabled == restart, "restart availability")
-            check(loginItem.isEnabled == maintenance && updateItem.isEnabled == maintenance, "login/update availability")
-            check(checkUpdateItem.isEnabled == (canCheck ?? maintenance), "update check availability")
-            check(logs.isEnabled && quitItem.isEnabled, "logs/quit remain available")
-            check(menu.items.first { $0.title == "App" }!.isEnabled &&
-                  menu.items.first { $0.title == "Troubleshooting" }!.isEnabled, "submenus remain accessible")
-            check(!statusLine.isEnabled && !updateStatus.isEnabled && !build.isEnabled,
-                  "status and build rows are informational")
-        }
-        controls(false, false, true, true) // Gateway starting: recovery and maintenance remain available.
-        present(state("local", "connected"))
-        controls(true, true, true, true)
-        check(connectionState?.active?.root == directory && statusLine.title == "Local fixture · Connected",
-              "local status/folder follow selected target")
-        for (role, legacyFlag) in [("reader", nil), ("writer", nil), ("admin", false), (nil, true)] as [(String?, Bool?)] {
-            present(state("remote", "connected", "idle", role, legacyFlag: legacyFlag))
-            controls(true, false, true, true)
-            check(!statusLine.title.contains("\n"), "active label sanitizes newline")
-            for health in ["offline", "credential_unavailable", "authentication_failed"] {
-                present(state("remote", health, "idle", nil, legacyFlag: legacyFlag))
-                controls(true, false, true, true)
-                check(connectionState?.active?.kind == "remote" && connectionState?.active?.root == nil,
-                      "offline does not select a local fallback")
-                check(statusLine.title.contains(health == "credential_unavailable" ? "Access key unavailable" : "Offline"),
-                      "offline/credential status")
-            }
-        }
-        present(state("local", "offline"))
-        controls(true, true, true, true) // A local folder remains useful even with its engine offline.
-        present(state(nil, "offline"))
-        controls(true, false, true, true)
-        check(statusLine.title == "Selected brain · Offline", "no selected target status")
-        for kind in ["local", "remote"] {
-            present(state(kind, "connected", "preparing"))
-            controls(true, false, false, true)
-            check(statusLine.title.contains("Switching…"), "browser switch status")
-        }
-        present(state("local", "connected"))
-        controls(true, true, true, true) // Browser switch completion restores controls.
-        setStatus("Server not responding — see logs", healthy: false)
-        controls(false, false, true, true)
-        present(state("local", "connected"))
-        updateCheck = Process() // No process is launched; exercise only the in-flight indicator guard.
-        setStatus(statusLine.title, healthy: true)
-        controls(true, true, true, true, false)
-        updateCheck = nil
-        for kind in ["local", "remote"] {
-            stopping = true
-            present(state(kind, "connected"))
-            controls(false, false, false, false)
-            stopping = false
-            updating = true
-            present(state(kind, "connected"))
-            controls(false, false, false, false)
-            updating = false
-        }
-        present(state("local", "connected"))
-        controls(true, true, true, true)
-        print("PASS menu: compact structure/actions, local folder, offline recovery, switching/stopping/updating, update checks")
         recordNativeDiagnostic("startup", "none")
         recordNativeDiagnostic("bridge", "bridge_lost")
         for _ in 0..<70 { recordNativeDiagnostic("connection", "none") }
@@ -191,11 +70,11 @@ extension Companion {
 
 signal(SIGPIPE, SIG_IGN)
 let mode = CommandLine.arguments[1]
-if mode == "--menu" {
+if mode == "--host" {
     let application = NSApplication.shared
     application.setActivationPolicy(.accessory)
     let fixture = Companion()
-    fixture.fixtureMenu(CommandLine.arguments[2])
+    fixture.fixtureHost(CommandLine.arguments[2])
     exit(0)
 } else {
     let bridge = NativeBridge(reader: .standardInput, writer: .standardOutput) { exit(70) }
@@ -321,19 +200,14 @@ def malformed(binary):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--skip-menu", action="store_true", help="No Aqua GUI session; report menu coverage skipped")
-    args = parser.parse_args()
+    parser.parse_args()
     if sys.platform != "darwin" or not shutil.which("xcrun"):
         parser.error("Requires macOS 13+ and Xcode command-line tools")
     with tempfile.TemporaryDirectory(prefix="jumpybrain-native-connections-") as scratch:
         directory = Path(scratch)
         binary = build(directory)
         malformed(binary)
-        if args.skip_menu:
-            print("SKIP menu state (explicit --skip-menu)")
-        else:
-            subprocess.run([str(binary), "--menu", str(directory)], check=True, timeout=30)
-        assert not (directory / "never-created.plist").exists(), "Fixture changed login state"
+        subprocess.run([str(binary), "--host", str(directory)], check=True, timeout=30)
     print("PASS disposable native regressions; temporary build removed")
 
 

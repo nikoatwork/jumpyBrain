@@ -142,3 +142,17 @@ export function classifyVerification(command, { status, error, stdout }, { readO
     && packet.retrieval.warnings?.length > 0 && packet.retrieval.warnings.every(warning => ['read_only_index', 'read_only_lexical_fallback'].includes(warning));
   return readOnlyReady ? { outcome: 'ready', packet, readOnlyLexical: true } : { outcome: 'not_ready', packet };
 }
+
+// The retired standalone menu-bar app ran from the managed runtime. Never replace
+// or remove that runtime underneath it; the unified Mac app has its own runtime.
+export function assertNoStandaloneCompanion(home, appDir, action, platform = process.platform) {
+  if (platform !== 'darwin') return;
+  const configPath = path.join(home, 'Applications/jumpyBrain.app/Contents/Resources/Configuration.json');
+  if (!existsSync(configPath)) return;
+  let config;
+  try { config = JSON.parse(readFileSync(configPath, 'utf8')); }
+  catch { throw new Error(`Cannot verify which runtime ~/Applications/jumpyBrain.app uses. Nothing was changed; repair or remove it before ${action}.`); }
+  if (typeof config?.runtimeRoot === 'string' && path.resolve(config.runtimeRoot) === path.resolve(appDir)) {
+    throw new Error(`The older standalone macOS companion runs from this installed runtime. Wait for Saved, quit it, and migrate to the Mac app with \`npm run desktop:setup\` (or move ~/Applications/jumpyBrain.app and ~/Library/LaunchAgents/local.jumpybrain.companion.plist to Trash) before ${action}. Nothing was changed.`);
+  }
+}
