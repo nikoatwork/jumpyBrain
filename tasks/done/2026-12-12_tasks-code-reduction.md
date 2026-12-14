@@ -34,3 +34,9 @@ Keep the CLI, Mac app, hosted API-key server, and local/hosted memory working as
 - Public runtime API no longer exports the dream batch functions/types.
 - The legacy standalone menu-bar mode, the Electron updater stack and installer safety checks were left unchanged (owner decision / risk).
 - Ignored local leftovers of the deleted eval tree (`evals/**/node_modules`, `.runs`, `.env.local`) remain untracked on the owner's machine.
+
+## Follow-up 2026-12-14: feature removals
+
+The owner approved removing Dream and the standalone menu-bar mode. Both were removed and merged into master: 93,924 → 88,920 code lines, about −39% overall since the start. Full `npm test` passes (1,277 tests, 0 failures, 1 skipped). These pass: note-lifecycle and electron smokes, the gateway security tests, native Swift compile, the Electron install Python tests, and the unified-desktop smoke on the branch.
+- **Standalone app users:** anyone still on the old standalone app is told by `jumpybrain update` to run `npm run desktop:setup`.
+- **Swift recompile:** the native artifact fingerprint changed, so the next desktop update recompiles Swift once.

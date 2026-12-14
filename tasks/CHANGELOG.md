@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-14 — Dream and standalone menu-bar mode removed
+
+- Removed the Dream feature and the retired standalone macOS menu-bar mode, as decided by the owner. Code lines are down from 93,924 to 88,920; the whole reduction since 2026-12-12 is 145,874 → 88,920 (−39%). Full `npm test` passes (1,277 tests, 0 failures), and the note-lifecycle and Electron smokes pass. [Code reduction record](done/2026-12-12_tasks-code-reduction.md)
+
 ## 2026-12-12 — v0.3.34 beta published
 
 - Ships direct links for notes and drawings, drawing title save feedback and a simpler topic-page search. The versioned suite passed and all three published assets were verified. [Published notes](done/releases/v0.3.34.md) · [Release verification](done/releases/v0.3.34.qa.md)
