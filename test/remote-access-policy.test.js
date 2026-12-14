@@ -86,7 +86,7 @@ test("read-only target command matrix allows retrieval and blocks mutations befo
     const env = { JUMPYBRAIN_CLI_CONFIG: configPath, JUMPYBRAIN_API_KEY: "", JUMPYBRAIN_ENV_FILE: "/nonexistent/jumpybrain-test.env" };
     const reads = [
       ["status"], ["tree"], ["overview"], ["search", "--query", "x"], ["recall", "--topic", "x"],
-      ["show", "--id", "mem_test"], ["dream"], ["dream", "--from", "2022-04-22", "--days", "2"],
+      ["show", "--id", "mem_test"],
       ["run", "memory:status"], ["run", "memory:tree"], ["run", "memory:overview"],
       ["run", "memory:search", "--query", "x"], ["run", "memory:recall", "--topic", "x"],
       ["run", "memory:show", "--id", "mem_test"],
@@ -98,19 +98,8 @@ test("read-only target command matrix allows retrieval and blocks mutations befo
       assert.match(result.stderr, /No access key for/, args.join(" "));
     }
 
-    for (const flag of ["--status", "--summary"]) {
-      const result = runCli(["dream", flag, "true", "--target-url", target], env);
-      assert.notEqual(result.status, 0);
-      assert.doesNotMatch(result.stderr, policyError);
-      assert.match(result.stderr, new RegExp(`${flag} is deprecated`));
-      assert.doesNotMatch(result.stderr, /No access key for/);
-    }
-
     const mutations = [
       ["delete", "--id", "mem_test"], ["run", "memory:delete", "--id", "mem_test"], ["index"], ["remember"], ["wrapup", "--title", "x"], ["update", "--id", "mem_test", "--if-match", "sha256:x"], ["process", "--mode", "lint"],
-      ["dream", "--force"], ["dream", "--complete", "dream_test"], ["dream", "--abandon", "dream_test"],
-      ["dream", "--apply-manifest", path.join(temp, "missing.json")],
-      ["dream", "--status", "--complete", "dream_test"], ["dream", "--status", "--abandon", "dream_test"],
       ["run", "memory:index"], ["run", "memory:remember"], ["run", "memory:wrapup", "--title", "x"],
       ["run", "memory:update", "--id", "mem_test", "--if-match", "sha256:x"], ["run", "memory:process", "--mode", "lint"],
       ["future-command"],

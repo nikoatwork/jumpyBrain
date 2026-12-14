@@ -1,4 +1,3 @@
-import { checkDreamSources } from "../dream/source-check.js";
 import { findMemoryRoot, initializeMemoryRoot } from "../../core/memory-root/index.js";
 import { memoryStatus, graphMemory, indexMemory, overviewMemory, previewMemoryDocumentDeletion, deleteMemoryDocument, memoryDocumentBacklinks, readMemoryDocument, searchMemory, updateMemoryDocument } from "../local-memory/index.js";
 import { processMemory } from "../processing/index.js";
@@ -7,8 +6,6 @@ import { failedCreationIndex, failedCreationReplay } from "../writing/creation-o
 import { writeRemoteMemoryNote, writeRemoteSessionWrapup, type RemoteWrapupDraft } from "../writing/remote-writer.js";
 import type {
   ExecutionOptions,
-  DreamWindow,
-  DreamWindowRequest,
   IndexMemoryOptions,
   IndexMemoryResult,
   MemoryDocumentContentHash,
@@ -36,9 +33,6 @@ import { compactSearchServerMemory } from "./compact.js";
 import { expandServerMemoryDocument } from "./expansion.js";
 import type { CompactRecallOptions, CompactRecallPacket } from "../../core/retrieval-policy/compact.js";
 import type { ExpansionOptions, ExpansionResult } from "../../core/canonical/expansion.js";
-
-import { getDreamWindow } from "./dream.js";
-export { getDreamWindow };
 
 export { recentServerMemory, type RemoteMemoryRecentNote, type RemoteMemoryRecentPacket } from "./recent.js";
 export { listServerMemoryFiles, type MemoryExplorerFile, type MemoryExplorerPacket } from "./folder-explorer.js";
@@ -69,8 +63,6 @@ export interface ServerMemoryRuntime {
   deleteMemoryDocument(id: string, options: { ifMatch: string; apply: true }): Promise<import("../../types.js").MemoryDocumentDeleteResult>;
   readMemoryDocument(id: string): Promise<RemoteMemoryDocumentReadPacket>;
   updateMemoryDocument(id: string, content: string, options: ServerMemoryDocumentUpdateOptions): Promise<RemoteMemoryDocumentUpdatePacket>;
-  checkDreamSources(request: import("../../core/dream/source-references.js").SourceCheckRequest): Promise<import("../../core/dream/source-references.js").SourceCheckResult>;
-  getDreamWindow(request?: DreamWindowRequest): Promise<DreamWindow>;
   processMemory(options: ProcessMemoryOptions): Promise<ProcessMemoryResult>;
   rememberMemory(options: MemoryNoteDraft): Promise<MemoryWriteResult>;
   writeSessionWrapup(draft: WrapupDraft): Promise<WrapupWriteResult>;
@@ -161,8 +153,6 @@ export function createServerMemoryRuntime(options: ServerMemoryRuntimeOptions): 
     deleteMemoryDocument: (id, options) => deleteServerMemoryDocument({ root, id, ...options }),
     readMemoryDocument: (id) => readServerMemoryDocument({ root, id }),
     updateMemoryDocument: (id, content, updateOptions) => updateServerMemoryDocument({ root, id, content, ...updateOptions }),
-    checkDreamSources: (request) => checkDreamSources(root, request),
-    getDreamWindow: (request) => getDreamWindow({ root, request }),
     processMemory: (processOptions) => processMemory(root, processOptions),
     rememberMemory: (memoryOptions) => rememberMemory(root, memoryOptions),
     writeSessionWrapup: (draft) => writeSessionWrapup(root, draft),
@@ -346,5 +336,3 @@ export async function deleteServerMemoryDocument(options: { root: string; id: st
 }
 
 export { attentionServerMemory, patchServerMemoryAttention, type RemoteMemoryAttentionNote, type RemoteMemoryAttentionPacket } from "./attention.js";
-
-export { checkDreamSources } from "../dream/source-check.js";

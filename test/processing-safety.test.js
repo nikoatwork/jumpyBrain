@@ -25,8 +25,8 @@ async function fixture(run) {
 }
 const synthesize = (root, extra = {}) => processMemory(root, { mode: "synthesize", topic: "quartz ledger", apply: true, ...extra });
 
-test("synthesis refuses human and dream collisions without changing a byte", () => fixture(async (root, write) => {
-  for (const metadata of [{}, { source: "human" }, { source: "jumpybrain-process", dream: true }, { source: "jumpybrain-process", confidence: "user-reviewed" }, { source: "jumpybrain-process", topic: "another topic" }]) {
+test("synthesis refuses human-page collisions without changing a byte", () => fixture(async (root, write) => {
+  for (const metadata of [{}, { source: "human" }, { source: "jumpybrain-process", confidence: "user-reviewed" }, { source: "jumpybrain-process", topic: "another topic" }]) {
     const before = await write("pages/quartz-ledger.md", "# Human page\n\nPreserve me.", { id, type: "page", topic: "quartz ledger", ...metadata });
     await assert.rejects(synthesize(root), /Refusing to overwrite/);
     assert.equal(await readFile(path.join(root, "pages/quartz-ledger.md"), "utf8"), before);

@@ -2,7 +2,7 @@ import { stampMemoryActor } from "../../core/contribution.js";
 import path from "node:path";
 import { normalizeRelative, resolveMemoryRoot } from "../../core/canonical/markdown-store.js";
 import { assertCompatibleMemoryRoot } from "../../core/memory-root/index.js";
-import { bodyWithoutTitleHeading, generateMemoryDocumentId, MEMORY_CONFIDENCE, MEMORY_REVIEW, normalizeDreamMarker, normalizeEvidenceDate, renderMarkdownDocument, slug, validateWrapupBody, VALID_MEMORY_TYPES, wrapupValidationMessage } from "../../core/writing/index.js";
+import { bodyWithoutTitleHeading, generateMemoryDocumentId, MEMORY_CONFIDENCE, MEMORY_REVIEW, normalizeEvidenceDate, renderMarkdownDocument, slug, validateWrapupBody, VALID_MEMORY_TYPES, wrapupValidationMessage } from "../../core/writing/index.js";
 import type { MemoryNoteDraft, MemoryNoteType, MemoryWriteResult, WrapupWriteResult } from "../../types.js";
 import { pendingCreationIndex } from "./creation-outcome.js";
 import { writeUniqueMarkdownFile } from "./filesystem.js";
@@ -31,14 +31,12 @@ export async function rememberMemory(rootArg: string, options: MemoryNoteDraft):
   const markdown = stampMemoryActor(renderMarkdownDocument([
     ["id", id],
     ["type", type],
-    ["dream", normalizeDreamMarker(options.dream)],
     ["date", normalizeEvidenceDate(options.date)],
     ["title", title],
     ["source", "jumpybrain-remember"],
     ["created_at", now],
     ["updated_at", now],
-    ["confidence", options.dream === true ? MEMORY_CONFIDENCE.agentDrafted : MEMORY_CONFIDENCE.userReviewed],
-    ["review", options.dream === true ? MEMORY_REVIEW.userReviewRecommended : undefined],
+    ["confidence", MEMORY_CONFIDENCE.userReviewed],
     ["tags", options.tags ?? []],
   ], bodyWithoutTitleHeading(title, body)), options.actor, true);
 

@@ -14,7 +14,6 @@ import { sidebarBootstrap, sidebarScript } from "./browser-sidebar.js";
 import { MEMORY_DOCUMENT_ID_PATTERN } from "../../core/document-id.js";
 import { accessGuardScript, accessKeysDialogMarkup, accessKeysStyles } from "./access-keys-view.js";
 import { documentActionsMarkup, documentActionsScript, notesMarkup, notesScript, notesStyles, notesViews } from "./notes-browser.js";
-import { dreamMarkup, dreamScript, dreamStyles } from "./dream-handoff.js";
 import { companionMarkup, companionPrelude, companionScript, companionStyles } from "./companion-browser.js";
 import { feedbackMarkup, feedbackStyles } from "./feedback.js";
 import { graphTopicMarkup, graphTopicStyles } from "./graph-topic-preview.js";
@@ -127,7 +126,6 @@ export function graphPageHtml(nonce: string, view: "home" | "graph" | "settings"
     ${graphTopicStyles}
     ${drawingsStyles}
     ${feedbackStyles}
-    ${dreamStyles}
     ${accessKeysStyles}
     ${companion ? companionStyles : ""}
     ${dropdownStyles}
@@ -138,7 +136,6 @@ ${companion ? notesMarkup(basePath).replace('<div class="nav-tools"', '<div clas
 ${documentActionsMarkup}
 ${graphTopicMarkup(browserIcons.close)}
 ${companion ? extensionPanelMarkup : ""}
-${dreamMarkup}
 ${feedbackMarkup}
 ${companion ? "" : accessKeysDialogMarkup}
 ${systemMessageMarkup}
@@ -148,7 +145,6 @@ ${dropdownGlyphsMarkup(browserChevronDownIcon, browserChevronsUpDownIcon)}
     <div class="map-heading">
       <h1>Memory map</h1>
     </div>
-    <button id="open-dream" class="icon-button" type="button" aria-label="Consolidate notes (Dream)" title="Consolidate notes (Dream)" aria-haspopup="dialog" aria-controls="dream-handoff">${browserIcons.dream}</button>
     <input id="query" data-testid="graph-query" aria-label="Search notes on the map" placeholder="Search notes…" />
     <details id="graph-filters">
       <summary class="icon-button button--toggle" aria-label="Filters" title="Filters">${browserIcons.filters}</summary>
@@ -490,7 +486,6 @@ function isValidMemoryDocumentId(value) {
 }
 
 
-${dreamScript}
 ${copyLinkScript}
 ${drawingsScript}
 const drawingsUI = createDrawingsUI({
@@ -553,7 +548,7 @@ if (!companionMode) {
 searchMaintenance = JumpyBrainBrowser.installSearchMaintenance({
   document, window,
   scope: () => String(credentialRevision) + ":" + (companionMode ? String(companionState?.generation) : ""),
-  enabled: () => Boolean(activeApiKey) && (!companionMode || (companionRegistered && !companionFrozen)) && !dreamDialog.open && !connectionDialog.open && !feedback.isOpen() && (state.view === "graph" || searchDialog.open),
+  enabled: () => Boolean(activeApiKey) && (!companionMode || (companionRegistered && !companionFrozen)) && !connectionDialog.open && !feedback.isOpen() && (state.view === "graph" || searchDialog.open),
   read: signal => graphJson("/memories/all/status", { signal }),
   onPacket: packet => {
     const label = $("search-semantic-state");
@@ -577,7 +572,7 @@ searchMaintenance = JumpyBrainBrowser.installSearchMaintenance({
   },
 });
 $("graph-index-state").addEventListener("click", () => browserCommands.execute("search.open"));
-for (const dialog of [dreamDialog, connectionDialog, $("feedback-dialog")]) dialog.addEventListener("toggle", () => { if (dialog.open) searchMaintenance.suspend(); else searchMaintenance.resume(); });
+for (const dialog of [connectionDialog, $("feedback-dialog")]) dialog.addEventListener("toggle", () => { if (dialog.open) searchMaintenance.suspend(); else searchMaintenance.resume(); });
 if (!companionMode) {
   (async () => {
     let inviteProblem = "", signedInAs = null;

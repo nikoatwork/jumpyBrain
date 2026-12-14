@@ -34,7 +34,7 @@ function runCli(args, env, input = "stdin must not be consumed") {
 test("classification is an explicit allowlist: unknown and state-changing operations are not observational", () => {
   const observational = [
     [], ["help"], ["version"], ["instructions"], ["agent-hint"], ["doctor"], ["feedback"],
-    ["status"], ["tree"], ["overview"], ["search"], ["recall"], ["show"], ["expand"], ["diff"], ["dream"],
+    ["status"], ["tree"], ["overview"], ["search"], ["recall"], ["show"], ["expand"], ["diff"],
     ["run", "memory:recall"], ["run", "memory:show"],
     ["access", "list"], ["collaborate", "open"], ["collaborate", "watch"], ["attention", "list"],
     ["board", "list"], ["board", "show"], ["board", "status"], ["drawings", "list"], ["drawings", "show"],
@@ -59,7 +59,6 @@ test("classification is an explicit allowlist: unknown and state-changing operat
   assert.equal(isObservationalInvocation({ _: ["migrate", "remote"], apply: true }), false);
   assert.equal(isObservationalInvocation({ _: ["update"], id: "mem_x", "dry-run": true }), false, "a document update is never a preview");
   assert.equal(isObservationalInvocation({ _: ["update"], root: "/brain", "dry-run": true }), false);
-  for (const flag of ["complete", "abandon", "force", "apply-manifest"]) assert.equal(isObservationalInvocation({ _: ["dream"], [flag]: true }), false);
 });
 
 test("read-only command mode blocks local and remote mutations before credentials, input files, roots or backends", async t => {
@@ -71,7 +70,6 @@ test("read-only command mode blocks local and remote mutations before credential
     ["update", "--id", ID, "--if-match", HASH, ...remote], ["update", "--id", ID, "--if-match", HASH, "--root", newRoot],
     ["delete", "--id", ID, ...remote], ["index", ...remote], ["index", "--root", newRoot], ["process", "--mode", "lint", "--root", newRoot],
     ["run", "memory:remember", ...remote], ["run", "memory:index", "--root", newRoot],
-    ["dream", "--force", ...remote], ["dream", "--apply-manifest", path.join(temp, "missing.json"), ...remote],
     ["access", "issue", "--name", "Eve", "--role", "admin", ...remote], ["access", "revoke", "--id", "x", ...remote],
     ["access", "issue", "--name", "Eve", "--root", newRoot], ["access", "revoke", "--id", "x", "--root", newRoot],
     ["collaborate", "edit", "--id", ID, ...remote], ["collaborate", "stream", "--id", ID, ...remote],
@@ -102,7 +100,7 @@ test("read-only command mode leaves observational commands at their normal next 
   const { env } = await scratch(t);
   const remote = ["--target-url", "https://memory.example"];
   for (const args of [["status"], ["tree"], ["search", "--query", "x"], ["recall", "--topic", "x"], ["show", "--id", ID], ["expand", "--id", ID, "--if-match", HASH],
-    ["dream"], ["run", "memory:recall", "--topic", "x"], ["access", "list"], ["attention", "list"], ["drawings", "list"], ["board", "list"]]) {
+    ["run", "memory:recall", "--topic", "x"], ["access", "list"], ["attention", "list"], ["drawings", "list"], ["board", "list"]]) {
     const result = runCli([...args, ...remote], env);
     assert.doesNotMatch(result.stderr, blocked, args.join(" "));
     assert.match(result.stderr, /No access key for/, args.join(" "));

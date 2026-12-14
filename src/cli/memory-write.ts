@@ -13,16 +13,10 @@ export async function rememberFromStdin(
 ): Promise<MemoryWriteResult & Record<string, unknown>> {
   const type = stringArg(args, "type", "note");
   const title = stringArg(args, "title");
-  const dreamArg = args.dream;
-  if (dreamArg !== undefined && dreamArg !== true && dreamArg !== "true" && dreamArg !== "false") {
-    throw new Error("--dream must be a boolean flag or true/false.");
-  }
-  const dream = dreamArg === undefined ? undefined : dreamArg === true || dreamArg === "true";
   const actor = await actorFromArgs(args);
   const body = readStdin();
   const draft = { type, title, body, ...(actor ? { actor } : {}), tags: stringListArg(args, "tag"),
-    ...(args.date === undefined ? {} : { date: stringArg(args, "date") }),
-    ...(dream === undefined ? {} : { dream }) };
+    ...(args.date === undefined ? {} : { date: stringArg(args, "date") }) };
   if (target.kind === "remote") {
     const result = await target.memory.rememberMemory(draft);
     return { ...pendingCreationIndex(), ...result };

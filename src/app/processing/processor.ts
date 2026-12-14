@@ -50,8 +50,8 @@ async function synthesizeMemory(root: string, options: ProcessMemoryOptions): Pr
   }
   if (existing) {
     const fm = existing.frontmatter;
-    if (fm.source !== "jumpybrain-process" || fm.dream === true || fm.confidence === MEMORY_CONFIDENCE.userReviewed || fm.type !== "page" || fm.topic !== topic) {
-      throw new Error(`Refusing to overwrite unowned, human/dream, or different-topic page ${relative}. Choose another topic or edit it explicitly.`);
+    if (fm.source !== "jumpybrain-process" || fm.confidence === MEMORY_CONFIDENCE.userReviewed || fm.type !== "page" || fm.topic !== topic) {
+      throw new Error(`Refusing to overwrite unowned, human, or different-topic page ${relative}. Choose another topic or edit it explicitly.`);
     }
     if (!isValidMemoryDocumentId(fm.id)) throw new Error(`Existing process page ${relative} needs a valid ID; run ensure-ids explicitly first.`);
     const opened = await readCanonicalMemoryDocumentById(root, String(fm.id));

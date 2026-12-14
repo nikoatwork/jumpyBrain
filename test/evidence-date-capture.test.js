@@ -58,7 +58,6 @@ test('remember and recipe parse dates strictly before credentials or stdin', () 
     }
     assert.equal(parseArgs([...command, '--date=2024-02-29']).date, '2024-02-29');
     assert.deepEqual(parseArgs([...command, '--tag', 'one', '--tag=two']).tag, ['one', 'two']);
-    assert.equal(parseArgs([...command, '--dream', 'false']).dream, 'false');
     const result = spawnSync(process.execPath, ['dist/cli.js', ...command, '--target-url', 'http://127.0.0.1:1', '--title', 'Invalid', '--date', '2023-02-29'], { encoding: 'utf8', input: 'Evidence', env: { ...process.env, JUMPYBRAIN_API_KEY: '' } });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /date must be a real ISO/);

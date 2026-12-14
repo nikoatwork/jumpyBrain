@@ -1,6 +1,6 @@
 /** Private coordinated-version root-owner protocol. No domain implementations or host authority. */
 import type {
-  DreamWindow, DreamWindowRequest, FrontmatterValue, IndexMemoryOptions, IndexMemoryResult,
+  FrontmatterValue, IndexMemoryOptions, IndexMemoryResult,
   MemoryActor, MemoryAttentionPacket, MemoryDocumentContentHash, MemoryDocumentDeletePreview, MemoryDocumentDeleteResult,
   MemoryDocumentReadResult, MemoryDocumentUpdateResult, MemoryNoteDraft, MemoryOverviewOptions,
   MemoryOverviewResult, MemoryRootInitResult, MemoryRootStatus, MemoryWriteResult,
@@ -8,7 +8,6 @@ import type {
 } from "../types.js";
 import type { CompactRecallOptions, CompactRecallPacket } from "../core/retrieval-policy/compact.js";
 import type { ExpansionOptions, ExpansionResult } from "../core/canonical/expansion.js";
-import type { SourceCheckRequest, SourceCheckResult } from "../core/dream/source-references.js";
 import type { LogseqMigrationOptions, LogseqMigrationResult } from "../core/migration/types.js";
 import type { ObsidianMigrationOptions, ObsidianMigrationResult } from "../core/migration/obsidian.js";
 import type { BoardList, BoardRecord } from "../core/boards/model.js";
@@ -63,8 +62,6 @@ export const backendOperations = {
   writeSessionWrapup: operation<[draft: WrapupDraft], WrapupWriteResult>({ admission: "canonical" }),
   migrateLogseq: operation<[source: string, options?: LogseqMigrationOptions], LogseqMigrationResult>({ admission: "canonical" }),
   migrateObsidian: operation<[source: string, options?: ObsidianMigrationOptions], ObsidianMigrationResult>({ admission: "canonical" }),
-  checkDreamSources: operation<[request: SourceCheckRequest], SourceCheckResult>({ admission: "read" }),
-  getDreamWindow: operation<[request?: DreamWindowRequest], DreamWindow>({ admission: "read" }),
   listBoards: operation<[], BoardList>({ admission: "read" }),
   readBoard: operation<[id: string], BoardRecord>({ admission: "read" }),
   saveBoard: operation<[board: unknown, ifMatch?: string], BoardRecord>({ admission: "canonical" }),

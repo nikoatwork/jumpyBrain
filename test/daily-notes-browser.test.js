@@ -20,9 +20,9 @@ const id = "mem_a0000000-0000-4000-8000-000000000001";
 
 test("Cmd/Ctrl+Enter creates notes while browser shortcuts remain untouched", () => {
   let opened = 0, created = 0;
-  const searchDialog = { open: false }, connectionDialog = { open: false }, dreamDialog = { open: false };
+  const searchDialog = { open: false }, connectionDialog = { open: false };
   const { handleNoteShortcut } = runtime(["handleNoteShortcut"], {
-    searchDialog, connectionDialog, dreamDialog, feedback: { isOpen: () => false },
+    searchDialog, connectionDialog, feedback: { isOpen: () => false },
     openSearch() { opened++; }, closeSearch() {}, newNote() { created++; },
   });
   const untouched = { preventDefault() { throw new Error("reserved/inactive key intercepted"); } };
@@ -40,7 +40,7 @@ test("Cmd/Ctrl+Enter creates notes while browser shortcuts remain untouched", ()
     }
     handleNoteShortcut({ key: "Enter", [modifier]: true, repeat: true, preventDefault() {}, stopPropagation() {} });
   }
-  for (const dialog of [searchDialog, connectionDialog, dreamDialog]) {
+  for (const dialog of [searchDialog, connectionDialog]) {
     dialog.open = true;
     handleNoteShortcut({ key: "Enter", metaKey: true, ...untouched });
     dialog.open = false;

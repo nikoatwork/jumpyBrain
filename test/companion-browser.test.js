@@ -201,7 +201,7 @@ function interactionHarness() {
     if (!elements.has(id)) elements.set(id, id === "note-board-dialog" ? { open: false, close() { this.open = false; } } : {});
     return elements.get(id);
   };
-  const calls = { references: 0, search: 0, dream: 0, sync: 0, boards: 0, boardRefreshes: 0, barriers: [], replacements: [] };
+  const calls = { references: 0, search: 0, sync: 0, boards: 0, boardRefreshes: 0, barriers: [], replacements: [] };
   const context = runtime(["companionLock", "companionApplyState", "companionFence", "companionReadOnly", "companionCan", "companionAccessBlocked", "companionScopeUrl", "companionRecoverable", "companionSessionText", "companionScheduleRecovery"], {
     URL, location: { origin: "http://127.0.0.1:1234", replace: (url) => calls.replacements.push(url) },
     companionState: { profiles: [], generation: 1, phase: "idle", activeId: "a", active: { kind: "remote" }, access: writer },
@@ -214,10 +214,9 @@ function interactionHarness() {
     navigation: { isBusy: () => false, sync() {} },
     boardsUI: { fence() { calls.boards++; }, refresh() { calls.boardRefreshes++; } },
     $: element, document: { querySelector: element },
-    searchDialog: { open: false }, dreamDialog: { open: false },
+    searchDialog: { open: false },
     cancelReferenceInteraction: () => { calls.references++; },
     closeSearch: (restore) => { assert.equal(restore, false); calls.search++; context.searchDialog.open = false; },
-    closeDreamHandoff: (restore) => { assert.equal(restore, false); calls.dream++; context.dreamDialog.open = false; },
     syncEditorUi: () => { calls.sync++; },
     companionBarrier: async (id) => { calls.barriers.push(id); },
     companionMessage() {}, renderCompanionConnection() {}, renderCompanionSettings() {},
@@ -256,11 +255,3 @@ test("note URLs are scoped and mismatched brain links are rejected", () => {
   assert.throws(() => companionScopeUrl("/?note=" + id + "&brain=remote-b"), /another brain/);
 });
 
-test("Dream uses the actual authorized remote URL, never the gateway/local folder", () => {
-  const context = runtime(["companionDreamTarget", "companionCan"], { companionState: { active: { kind: "local", root: "/fixture" } } });
-  assert.throws(context.companionDreamTarget, /gateway is not an agent endpoint/);
-  context.companionState = { active: { kind: "remote", name: "Team", url: "https://fixture.example", allowWrites: true }, access: reader };
-  assert.throws(context.companionDreamTarget, /Dream handoff needs a writer or admin key.*reader access.*Settings/);
-  context.companionState.access = writer;
-  assert.equal(context.companionDreamTarget(), "https://fixture.example");
-});

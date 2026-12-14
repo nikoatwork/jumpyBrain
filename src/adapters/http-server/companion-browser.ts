@@ -198,11 +198,6 @@ function companionMessage(text, error = false) {
   sessionCopy.hidden = !state.editor?.state.loaded;
   sessionRetry.disabled = companionStarting;
 }
-function companionDreamTarget() {
-  if (companionState?.active?.kind !== "remote") throw new Error("Dream handoff is unavailable for local companion folders. Use the CLI with an explicitly chosen local memory root; the companion gateway is not an agent endpoint.");
-  if (!companionCan("write")) throw new Error(accessExplanationInline("Dream handoff"));
-  return companionState.active.url;
-}
 // What the active brain's role permits, as last reported by the app. A remote role is
 // the server's; unknown, offline or unrecognized roles grant nothing. This only drives
 // presentation: the server authorizes every request again.
@@ -332,7 +327,6 @@ function companionLock(value) {
     documentActions.close();
     cancelReferenceInteraction();
     if (searchDialog.open) closeSearch(false);
-    if (dreamDialog.open) closeDreamHandoff(false);
   }
   if (leavingFrozen && typeof boardsUI !== "undefined") boardsUI.refresh();
   const preparing = companionState?.phase === "preparing" && !companionSessionFailed;

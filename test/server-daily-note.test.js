@@ -8,7 +8,7 @@ import { startJumpyBrainHttpServer } from "../dist/adapters/http-server/index.js
 import { writeServerMemoryWithIdempotency } from "../dist/app/server-memory/index.js";
 import { HTTP_MEMORY_ROUTES } from "../dist/adapters/http-protocol.js";
 import { parseFrontmatter } from "../dist/core/frontmatter.js";
-import { getDreamWindow, indexMemory, searchMemory } from "../dist/runtime/index.js";
+import { indexMemory, searchMemory } from "../dist/runtime/index.js";
 import { installFakeQmd } from "./fake-qmd-helper.js";
 
 const day = "2026-09-27";
@@ -190,7 +190,7 @@ test("daily evidence dates reject conflicts before publication and allow an iden
   assert.equal((await create(url, capture(), "date-validation")).status, 409, "replay fingerprint preserves supplied fields");
 });
 
-test("daily captures reach same-day temporal recall and declared dream windows through local and hosted reads", async (t) => {
+test("daily captures reach same-day temporal recall through local and hosted reads", async (t) => {
   const { root, url } = await fixture(t);
   const fake = await installFakeQmd(root);
   const previous = process.env.JUMPYBRAIN_QMD_BIN;
@@ -221,14 +221,6 @@ test("daily captures reach same-day temporal recall and declared dream windows t
     assert.deepEqual(packet.results.map(result => result.provenance.file).sort(), expected);
     assert.ok(packet.results.every(result => result.provenance.evidenceDate.basis === "declared" && result.provenance.evidenceDate.value === day));
     assert.equal(packet.temporal.coverage.excludedUndated, 1);
-  }
-  const localWindow = await getDreamWindow({ root, request: { from: day, days: 1 } });
-  const windowResponse = await fetch(`${url}${HTTP_MEMORY_ROUTES.dreamWindow}?from=${day}&days=1`, { headers });
-  assert.equal(windowResponse.status, 200);
-  for (const window of [localWindow, await windowResponse.json()]) {
-    assert.equal(window.totalFiles, 2);
-    assert.deepEqual(window.files.map(file => file.file).sort(), expected);
-    assert.ok(window.files.every(file => file.date === day && file.dateBasis === "date" && file.dateConfidence === "declared"));
   }
 });
 

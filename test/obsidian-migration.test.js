@@ -9,7 +9,6 @@ import test from "node:test";
 import { migrateObsidian, migrateObsidianWithHooks, migrateLogseq } from "../dist/app/migration/index.js";
 import { hashMigrationBytes, parseObsidianManifest, parseMigrationEnvelope, OBSIDIAN_MIGRATION_MANIFEST, LOGSEQ_MIGRATION_MANIFEST } from "../dist/core/migration/index.js";
 import { discoverMarkdownIndexInputs, readCanonicalMarkdownIndexInput, listMarkdownFiles, listCanonicalMemoryMarkdownFiles, readCanonicalMemoryDocumentById, resolveCanonicalMemoryDocumentByTitle } from "../dist/core/canonical/index.js";
-import { getDreamWindow } from "../dist/app/dream/index.js";
 
 async function put(root, file, body = "Synthetic private body\r\n- Intentional list\r\n- [ ] Task") {
   await mkdir(path.dirname(path.join(root, file)), { recursive: true });
@@ -155,7 +154,7 @@ for (const step of ["before-init", "after-init", "after-write", "after-manifest"
   assert.equal(existsSync(root), false); assert.equal(existsSync(`${root}.logseq-migration-transaction`), false);
 });
 
-test("Obsidian canonical scanners, ID/title reads, index inputs and Dream use standalone import envelopes", async t => {
+test("Obsidian canonical scanners, ID/title reads, and index inputs use standalone import envelopes", async t => {
   const { source, root } = await fixture(t);
   const names = ["gold.md", "answer_session_ids.md", "build/logs/Leaf.md", "dist/reports/Leaf.md", "2000-01-01.md"];
   for (const name of names) await put(source, name);
@@ -168,9 +167,6 @@ test("Obsidian canonical scanners, ID/title reads, index inputs and Dream use st
     assert.equal((await resolveCanonicalMemoryDocumentByTitle(root, entry.title)).id, entry.id);
     const input = inputs.find(i => i.absolutePath === path.join(root, entry.outputPath)); assert.ok(input); assert.ok(await readCanonicalMarkdownIndexInput(root, input));
   }
-  const window = await getDreamWindow({ root, request: { from: new Date().toISOString().slice(0, 10), days: 1, maxFiles: 30 } });
-  assert.equal(window.totalFiles, names.length); assert.ok(window.files.every(f => f.dateConfidence === "fallback"));
-  assert.ok(window.files.every(f => f.type !== "page"));
   const original = await readFile(path.join(root, "notes/gold.md"), "utf8");
   for (const patch of [{ source: "manual" }, { source_path: "../gold.md" }, { type: "session" }, { id: "bad" }]) {
     let content = original;
