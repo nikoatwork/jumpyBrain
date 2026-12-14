@@ -153,6 +153,6 @@ export function assertNoStandaloneCompanion(home, appDir, action, platform = pro
   try { config = JSON.parse(readFileSync(configPath, 'utf8')); }
   catch { throw new Error(`Cannot verify which runtime ~/Applications/jumpyBrain.app uses. Nothing was changed; repair or remove it before ${action}.`); }
   if (typeof config?.runtimeRoot === 'string' && path.resolve(config.runtimeRoot) === path.resolve(appDir)) {
-    throw new Error(`The older standalone macOS companion runs from this installed runtime. Wait for Saved, quit it, and migrate to the Mac app with \`npm run desktop:setup\` (or move ~/Applications/jumpyBrain.app and ~/Library/LaunchAgents/local.jumpybrain.companion.plist to Trash) before ${action}. Nothing was changed.`);
+    throw new Error(`The older standalone macOS companion runs from this installed runtime. Wait for Saved, quit it, and migrate to the Mac app by rerunning the installer with --with-app (\`curl -fsSL https://raw.githubusercontent.com/nikoatwork/jumpyBrain/master/install.sh | bash -s -- --with-app\`) (or move ~/Applications/jumpyBrain.app and ~/Library/LaunchAgents/local.jumpybrain.companion.plist to Trash) before ${action}. Nothing was changed.`);
   }
 }

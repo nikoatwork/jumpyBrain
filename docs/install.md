@@ -323,7 +323,7 @@ Omit `--with-app` for a CLI-only migration, and add `--dry-run` first to see the
 
 The installer, verification and Mac app use one search engine: `JUMPYBRAIN_QMD_BIN` when set, otherwise the engine recorded for the CLI, otherwise this installation's private engine, and only then a compatible `qmd` on `PATH`. An incompatible explicit choice fails visibly; an older `qmd` on `PATH` is ignored. `npm run desktop:setup` uses the CLI's recorded engine and refuses an older CLI that has none, pointing to the migration command above.
 
-**Older standalone companion installs:** the standalone menu-bar app is retired. While it runs from the managed CLI runtime, `jumpybrain update` refuses to replace that runtime. Migrate to the unified Mac app with `npm run desktop:setup` after quitting the old apps; see the [migration guide](../integrations/electron/README.md#migration-from-the-two-app-beta).
+**Older standalone companion installs:** the standalone menu-bar app is retired. While it runs from the managed CLI runtime, `jumpybrain update` refuses to replace that runtime. Migrate to the unified Mac app by quitting the old apps and rerunning the installer with `--with-app` (see [Fast path: installer script](#fast-path-installer-script)); see the [migration guide](../integrations/electron/README.md#migration-from-the-two-app-beta).
 
 For intentional CLI-only version changes, pass `--ref <ref>` or set `JUMPYBRAIN_INSTALL_REF`. The bootstrap resolves `master` to one installer commit independently; `JUMPYBRAIN_INSTALLER_REF` explicitly overrides its revision. Source/development checkouts instead use `git pull && npm install && npm run build`.
 

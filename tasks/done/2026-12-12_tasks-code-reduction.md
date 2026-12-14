@@ -38,5 +38,5 @@ Keep the CLI, Mac app, hosted API-key server, and local/hosted memory working as
 ## Follow-up 2026-12-14: feature removals
 
 The owner approved removing Dream and the standalone menu-bar mode. Both were removed and merged into master: 93,924 → 88,920 code lines, about −39% overall since the start. Full `npm test` passes (1,277 tests, 0 failures, 1 skipped). These pass: note-lifecycle and electron smokes, the gateway security tests, native Swift compile, the Electron install Python tests, and the unified-desktop smoke on the branch.
-- **Standalone app users:** anyone still on the old standalone app is told by `jumpybrain update` to run `npm run desktop:setup`.
+- **Standalone app users:** anyone still on the old standalone app is told by `jumpybrain update` to rerun the installer with `--with-app`, which migrates the old app.
 - **Swift recompile:** the native artifact fingerprint changed, so the next desktop update recompiles Swift once.

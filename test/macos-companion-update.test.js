@@ -35,7 +35,7 @@ test("CLI update refuses to replace a runtime the standalone companion still run
     const result = spawnSync(path.join(root, "bin/jumpybrain"), ["update"], { encoding: "utf8", env });
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /standalone macOS companion runs from this installed runtime/);
-    assert.match(result.stderr, /npm run desktop:setup/);
+    assert.match(result.stderr, /--with-app/);
     assert.equal(await readFile(path.join(root, "install-manifest.json"), "utf8"), manifest);
   } finally { await rm(temp, { recursive: true, force: true }); }
 });

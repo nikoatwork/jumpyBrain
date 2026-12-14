@@ -30,7 +30,7 @@ The last selected brain survives restart. A missing local folder, offline server
 
 ## Older standalone installations
 
-The standalone menu-bar app is retired. An existing `~/Applications/jumpyBrain.app` from that beta keeps running from the managed CLI runtime, so `jumpybrain update` and the CLI uninstaller refuse to replace or remove that runtime while it is installed. Quit it and run `npm run desktop:setup` to migrate it (connections, control token, port and login preference carry over), or move the app and `~/Library/LaunchAgents/local.jumpybrain.companion.plist` to Trash.
+The standalone menu-bar app is retired. An existing `~/Applications/jumpyBrain.app` from that beta keeps running from the managed CLI runtime, so `jumpybrain update` and the CLI uninstaller refuse to replace or remove that runtime while it is installed. Quit it and rerun the installer with `--with-app` (or `npm run desktop:setup` from a source checkout) to migrate it (connections, control token, port and login preference carry over), or move the app and `~/Library/LaunchAgents/local.jumpybrain.companion.plist` to Trash.
 
 ## Development and tests
 
