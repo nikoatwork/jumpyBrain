@@ -32,20 +32,17 @@ For an oversized plain single-line paragraph, prefer complete sentences containi
 
 The initial per-passage bound is 1,000 characters, including omission markers. This is not a tokenizer contract or universally optimal size. Different sections can still contain relevant reasoning; absence of a partial marker never proves a complete answer. The adapter owns bounded source reads and backend-window fallback. Tests cover arbitrary headings, heading-free prose, long lines, sentence preference/fallback, repeated and Unicode matches, nested lists, fences, scope, link identities, source verification, and malformed bracket input.
 
-## Dream preference
+## Depth preference
 
-- `isDreamDocument` is the shared strict classifier: only parsed `frontmatter.dream === true`, in any directory. Quoted scalars and `[[dream]]` links do not qualify.
 - `normal` depth (the default) applies no type/bucket boost: the [2026-12-04 simplification ablation](../../../tasks/done/2026-12-04_tasks-retrieval-simplification-tests.md) gained four complete cases and lost none with neutral weighting. `shallow` (pages/decisions first) and `deep` (raw sessions) keep their explicit shaping.
-- `dreamBoostFor` targets a total depth preference of `0.55` in normal and `1.0` in shallow retrieval, subtracting the existing bucket boost before applying relevance. Normal has no bucket boost, so a fully relevant dream receives `0.55` there; a fully relevant page receives `0.2` in shallow. This is not another full page bonus.
-- The adapter supplies relevance in `[0,1]`. Deep retrieval and explicit source/detail/date queries receive no dream boost. `isSourceFocusedQuery` conservatively recognizes source/raw/journal/session terms, exact quotes, Markdown paths, and explicit years; it is a heuristic, not intent understanding.
-- Classification is neither a truth guarantee nor independent corroboration. Canonical metadata, including historical evidence dates, remains attached to results.
+- `isSourceFocusedQuery` conservatively recognizes source/raw/journal/session terms, exact quotes, Markdown paths, and explicit years; it is a heuristic, not intent understanding.
 
 
 ## Temporal evidence policy
 
 `temporal.ts` owns pure strict evidence-date selection and query validation, not discovery. `resolveTemporalQuery` accepts explicit lower/upper days or timezone-explicit timestamps (at most millisecond precision), rejects impossible/reversed/empty bounds and malformed types/unknown keys, and normalizes to a UTC half-open interval. Day upper bounds include that day. Relative `t-Nd` requires a supplied real `referenceDate`; there is no moving clock or inferred natural-language filter. `order: chronological` can stand alone without bounds.
 
-`evidenceDate` returns `declared` from valid `date`, otherwise recognized journal `filename`, otherwise `unknown` with missing/invalid/synthesis reason. An invalid explicit date blocks fallbacks. Strict dream/process-owned syntheses without `date` never use filename/creation/modification dates. Unknowns do not satisfy date bounds but may participate in order-only retrieval. No date is asserted to verify events or fact validity; a multi-period synthesis's declared date cannot date every claim. Strict ISO-calendar validation is shared with canonical written dates and dream-window validation, while their fallback policies deliberately differ.
+`evidenceDate` returns `declared` from valid `date`, otherwise recognized journal `filename`, otherwise `unknown` with missing/invalid/synthesis reason. An invalid explicit date blocks fallbacks. Process-owned syntheses without `date` never use filename/creation/modification dates. Unknowns do not satisfy date bounds but may participate in order-only retrieval. No date is asserted to verify events or fact validity; a multi-period synthesis's declared date cannot date every claim. Strict ISO-calendar validation is shared with canonical written dates, while their fallback policies deliberately differ.
 
 ## Compact recall packets
 

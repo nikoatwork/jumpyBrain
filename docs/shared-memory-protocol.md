@@ -1,6 +1,6 @@
 # Shared-memory protocol and implementation reference
 
-For operator setup, start with the [shared-memory quickstart](cloud-shared-memory.md). This document is the implementer reference for storage layout, HTTP routes, response shapes, idempotency, graph transport, dream windows/legacy state, errors, and V1 constraints.
+For operator setup, start with the [shared-memory quickstart](cloud-shared-memory.md). This document is the implementer reference for storage layout, HTTP routes, response shapes, idempotency, graph transport, errors, and V1 constraints.
 
 Cloud/shared memory keeps the normal jumpyBrain model: Markdown files are canonical, and indexes/support state are rebuildable. The remote server is a small self-hostable HTTP process over one server-local memory root.
 
@@ -49,7 +49,7 @@ JUMPYBRAIN_API_KEY=client-key \
 
 `--target-url` and `--remote-url` are equivalent. Do not store API keys in committed `jumpybrain.json` files.
 
-An installer-created CLI may mark selected remote origins read-only in device-local `cli-config.json`. For a match, retrieval remains available while all canonical, derived-index, and dream support-state mutations are rejected before credentials, input files, or HTTP requests are touched. The read allowlist includes compact recall/search and `expand`, including `run memory:expand`. Direct commands and `run memory:*` recipes share the same classifier.
+An installer-created CLI may mark selected remote origins read-only in device-local `cli-config.json`. For a match, retrieval remains available while all canonical and derived-index mutations are rejected before credentials, input files, or HTTP requests are touched. The read allowlist includes compact recall/search and `expand`, including `run memory:expand`. Direct commands and `run memory:*` recipes share the same classifier.
 
 This policy is advisory accidental-write protection, not server authorization. A user can bypass it by changing local config, using a different CLI, or calling HTTP directly. Enforce actual access control at the server/proxy layer. Policy identity is the normalized HTTP(S) origin because V1 routes use absolute `/memories/all/...` paths; paths, queries, fragments, default ports, and trailing slashes collapse to the origin, while DNS aliases, redirects, alternate proxy origins, and non-default ports remain distinct.
 
@@ -94,14 +94,11 @@ remote-memory/
     qmd-config/          # derived CLI collection/model configuration
     remote/
       index-state.json
-      dream-state.json   # legacy batch APIs only
-      dream-batches/     # legacy batch APIs only
-        dream_<uuid>.json
       idempotency/
         <sha256-key>.json
 ```
 
-Only Markdown under canonical memory directories is memory. `.jumpybrain/remote/` is support/derived state and can be rebuilt or repaired from canonical Markdown where possible. Legacy dream state stores metadata only. Stateless dream window reads ignore it and do not create or modify support state; bounded authenticated context responses carry bodies.
+Only Markdown under canonical memory directories is memory. `.jumpybrain/remote/` is support/derived state and can be rebuilt or repaired from canonical Markdown where possible.
 
 ## Remote-created Markdown frontmatter
 
@@ -601,7 +598,7 @@ Request:
 
 For browser quick capture, send `{ "type": "note", "body": "", "dailyDate": "2026-09-27" }` without `title`. `dailyDate` must be a real `YYYY-MM-DD` date and is only valid with a blank string body and `type: "note"`; conflicting explicit titles are rejected. Inside the existing idempotency callback and server write queue, fresh canonical frontmatter titles determine `September 27, 2026`, then `September 27, 2026 · 2`, and so on (maximum matching suffix plus one; no index/counter). The plain date counts as 1; legacy `2026-09-27_note_N` titles also count toward the same sequence. The body heading is `How is your day?`, separate from title metadata. Titles across all canonical buckets count, including ID-less records and case/whitespace/Unicode-equivalent matches. Replay keeps the original title/ID; changing the request under the same key conflicts. This is a single-server-queue guarantee, not a lock against external writers or multiple server processes. Existing notes are not renamed, and explicit-title requests without `dailyDate` remain unchanged.
 
-Allowed `type` values: `note`, `finding`, `decision`, `preference`, and `page`. An optional boolean `dream: true` in the request marks a dream output (the CLI uses `remember --type page --dream` with body-only stdin). Strings are not boolean markers. Session files should be written through `/wrapups` in V1. Remote `note` creation accepts an empty/whitespace-only body for quick capture; the canonical writer still emits a heading (the writing prompt for `dailyDate` capture, otherwise the title). Findings, decisions, preferences, wrapups, and local CLI note writes retain non-empty-content validation.
+Allowed `type` values: `note`, `finding`, `decision`, `preference`, and `page`. Session files should be written through `/wrapups` in V1. Remote `note` creation accepts an empty/whitespace-only body for quick capture; the canonical writer still emits a heading (the writing prompt for `dailyDate` capture, otherwise the title). Findings, decisions, preferences, wrapups, and local CLI note writes retain non-empty-content validation.
 
 Response:
 
@@ -619,44 +616,6 @@ Response:
   "index": { "stale": true }
 }
 ```
-
-### `GET /memories/all/dream/window`
-
-Authenticated, stateless, read-only UTC calendar-window context. The same app operation serves local roots and remote targets; it neither writes source IDs nor creates/updates dream support state. It does not call models, schedule dreaming, or apply edits. Agents use the CLI rather than HTTP directly:
-
-```bash
-JUMPYBRAIN_API_KEY=client-key jumpybrain dream --target-url https://memory.example.com --from t-1d --days 3 --out packet.json
-```
-
-Query parameters:
-
-| Parameter | Meaning |
-| --- | --- |
-| `from` | Newest inclusive UTC date: `t-Nd` or `YYYY-MM-DD`; default `t-0d`. |
-| `days` | Positive bounded calendar-day count; default 3. `t-1d` with 3 means T-1, T-2, T-3. |
-| `dateBasis` | `evidence` (default) or `modified`. |
-| `offset` | Nonnegative request-local file offset; default 0. |
-| `maxFiles`, `bytesPerFile`, `maxTotalBytes` | Bounded file/content budgets, shared with local selection; not total JSON wire bytes. Frontmatter is separately capped at 4 KiB per file, IDs at 512 bytes, titles at 1 KiB; oversized fields are omitted with warnings. |
-
-Relative dates resolve once per request in UTC. Evidence dates prefer valid frontmatter `date`, a recognized dated journal filename, valid `created_at`/`createdAt`, then mtime. Return fallback/malformed-date warnings; migration `updated_at` is not evidence age. Modified mode selects filesystem mtime. Dream-marked pages are excluded from primary sources; recall/show can retrieve related dream context outside the window.
-
-Responses use `root: "remote:all"` and relative file paths, never server filesystem roots. `window` contains resolved `from` (oldest), `to` (newest), `timezone: "UTC"`, and `dateBasis`. Files include optional IDs, full-file content hashes, selected dates/date bases, bounded content, byte counts, and truncation flags. Additive `dateConfidence` is the string union `declared` (frontmatter date), `filename` (recognized journal filename), `fallback` (creation/mtime), or `modified`. It describes date provenance, not a probability or verified event date. Missing IDs remain path-addressed evidence without implicit stamping.
-
-Additive `diagnostics` contains counts: `scannedFiles` (successfully read non-dream files), `unreadableFiles`, `fallbackFiles`, `outsideWindowFallbackFiles`, `dateDiagnosticFiles`, `outsideWindowDateDiagnosticFiles`, `omittedFiles` (matching files changed/unreadable during hydration), `truncatedFiles`, `metadataOmittedFiles`, `omittedWarnings`, and `truncatedWarnings`. Date counts follow the requested basis; modified mode does not audit historical metadata. Packet omissions and returned-file warnings take priority; unselected/outside-window paths are withheld in favor of aggregate counts. The serialized `warnings` array is capped at 16 KiB/100 entries, each serialized string at 1 KiB, including omission/clipping feedback. Aggregate counts and per-file flags remain available. These are diagnostic bounds, not total JSON packet or filesystem scan-cost bounds.
-
-Creation/mtime fallback can reflect import bursts. Deliberately page the evidence window, or request `dateBasis=modified`, `from=<modification-UTC-day>`, `days=1`; preserved mtimes may differ from creation dates. Do not infer dates from ambiguous filenames. Pagination advances files, not truncated bytes; hydration-omitted files have already been passed and require repeating the window. Narrowing or reaching the final offset never proves corpus coverage.
-
-The packet also includes `offset`, `totalFiles`, `hasMore`, optional `nextOffset`, limits, warnings, and instructions; there is no `complete` field or acknowledgment step. `totalFiles` describes matching evidence in this scan, not reviewed coverage. Empty windows are valid. Continue with the same bounds and an absolute anchor from `window.to`; concurrent edits can shift offsets, so packets are not snapshots or exact coverage proofs. Historical windows cannot discover every later edit.
-
-Create outputs via the normal notes endpoint (`type: "page"`, boolean `dream: true`) or use optimistic document updates. Require explicit permission for global/team/remote writes, including indexing; use the same CLI target throughout. Leave source/human-authored pages intact by workflow convention, not new ACLs. Index after edits to refresh retrieval.
-
-Servers without this endpoint fail clearly in new clients. There is no automatic fallback to batch creation or other support-state writes.
-
-### Removed dream batch routes
-
-The legacy HTTP dream batch routes (`/memories/all/dream/status` and `/memories/all/dream/batches/...`) were removed; they now return 404. Existing metadata-only state under `.jumpybrain/remote/` is left untouched and ignored.
-
-The new CLI no longer invokes these workflows: `--status`, `--complete`, `--abandon`, `--force`, and `--apply-manifest` fail with deprecation guidance. Use window reads and explicit create/update/index commands instead.
 
 ### `POST /memories/all/wrapups`
 
@@ -802,7 +761,7 @@ Update semantics:
 - Non-JSON requests return `415 unsupported_media_type`; malformed JSON or missing/invalid `content` returns `400 bad_request` or `422 validation_failed` depending on parse versus validation failure.
 - The server preserves protected metadata from the existing file (`id`, canonical `type`, `created_at`, `source`, and similar structural fields), refreshes `updated_at`, keeps the same root-relative `file`, writes atomically on the server-local filesystem, and marks the remote index stale.
 - Replacement stages/fsyncs complete bytes before rename and rechecks original bytes, ID, single-link regular-file identity, and non-symlink directory identities. Updates serialize per real root in-process; an exclusive `.<filename>.replace.lock` guards final validation/publication among cooperating processes, failing closed on contention. This is not filesystem compare-and-swap: external writers ignoring locks or swapping ancestors can still race, and title uniqueness is not locked across processes. Directory fsync is best-effort. Handled failures clean owned staging/locks; after a crash, remove a stale lock only after confirming no writer is active. These guards do not expand V1 beyond one server process per local root.
-- Omitted dream markers are preserved; explicit boolean `dream: false` removes classification. The marker does not change authorization or protected identity metadata.
+- Exact unchanged updates return `unchanged:true` without hosted stale-index mutation.
 - Remote update does not require `Idempotency-Key` in the MVP contract; concurrency is guarded by `If-Match`.
 
 Successful response:
@@ -839,7 +798,7 @@ Describes the authenticated key. Any valid key may call it.
 ```
 
 - `principal.role` is `reader`, `writer` or `admin`. `capabilities` is that role's named set; `roles` lists every set. The three sets are fixed: there are no custom roles.
-- `read` permits every observational route, including the read requests sent as POST (search, recall, expand, title lookup, source checks). `write` permits every mutation of notes, boards, drawings, files, attention and the index. `manage_access` permits the `/access` routes below.
+- `read` permits every observational route, including the read requests sent as POST (search, recall, expand, title lookup). `write` permits every mutation of notes, boards, drawings, files, attention and the index. `manage_access` permits the `/access` routes below.
 - `capabilities` and `roles` were added after `principal`; a server without them still reports `principal.role`, from which a client derives the same set. A client that sees no role, or a role it does not know, must treat the key as having no capabilities.
 - The response is descriptive. The server authorizes each request from the key itself, so nothing a client remembers from this packet can grant a write: a reader key receives **403 `read_only`** for any mutation and a non-admin key **403 `admin_required`** for `/access`, whatever was advertised earlier. A revoked key receives **401**.
 
@@ -950,12 +909,6 @@ Document read/update/delete errors expose only recognized document error codes. 
 ### Host maintenance status
 
 Authenticated status may include `maintenance: { enabled, indexing, failed }` booleans alongside existing canonical `readiness` and `index.lastIndexedAt`. This is observational: it grants no index permission and never starts client-side repair. Fresh source readiness supersedes historical automatic failure. Owned local/hosted engines coalesce writes with a five-second quiet period and thirty-second maximum scheduling deferral, plus five-minute external-change reconciliation. Active work duration, model memory, lock contention and failed/offline maintenance remain independent limits. Clients may observe a fresh generation and refresh their current query; normal stale/partial protocol metadata remains available even when generic UI banners are suppressed.
-
-## Living-page source checks
-
-Authenticated read-only POST `/memories/all/dream/sources/check`, JSON `{id}` for a saved `dream: true` page OR `{content,file}` for a draft with canonical root-relative Markdown destination. Unknown/mixed fields and invalid destinations are rejected (422); missing/duplicate page IDs retain ordinary 404/409 behavior. Oversized/unsafe selected pages and oversized drafts receive 422 rather than truncated checks. GET/other methods receive 405. No-store responses; no write queue, source mutation or implicit indexing.
-
-Response: `{checkedAt,page:{file,contentHash,id?},coverage:"complete"|"partial",omittedReferences,scannedFiles,unreadFiles,limits,sources,warnings}`. Source entries retain `{target,kind,expectedHash?}` and add `status:"unchanged"|"changed"|"missing"|"ambiguous"|"not_checked"`, optional safe `reason`, current `file,id,title,currentHash`. No server-root envelope is added. Counts/coverage describe this pass, never comprehensive topic coverage or truth. Local and hosted use identical policy. See [fingerprints, bounds and remaining race](living-topic-pages.md). Ordinary guarded publication remains separate; exact unchanged updates return `unchanged:true` without hosted stale-index mutation.
 
 ## Search recognition and declared actors
 

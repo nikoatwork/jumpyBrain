@@ -28,7 +28,6 @@ If an event lacks a year, say the year was not specified. Do not estimate a “l
 
 ## Read the relevant topic before operations
 
-For dreaming, the how-to-dream workflow below replaces these topic reads.
 These need no memory root, credentials or running app:
 
 ```bash
@@ -41,7 +40,7 @@ jumpybrain instructions --topic write
 - `expand`: narrower queries, same-target ID/hash handles, partial results, continuation and explicit whole reads. Read this before expansion. Never invent a hash or stamp IDs to enable reads.
 - `write`: authorization, declared actors, remember/update examples, historical capture, saved/indexed outcomes and strict wrapup sections. Read this before any write.
   Authorized concurrent editing is normal: an active editor needs no extra permission or request to stop typing. Prefer `collaborate open` then edit or stream on that target/note. Read the write topic for actual read-base offsets, stable client identity and resync; use show/update only for intentional whole-note replacement.
-- `maintenance`: observational `process --mode lint --preview`, explicit report apply and optional dreaming.
+- `maintenance`: observational `process --mode lint --preview` and explicit report apply.
 - `setup`: installation, smart search, app/CLI selection and privacy. See the [agent installation guide](https://github.com/nikoatwork/jumpyBrain/blob/master/docs/install-for-agents.md), [installation commands](https://github.com/nikoatwork/jumpyBrain/blob/master/docs/install.md) and [FAQ](https://github.com/nikoatwork/jumpyBrain/blob/master/docs/faq.md).
 - `feedback`: explicit consent, redaction, dry-run, delivery uncertainty and deliberate same-ID retries. Never send automatically.
 - `board`: selected-target board operations. `--topic all` prints every topic; `jumpybrain <command> --help` lists flags without operations.
@@ -61,7 +60,3 @@ For an authorized personal save, pipe the fact on stdin:
 ```bash
 __JUMPYBRAIN_CLI_COMMAND__ remember --root __JUMPYBRAIN_ROOT_ARGUMENT__ --type finding --title "<short title>" --actor agent
 ```
-
-## Optional dreaming
-
-For an authorized request to connect notes or refresh synthesis, read the optional [how-to-dream skill](../how-to-dream/SKILL.md) before work. It preserves source notes and uses bounded UTC windows; no completion ledger or automatic schedule. It is not installed automatically; see the explicit installation instructions above.

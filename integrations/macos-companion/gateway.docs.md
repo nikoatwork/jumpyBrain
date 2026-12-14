@@ -59,7 +59,7 @@ No tab-closure or browser-crash draft recovery is promised. An ordinary browser 
 
 ## Non-responsibilities
 
-No CLI/agent default changes, sync, public multi-root/control API, automatic global/team write approval, native memory engine, crash-persistent editor drafts, or signed-release credential migration. Dream handoffs use the real authorized remote origin; local companion handoffs explain the limitation instead of giving an unusable control-gateway URL to an agent.
+No CLI/agent default changes, sync, public multi-root/control API, automatic global/team write approval, native memory engine, crash-persistent editor drafts, or signed-release credential migration.
 
 Verification: Disposable fixtures only; physical sleeping-tab behavior, actual login, interactive folder selection, and locked-user-Keychain flows remain manual checks.
 
@@ -86,10 +86,6 @@ Owned local engines use the same host automatic incremental index lifecycle as h
 The bundled Swift helper runs with `--desktop-host`: no separate menu/update/login UI, runtime resolved within the enclosing app, and a parent watchdog. Electron verifies its fresh host-instance identifier in authenticated gateway state; an existing service is never adopted. Standalone mode remains for legacy installations and maintenance.
 
 Native-only POST `/companion/shutdown` with `{action: "prepare"}` reuses the registered-tab save/acknowledgement barrier and request drain. Success returns an opaque `id` and holds admission closed without changing the selected brain or generation. `{action: "cancel", id}` releases that freeze; a 30-second lease also releases an abandoned prepared shutdown. Failure keeps the service available. Ordinary browser sessions cannot invoke this lifecycle control. After window-close guards and diagnostic flushing, native `{action: "commit", id}` must revalidate the live lease and permanently fence admission before the parent stops its host. An expired lease blocks shutdown; the user can retry Quit.
-
-## Living-page source checks
-
-POST `/memories/all/dream/sources/check` is explicitly observational (`write:false`) in the memory-route allowlist. Forward saved-page IDs and draft content/file bodies unchanged through the existing session/Origin, generation/tab admission and request drain, injecting only the active target credential. Local profiles and reader keys can check versions; this grants no note/index/update permission. GET and other source-operation paths remain unsupported. Gateway tests round-trip real saved/draft checks through both target types, assert no canonical byte/mtime change, and reject unauthenticated, wrong-Origin, unknown-tab, stale-generation and mutation attempts.
 
 ## Executable extensions
 

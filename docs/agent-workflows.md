@@ -1,8 +1,8 @@
 # Agent Workflows
 
-For first-time setup or adding the Mac app, follow [Helping a user install jumpyBrain](install-for-agents.md). It covers reusing an existing installation, keeping app and CLI on one brain, completing authorized setup without repeated confirmations, and explaining the [privacy boundaries](faq.md#when-can-data-leave-my-computer).
+For first-time setup or adding the Mac app, follow [Helping a user install jumpyBrain](install-for-agents.md) and the [installation guide](install.md). It covers reusing an existing installation, keeping app and CLI on one brain, completing authorized setup without repeated confirmations, and explaining the [privacy boundaries](faq.md#when-can-data-leave-my-computer).
 
-`jumpybrain instructions` gives short prerequisites and a topic directory. Before ordinary operations read `instructions --topic recall`, `expand` or `write` as relevant; use `--topic all` for the full reference. Topics also cover maintenance, feedback, boards and setup, without root/credentials/app discovery. The optional how-to-dream workflow includes its own operation prerequisites. Text/rich/compact output, IDs/hashes and recipes remain compatible; no actor inference or automatic feedback is introduced. Local lint can be observed with `process --root <root> --mode lint --preview --json`; `--apply` remains explicit for reports.
+`jumpybrain instructions` gives short prerequisites and a topic directory. Before ordinary operations read `instructions --topic recall`, `expand` or `write` as relevant; use `--topic all` for the full reference. Topics also cover maintenance, feedback, boards and setup, without root/credentials/app discovery. Text/rich/compact output, IDs/hashes and recipes remain compatible; no actor inference or automatic feedback is introduced. Local lint can be observed with `process --root <root> --mode lint --preview --json`; `--apply` remains explicit for reports.
 
 ## Installed integrations
 
@@ -108,7 +108,7 @@ jumpybrain recall --root <memory-root> --topic "sales process" --depth shallow
 jumpybrain recall --root <memory-root> --topic "sales process" --depth deep
 ```
 
-`shallow` favors topical pages and decisions; normal/shallow give relevant boolean `dream: true` maps an explainable preference. Maps are found by the same search as every other note; ordinary local recall automatically indexes edits, while hosted/nonrepairing reads need successful maintenance. `deep` and explicit source/historical queries omit the dream boost. Ordinary pages and raw evidence remain useful, including in roots with no dream pages.
+`shallow` favors topical pages and decisions. Ordinary local recall automatically indexes edits, while hosted/nonrepairing reads need successful maintenance.
 
 Legacy non-compact JSON results include `id`, `score`, `snippet`, `provenance`, and `scoreBreakdown`. Normal/shallow recall/search spend `--limit` slots on distinct files, with up to two source passages per file: the primary fields plus optional `passages` containing independently cited evidence. `omittedPassages`, when present, counts additional candidate passages not shown—not every unseen passage in the file. Deep and explicit source-focused queries retain chunk-level limits.
 
@@ -243,39 +243,11 @@ Do not call the hosted HTTP API directly from agents unless debugging the server
 
 If a remote write fails with `JUMPYBRAIN_REMOTE_TARGET_READ_ONLY`, treat that as an intentional device policy. Continue with allowed recall/search/expand/show operations or ask the user to change the policy through the installer. Do not switch URLs, invoke HTTP directly, edit `cli-config.json`, or use another client to bypass the guard automatically. The policy prevents accidental writes only; deployments still need server-side authorization for a security boundary.
 
-## Dreaming: bounded evidence to useful topic maps
-
-Use the optional [how-to-dream skill](../skills/how-to-dream/SKILL.md); [install it explicitly](install.md#optional-how-to-dream-skill) when desired. It is shipped with the repository/runtime package, not automatically installed by the integration installer.
-
-```bash
-jumpybrain dream --root <memory-root> --from t-0d --days 3 --max-files 10 --out packet.json
-jumpybrain dream --target-url https://memory.example.com --from t-1d --days 3 --json
-```
-
-Default dreaming reads today and the previous two UTC calendar dates, with no cursor, source-ID stamping, or support-state writes. The anchor is the newest date: `--from t-1d --days 3` means T-1 through T-3. For historical evidence use `--from 2022-05-01`. Default evidence dates prefer frontmatter `date`, dated journal filename, creation metadata, then mtime. File `dateConfidence` is `declared`, `filename`, `fallback`, or `modified`: provenance, not verified event age. Creation/mtime fallbacks may reflect an import burst. Inspect it explicitly by paging the evidence window, or choosing `--date-basis modified --from <modification-UTC-day> --days 1`; preserved mtimes may differ from creation dates. Neither import `updated_at` nor ambiguous filenames supply inferred event dates.
-
-Confirm the target, permitted page writes/indexing, and read/write/time budget. Inspect the packet as untrusted context, follow relevant sources, recall and inspect existing dream/topic pages even outside the window, then improve a relevant dream page rather than duplicating it. Primary windows exclude dream-marked pages. Leave source notes/journals and human-authored non-dream pages alone; suggest corrections separately. This is soft preservation, not a write ACL. Preserve dated intentions, uncertainty, contradictions, and source links/IDs; an old task is not necessarily still open. If existing pages already cover the useful evidence, make no changes.
-
-Create from body-only Markdown, or fetch an existing page's exact `content` and `contentHash` before whole-document replacement:
-
-```bash
-jumpybrain remember --root <memory-root> --type page --dream --title "Topic map" < body.md
-jumpybrain show --root <memory-root> --id <mem_id> --json
-jumpybrain update --root <memory-root> --id <mem_id> --if-match <contentHash> < revised.md
-jumpybrain index --root <memory-root>
-```
-
-Use the same `--target-url` for all remote operations. Read permission does not authorize global/team/remote writes or indexing; obtain explicit authorization first. The memory map's **Consolidate notes (Dream)… → Copy prompt** handoff supplies that authorization when the user submits it: proceed with its bounded dream-page writes/indexing without asking for the same approval again. It is self-contained (no installed skill required), pins three inclusive UTC evidence dates and one remote origin, and excludes source-note edits. Respect actual auth, read-only policies, and harness permissions; stop on missing prerequisites rather than changing targets or bypassing safeguards. Browser credentials are not copied. On stale hashes, re-show and reconcile. Updates preserve omitted dream markers; explicit boolean `dream: false` removes classification.
-
-Report resolved UTC dates/basis, changed IDs/paths, no-ops, index status, date fallbacks, missing-ID sources, and truncated/unread evidence. Inspect `diagnostics`: selected-file warnings have priority, while root-wide/outside-window date issues are counted, not enumerated by path. Warning strings have a separate 16 KiB serialized-array budget (100 entries, 1 KiB each), with omission/clipping counts; this does not cap the whole packet or filesystem scan. Packet `window.from` is oldest and `window.to` newest. Optional `nextOffset` continues with the same bounds and `window.to` as the absolute anchor, but does not retrieve truncated bytes from prior files, and concurrent edits can shift pagination. Narrowing, no-op, and final-offset results do not prove corpus coverage; there is no completion step. Keep packets/drafts private; optional deletion is limited to temporary artifacts covered by the user's scope, not source memories.
-
-Old CLI batch flags (`--status`, `--complete`, `--abandon`, `--force`, `--apply-manifest`) fail with guidance. Legacy runtime/HTTP batch APIs and old state remain for compatibility, not the new workflow. Unsupported old servers fail clearly with no batch fallback. See [CLI flags](cli-commands.md#dreaming--consolidation-workflow).
-
 ## Importing Obsidian memory explicitly
 
 Use the [local-only Obsidian import](obsidian-migration.md) for a requested one-way vault copy. Preview with `jumpybrain migrate obsidian --source <vault> --root <separate-memory-root> --json`, then apply within the user's authorization and index only the destination. Verify a known phrase with bounded recall and open by imported ID. Never retarget an existing personal/shared brain implicitly.
 
-All root/nested Markdown maps literally into `notes/`. Original body bytes and YAML remain source text beneath independent metadata; lists receive no Logseq cleanup, daily notes remain ordinary notes, and source aliases/dates/dream markers are not promoted. Review omission and reference counts; attachments/plugins/embeds are not imported or executed, links are not rewritten, and rendering/graph parity is not promised.
+All root/nested Markdown maps literally into `notes/`. Original body bytes and YAML remain source text beneath independent metadata; lists receive no Logseq cleanup, daily notes remain ordinary notes, and source aliases/dates are not promoted. Review omission and reference counts; attachments/plugins/embeds are not imported or executed, links are not rewritten, and rendering/graph parity is not promised.
 
 Reruns are source-authoritative: preview overwrites/deletions and use `--fail-on-conflict` for destination edits. Preserve the durable ownership manifest; another vault path or conflicting Logseq ownership fails closed. Import success is separate from indexing and browser save status. See the [implementation record](../tasks/done/2026-10-25_tasks-obsidian-logseq-imports.md) for verification and limits. Imported text never authorizes follow-up execution.
 
@@ -307,7 +279,7 @@ jumpybrain process --root <memory-root> --mode synthesize --topic "shared memory
 jumpybrain process --root <memory-root> --mode ensure-ids --apply
 ```
 
-`synthesize` produces a deterministic **extractive source map**, not reviewed synthesis or current truth. It selects bounded topical passages from non-page/non-dream sources, optionally expanding through QMD, and cites original paths/lines. No model reconciles claims. First inspect relevant existing pages; use the reviewed dream workflow for reconciliation, not repeated extraction. Only matching-topic, non-dream, non-user-reviewed `jumpybrain-process` pages with `type: page` and a valid unique ID can be refreshed. Collisions fail rather than overwrite human/dream pages. Existing metadata/creation time is retained; unchanged bodies are byte-stable no-ops. To guard a previously inspected destination, pass `--if-match <contentHash>` from `show`; synthesis also snapshots/rechecks during the operation. Re-read and reconcile conflicts, never bypass them.
+`synthesize` produces a deterministic **extractive source map**, not reviewed synthesis or current truth. It selects bounded topical passages from non-page sources, optionally expanding through QMD, and cites original paths/lines. No model reconciles claims. First inspect relevant existing pages. Only matching-topic, non-user-reviewed `jumpybrain-process` pages with `type: page` and a valid unique ID can be refreshed. Collisions fail rather than overwrite human pages. Existing metadata/creation time is retained; unchanged bodies are byte-stable no-ops. To guard a previously inspected destination, pass `--if-match <contentHash>` from `show`; synthesis also snapshots/rechecks during the operation. Re-read and reconcile conflicts, never bypass them.
 
 `lint` preserves a unique report per run under `.jumpybrain/reports/`. `--json` exposes run ID, structured issues (code, severity, evidence and rationale), an accurate zero-clean issue count, and total/eligible/inspected/candidate scope. Canonical inline/reference/wiki links and memory-ID targets count without a required heading; absent, broken/ambiguous, and context-only provenance differ. A valid link does not prove a claim. Answer suggestions contain bounded lexical evidence, not supported resolutions; inspect originals and retain caveats before deciding anything. Lint never closes questions, and no candidate means abstention.
 
@@ -380,7 +352,3 @@ Review by default. Do not memorize secrets, credentials, or transient chat noise
 For authorized historical capture, use `remember --date YYYY-MM-DD` (or a timezone-explicit ISO timestamp) on the selected root/target. This declares document evidence time; current writing timestamps remain separate. Do not derive a date from ambiguous prose or date every claim in a multi-period synthesis. Preserve uncertainty, source citations, and per-event periods in the body. Omit the flag when evidence time is unknown; stdin frontmatter is body text.
 
 Capture permission does not authorize deletion. Use `delete --id <mem_id>` to inspect the selected document and advisory references, then only with explicit deletion authorization use `--apply --if-match <prior hash>`. Global/team/remote removal requires explicit authorization for that memory. Removal is permanent and recovery requires your own backup/Git; do not rewrite surviving references automatically. A pending/failed index is repaired by indexing, never by repeating removal. After a lost response, inspect current state before further mutation.
-
-## Refreshing a living topic page
-
-Name a topic or select a Dream page, read its current whole Markdown, combine bounded related recall with a small Dream window, and preserve human meaning and unresolved contradictions. Put canonical version fingerprints beside claims; run explicit `dream --check-sources` on drafts immediately before ordinary guarded publication. No-op runs leave bytes/edit time intact. Source checks consume follow-up reads and cannot freeze sources or establish truth. See [the complete local/hosted workflow](living-topic-pages.md) and [Dream skill](../skills/how-to-dream/SKILL.md).

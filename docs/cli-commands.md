@@ -164,11 +164,10 @@ For a target marked read-only during installation, the CLI permits only this exp
 
 | Allowed | Blocked |
 | --- | --- |
-| `status`, `tree`/`overview`, `search`, `recall`, `expand`, `show` | `index`, `remember`, `wrapup`, document `update`, and remote `process` |
-| `dream` (stateless window read), `access whoami` | Deprecated batch mutation flags remain rejected |
+| `status`, `tree`/`overview`, `search`, `recall`, `expand`, `show`, `access whoami` | `index`, `remember`, `wrapup`, document `update`, and remote `process` |
 | Matching `run memory:status/tree/overview/search/recall/expand/show` recipes | Matching mutation recipes and future unclassified remote operations |
 
-Legacy dream flags fail with deprecation guidance; they cannot turn a window read into a batch mutation. Rejection occurs before credentials, stdin/files, wrapup recall, idempotency creation, or HTTP transport. Local roots and unlisted remote origins keep their existing behavior.
+Rejection occurs before credentials, stdin/files, wrapup recall, idempotency creation, or HTTP transport. Local roots and unlisted remote origins keep their existing behavior.
 
 The error code is `JUMPYBRAIN_REMOTE_TARGET_READ_ONLY`. It describes a local advisory safety guard; server-side authorization is still required for security.
 
@@ -178,7 +177,7 @@ Read-only command mode blocks every state-changing command of this CLI, for loca
 
 | Allowed | Blocked |
 | --- | --- |
-| `status`, `tree`/`overview`, `search`, `recall`, `expand`, `show`, `diff`, `dream` windows and their `run memory:*` recipes | `remember`, `wrapup`, document `update`, `delete` (including its preview), `index`, `process`, `init`, and their recipes |
+| `status`, `tree`/`overview`, `search`, `recall`, `expand`, `show`, `diff` and their `run memory:*` recipes | `remember`, `wrapup`, document `update`, `delete` (including its preview), `index`, `process`, `init`, and their recipes |
 | `access whoami`, `access list`, `attention list`, `board list/show/status`, `drawings list/show`, `collaborate open/watch` | `access issue/revoke`, `attention settle/snooze/bring-back`, board changes, `drawings update`, `collaborate` editing and streaming |
 | `migrate remote` without `--apply` | `migrate remote --apply`, `migrate obsidian`, `migrate logseq` |
 | `connections list/test`, `project status`, `identity` (show), `backend status/list`, `extensions list/check`, `smart-search` (status) | `connections add/remove/select`, `project trust/untrust`, `identity --name`, `backend start/stop`, other `extensions` operations, `serve`, `smart-search on/off` |
@@ -369,8 +368,8 @@ In `show --json`, `content` is the whole file, frontmatter included, exactly as 
 Retrieval depth changes what kind of memory is favored:
 
 - `--depth shallow` favors compressed/current memory such as pages and decisions.
-- `--depth normal` (the default) weights all memory types equally. Both normal and shallow prefer relevant `dream: true` maps that the ordinary search finds; reindex after editing them.
-- `--depth deep` allows more raw session evidence to surface without the dream boost. Explicit source/historical queries also omit that boost. Unrelated dream pages must not dominate; roots without dream pages retain ordinary retrieval.
+- `--depth normal` (the default) weights all memory types equally.
+- `--depth deep` allows more raw session evidence to surface.
 
 ### Strict read-only retrieval
 
@@ -434,7 +433,7 @@ Stale hash/source means refresh recall and reassess evidence, not bypass the pre
 
 ## Writing and editing memory
 
-`remember` and `run memory:remember` accept optional `--date 2024-02-29` or `--date '2024-03-01T01:30:00+02:00'` for a declared document evidence date, locally and remotely. Real calendar dates and timezone-explicit ISO timestamps are accepted; impossible dates, timezone-less timestamps, relative dates, nonstring API values, and missing/repeated flags fail before saving. Both `--date value` and `--date=value` work. Remember flags are strict; only `--tag` may repeat, and `--dream` retains its optional `true`/`false` spellings.
+`remember` and `run memory:remember` accept optional `--date 2024-02-29` or `--date '2024-03-01T01:30:00+02:00'` for a declared document evidence date, locally and remotely. Real calendar dates and timezone-explicit ISO timestamps are accepted; impossible dates, timezone-less timestamps, relative dates, nonstring API values, and missing/repeated flags fail before saving. Both `--date value` and `--date=value` work. Remember flags are strict; only `--tag` may repeat.
 
 Backfill dates deliberately. The supplied date/offset is retained exactly; IDs, `created_at`, `updated_at`, and filename prefixes remain writer-owned and use current writing time. Omitting `--date` preserves existing creation behavior. Stdin remains body-only: embedded frontmatter cannot supply creation metadata. An evidence date does not verify event chronology or date every claim in a multi-period synthesis; keep uncertainty and source periods in the body. Body-only/hash-checked updates preserve an omitted `date`; explicit frontmatter can correct it or set `date: ""` to mark evidence time unknown.
 
@@ -442,7 +441,7 @@ Creation JSON preserves existing fields and adds `saved:true`, canonical `id`/`f
 
 | Command | Human explanation |
 | --- | --- |
-| `cat memory.md \| jumpybrain remember --root <memory-root> --type <type> --title "..." [--tag <tag>] [--date <ISO-date>] [--json]` | Store a new durable memory from stdin. Types include `note`, `finding`, `decision`, `preference`, and `page`; add `--dream` for a dream-marked page. Local writes are indexed automatically. |
+| `cat memory.md \| jumpybrain remember --root <memory-root> --type <type> --title "..." [--tag <tag>] [--date <ISO-date>] [--json]` | Store a new durable memory from stdin. Types include `note`, `finding`, `decision`, `preference`, and `page`. Local writes are indexed automatically. |
 | `cat memory.md \| jumpybrain remember --target-url <url> --type <type> --title "..." [--tag <tag>] [--date <ISO-date>] [--json]` | Store a new durable memory on a hosted/shared server. Requires `JUMPYBRAIN_API_KEY`. Remote writes mark the server index stale until the next index run. |
 | `cat wrapup.md \| jumpybrain wrapup --root <memory-root> --title "..." [--topic "..."] [--limit <n>] [--tag <tag>] [--json]` | Write an end-of-session wrapup from stdin. If `--topic` is provided, jumpyBrain first recalls related memory and prints it before writing. |
 | `cat wrapup.md \| jumpybrain wrapup --target-url <url> --title "..." [--topic "..."] [--limit <n>] [--tag <tag>] [--json]` | Write an end-of-session wrapup to hosted/shared memory. Requires `JUMPYBRAIN_API_KEY`. |
@@ -494,48 +493,7 @@ Lint preview returns `applied:false`, `files:[]`, no `runId`, and the same struc
 
 Lint apply preserves each run under `.jumpybrain/reports/`. JSON includes `runId`, `issueCount` (zero when clean), structured `issues` with code/severity/evidence/rationale, and `scope`: total, eligible, inspected, candidate-document counts and invocation bounds. Topic/since/limit bound inspection, not the full-corpus comparisons or candidate search. Defaults are 100 inspected documents for lint and 8 sources for synthesis. `--since` uses metadata recency (`updated_at`, then `created_at`, then `date`), not inferred event dates. Provenance checks recognize canonical Markdown/reference/wiki links and ID targets regardless of source-section heading; valid links do not establish claim support. Answer candidates carry bounded passages and rationale; returning no candidate means abstention, not proof that a question is unanswered.
 
-Synthesis cites topical source excerpts and original lines, excluding pages and boolean `dream: true` outputs as primary evidence. It refuses human/dream/user-reviewed or different-topic collisions. Updates require a process-owned page with matching topic, `type: page`, and a valid unique ID; existing metadata and creation time are retained. `--if-match` optionally checks the destination hash from `show`; even without it the operation snapshots and rechecks the destination. Unchanged excerpts and cited metadata return `applied: false`, `modifiedCount: 0`, and no files, preserving bytes/timestamps. No topical passage means no page write. Unsafe destinations are rejected; [canonical write safeguards](memory-format.md#document-edit-contract) are not locks against arbitrary external editors. Index separately after canonical changes.
-
-## Dreaming / consolidation workflow
-
-`dream` is a stateless, read-only request for bounded evidence, not an AI call, stored queue, or completion transaction. Use the optional [how-to-dream skill](../skills/how-to-dream/SKILL.md) for the review loop.
-
-```bash
-jumpybrain dream --root <memory-root> --from t-0d --days 3 --out packet.json
-jumpybrain dream --root <memory-root> --from t-1d --days 3 --json
-jumpybrain dream --root <memory-root> --from 2022-05-01 --days 3 --json
-jumpybrain dream --target-url <url> --from t-0d --days 3 --json
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--from t-Nd\|YYYY-MM-DD` | Newest included UTC date; default `t-0d` (today). |
-| `--days <n>` | Positive bounded number of inclusive calendar dates; default 3. `t-1d --days 3` means T-1, T-2, T-3. |
-| `--date-basis evidence\|modified` | Default `evidence`: valid frontmatter `date`, dated journal filename, valid `created_at`/`createdAt`, then mtime. `modified` selects filesystem modification dates instead. |
-| `--offset <n>` | Nonnegative request-local continuation offset; default 0. |
-| `--max-files <n>` | Bound included files. |
-| `--bytes-per-file <n>` | Bound each returned body. |
-| `--max-total-bytes <n>` | Bound total returned body bytes. |
-| `--out <path>` / `--json` | Write a JSON packet to a client-side file / print JSON. Keep private packets out of version control. |
-
-Relative dates resolve once per request in UTC. Packet `window` contains `from` (oldest), `to` (newest), `timezone: "UTC"`, and `dateBasis`; CLI `--from` is the newest anchor, not packet `window.from`. For `nextOffset`, repeat the same bounds with `--offset` and use `window.to` as an absolute anchor. Concurrent edits may shift offsets: this is not a snapshot or exact coverage claim.
-
-Inspect warnings, `diagnostics`, missing IDs/path provenance, truncation, and overflow. Each file's `dateConfidence` is `declared` (frontmatter date), `filename` (recognized journal date), `fallback` (creation/mtime), or `modified`; these describe provenance, not verified event dates. Returned-file diagnostics take priority; root-wide date issues are summarized by counts, including outside-window counts. The serialized warning array is capped at 16 KiB/100 entries, each string at 1 KiB, with omitted/truncated counts—not a total packet-size or scan-cost cap. See the [packet contract](shared-memory-protocol.md#get-memoriesalldreamwindow).
-
-Inspect import bursts explicitly: page the evidence window with `nextOffset`, or choose `--date-basis modified --from <modification-UTC-day> --days 1`. Preserved mtimes may differ from import/creation dates. Do not infer event dates from ambiguous filenames or migration `updated_at`. Empty/narrowed windows and final offsets do not prove corpus coverage; historical windows cannot find every later edit. Dream-marked pages are excluded as primary sources; recall/search/show finds related pages outside the window. No source IDs or support state are written, and repeated calls may return the same evidence.
-
-Confirm the target, allowed page writes/indexing, and budget; inspect relevant existing pages before choosing an update, new page, or useful no-op. After authorized review, create a page from **body only**, or show then update an existing dream page with **full Markdown**:
-
-```bash
-jumpybrain remember --root <memory-root> --type page --dream --title "Topic map" < body.md
-jumpybrain show --root <memory-root> --id <mem_id> --json
-jumpybrain update --root <memory-root> --id <mem_id> --if-match <contentHash> < revised.md
-jumpybrain index --root <memory-root>
-```
-
-Updates preserve an omitted dream marker; explicit boolean `dream: false` removes it. Keep source/human-authored pages intact in ordinary dreaming (workflow guidance, not an ACL). Use the same `--target-url` for remote reads/writes/indexing and require explicit remote-write authorization.
-
-**Legacy compatibility:** CLI `--status`, `--complete`, `--abandon`, `--force`, and `--apply-manifest` fail with deprecation guidance. There is no completion step. Legacy runtime/HTTP batch APIs remain for compatibility and old state is untouched, but default CLI dreaming ignores it. Servers lacking the window endpoint fail clearly; the client never falls back to batch creation.
+Synthesis cites topical source excerpts and original lines, excluding pages as primary evidence. It refuses human/user-reviewed or different-topic collisions. Updates require a process-owned page with matching topic, `type: page`, and a valid unique ID; existing metadata and creation time are retained. `--if-match` optionally checks the destination hash from `show`; even without it the operation snapshots and rechecks the destination. Unchanged excerpts and cited metadata return `applied: false`, `modifiedCount: 0`, and no files, preserving bytes/timestamps. No topical passage means no page write. Unsafe destinations are rejected; [canonical write safeguards](memory-format.md#document-edit-contract) are not locks against arbitrary external editors. Index separately after canonical changes.
 
 ## `run memory:*` recipe commands
 
@@ -567,9 +525,9 @@ Remote recipe commands also accept `--target-url <url>` where the underlying top
 
 Deletion is permanent: there is no Trash/Undo; recovery needs your own backup/Git. Missing/stale/duplicate IDs or unsafe file identity fail closed. Successful removal leaves surviving notes/links unchanged and reports pending/failed derived indexing separately. Run `jumpybrain index` on the same authorized root/target to reconcile retrieval; never repeat deletion to repair indexing.
 
-## Living topic pages and source checks
+## Unchanged updates
 
-`dream --check-sources --id <dream-page-id> [--json]` checks a saved Dream page. `dream --check-sources --draft --page-file pages/topic.md [--json]` reads a draft from stdin for a pre-publication check. Both use the normal explicit `--root` or `--target-url`. This read-only operation returns transient source-version outcomes and honest partial coverage; it does not publish, index, verify truth, retain old bytes or close the race before saving. See [schema, examples and budgets](living-topic-pages.md). Exact unchanged-content update submissions return `unchanged:true` without changing bytes/edit time; stale destination hashes still fail.
+Exact unchanged-content update submissions return `unchanged:true` without changing bytes/edit time; stale destination hashes still fail.
 
 ## Recognizing notes in search
 
@@ -605,7 +563,7 @@ cat revised.md | jumpybrain update --root ./memory --id mem_... --if-match sha25
 
 With owner `Alex`, `--actor agent --actor-name Codex` records `Alex · Codex`. `JUMPYBRAIN_CLIENT_NAME` supplies the client label when `--actor-name` is omitted; with an owner but no client name the label is `Alex · Agent`. Configure that environment variable per agent host rather than sharing one default client across all agents. `--actor human` uses the configured name unless an explicit name is supplied. `collaborate` commands declare agent names from the same owner preference and `JUMPYBRAIN_CLIENT_NAME`; their authenticated principal still owns access, undo and drafts. Final names must fit the existing 120-character actor limit.
 
-`--actor human|agent|unknown` plus optional `--actor-id/--actor-name` supplies declared provenance, not verified identity. Omission/unknown on an edit clears last-editor attribution; it never inherits a previous human editor. Human callers can choose an ID and query it with `--last-editor you --editor-id personal-editor`. The app's You label uses its own browser-local ID and is not a shared account identity. For agent-created Dream pages, pass `--actor agent` explicitly. Imported/legacy authorship stays unknown.
+`--actor human|agent|unknown` plus optional `--actor-id/--actor-name` supplies declared provenance, not verified identity. Omission/unknown on an edit clears last-editor attribution; it never inherits a previous human editor. Human callers can choose an ID and query it with `--last-editor you --editor-id personal-editor`. The app's You label uses its own browser-local ID and is not a shared account identity. Imported/legacy authorship stays unknown.
 
 ## Shared backends and collaborative agents
 

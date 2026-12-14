@@ -2,7 +2,7 @@
 
 ## Responsibilities
 
-- Own backend-agnostic core submodules for canonical Markdown scanning/parsing, protected document-update merge policy, memory-root setup/status, provenance helpers, retrieval-depth policy, and pure dream cursor/limit/path policy.
+- Own backend-agnostic core submodules for canonical Markdown scanning/parsing, protected document-update merge policy, memory-root setup/status, provenance helpers, and retrieval-depth policy.
 - Re-export backend-agnostic public memory APIs from core submodules, protected edit policy, pure writing policy, and only curated core-safe shared types.
 - Declare new contract types next to the module that owns them (as `boards/model.ts` and `migration/types.ts` do); do not add new types to `src/types.ts`. Move an existing type out of it only when its domain is being changed anyway, keeping layer rules and exported type names unchanged ([decision](../../tasks/done/2026-11-18_tasks-types-co-location-simplify.md)).
 - Decode valid JSON double-quoted frontmatter strings (including escaped quotes/backslashes); retain forgiving quote stripping for non-JSON/legacy quotes. This scalar policy does not change canonical body line-ending normalization; import envelopes verify raw body bytes separately.
@@ -19,7 +19,7 @@
 
 ## Non-responsibilities
 
-- Do not export QMD-backed indexing, search, recall, processing operations, app-level write/dream workflows, or app/transport-specific result types through the core barrel.
+- Do not export QMD-backed indexing, search, recall, processing operations, app-level write workflows, or app/transport-specific result types through the core barrel.
 - Do not import CLI command parsing, app orchestration, server protocol code, HTTP/logging/package adapters, or QMD adapter internals.
 - Do not own hosted/server deployment concerns.
 

@@ -35,10 +35,6 @@ jumpybrain show --root <memory-root> --id <mem_id> [--json]
 cat revised.md | jumpybrain update --root <memory-root> --id <mem_id> --if-match <contentHash> [--json]
 JUMPYBRAIN_API_KEY=... jumpybrain show --target-url https://memory.example.com --id <mem_id> [--json]
 cat revised.md | JUMPYBRAIN_API_KEY=... jumpybrain update --target-url https://memory.example.com --id <mem_id> --if-match <contentHash> [--json]
-jumpybrain dream --root <memory-root> --from t-0d --days 3 --out packet.json
-jumpybrain dream --root <memory-root> --from 2022-05-01 --days 3 --date-basis evidence --json
-JUMPYBRAIN_API_KEY=... jumpybrain dream --target-url https://memory.example.com --from t-1d --days 3 --json
-jumpybrain remember --root <memory-root> --type page --dream --title "Topic map" < body.md
 jumpybrain process --root <memory-root> --mode lint --topic "<topic>" --apply
 jumpybrain process --root <memory-root> --mode synthesize --topic "<topic>" --apply
 jumpybrain process --root <memory-root> --mode ensure-ids --apply
@@ -50,14 +46,6 @@ cat wrapup.md | jumpybrain wrapup --root <memory-root> --title "Session wrapup" 
 Remote read-only policy belongs entirely to the CLI boundary. Dispatch parses arguments, identifies a target-aware semantic operation, loads strict schema-v1 device config from `JUMPYBRAIN_CLI_CONFIG` or `~/.jumpybrain/cli-config.json`, normalizes the target to its HTTP(S) origin, and rejects protected mutations before `commandMemoryTarget()` can resolve the API key or create an HTTP transport. The read allowlist is explicit, so new target-aware operations fail closed for protected origins until classified. Invalid existing config also fails closed for remote commands; missing config preserves read/write behavior. Core, app, runtime, HTTP adapters, and server code do not import or enforce this advisory policy.
 
 `tree`/`overview` scans canonical Markdown metadata plus derived index manifest state. With `--connections`, it extracts explicit Markdown links and Obsidian-style wiki links as labeled edges, reports unresolved links/orphans/top hubs, and does not return memory body content. Remote overview routes use `root: "remote:all"` and relative file paths only.
-
-`dream` reads stateless UTC calendar windows of canonical Markdown through the same local/remote app seams. Default `--from t-0d --days 3 --date-basis evidence` includes today and the previous two UTC dates; the anchor is newest, while packet `window.from` is oldest and `window.to` newest. Core resolves dates/limits and evidence-date precedence (frontmatter `date`, dated journal filename, creation metadata, mtime); the app assembles bounded bodies with warnings, hashes, missing-ID path provenance, and truncation. `modified` explicitly selects mtime. Dream-marked pages are excluded as primary evidence; related pages remain available via recall/show.
-
-The authenticated remote route is `GET /memories/all/dream/window`. Reads neither stamp IDs nor write dream state. Optional `nextOffset` is request-local continuation, not a stored queue: concurrent edits can shift pages, so no exact coverage is promised. Pin continuation to the resolved newest date. Clients fail clearly against old servers without this endpoint; no batch fallback occurs.
-
-The agent, not the app, synthesizes through `remember --type page --dream` (body only), or optimistic `show`/`update` (full Markdown), then indexes after successful edits. No provider calls, scheduling, or completion transaction are introduced. Ordinary dreaming preserves source/human-authored notes by instruction, not ACL. Global/team/remote writes require explicit authorization.
-
-CLI batch flags `--status`, `--complete`, `--abandon`, `--force`, and `--apply-manifest` fail with deprecation guidance. The HTTP batch routes were removed (the local runtime batch APIs remain); existing metadata-only state under `.jumpybrain/dream/` or `.jumpybrain/remote/` is untouched and ignored by window reads.
 
 Recall JSON returns:
 
@@ -104,9 +92,9 @@ The root backend and `serve` keep the smart-search model loaded in a per-root wo
 
 `recall` accepts `--depth shallow|normal|deep`.
 
-Depth is a jumpyBrain policy layer: `shallow` favors compressed pages/decisions, `normal` (the default) applies no type weighting, and `deep` keeps raw evidence accessible. Strict boolean `dream: true` adds a relevance-gated normal/shallow preference, explained in score breakdown and provenance; deep and explicit source/historical queries omit it. An unrelated map must not win on its marker alone. Dream creation/update timestamps do not make its historical claims recent.
+Depth is a jumpyBrain policy layer: `shallow` favors compressed pages/decisions, `normal` (the default) applies no type weighting, and `deep` keeps raw evidence accessible.
 
-Topic pages are ordinary indexed documents: the same query finds them, and the relevance-gated preference ranks them. There is no separate topic-page collection or query; the next index retires the one older versions kept. Everyday retrieval reduces repeated map chunks and near-identical echoes without hiding distinct raw details; deep retains evidence. No dream pages is a valid root, not a retrieval failure.
+Topic pages are ordinary indexed documents: the same query finds them. There is no separate topic-page collection or query; the next index retires the one older versions kept.
 
 Lexical retrieval can recognize one literal capitalized subject from canonical title prefixes or declared single-word aliases, add up to eight missing title/alias/tag matches, and prefer matches within the first forty ranked results. Existing candidates, verified source excerpts and output/read limits remain bounded. Multiple recognized names, constrained syntax, exact-title navigation, explicit temporal options and ready semantic retrieval retain their existing selection. Shared aliases may identify several sources; a name never establishes approval, permission or current truth. Sources outside the ordering window or beyond the first guarded reads can still be missed. See the [adapter policy](../src/adapters/qmd/qmd.docs.md#named-subject-lexical-discovery) for precise eligibility and limits.
 
@@ -114,11 +102,11 @@ Lexical retrieval can recognize one literal capitalized subject from canonical t
 
 Explicit [CLI temporal options](cli-commands.md#explicit-temporal-retrieval) compose the same runtime/server search: resolve a UTC half-open evidence interval once, filter manifest metadata before candidate repair/limits, and retain date provenance. Date-only upper bounds include the day; timestamp upper bounds are exclusive (millisecond precision). Relative `t-Nd` inputs require a pinned `referenceDate`. Natural-language hints remain ranking hints, not filters.
 
-QMD's supported search interfaces (2.9.0 and 2.8.3) provide collection scoping but no canonical frontmatter-date filter. A bounded manifest-aware backfill adds at most **64** in-range files absent from ordinary/dream/title candidates, prioritizing title relevance then canonical path. Each prefix read is at most **128 KiB plus one byte**; no corpus-wide body scan is added. Backfill without backend relevance requires every meaningful query token in its repaired title/excerpt, or an exact title. This conservative lexical rescue is not semantic/exhaustive retrieval; a dated source absent from both pools can still be missed. Existing fusion/query counts stay unchanged.
+QMD's supported search interfaces (2.9.0 and 2.8.3) provide collection scoping but no canonical frontmatter-date filter. A bounded manifest-aware backfill adds at most **64** in-range files absent from ordinary/title candidates, prioritizing title relevance then canonical path. Each prefix read is at most **128 KiB plus one byte**; no corpus-wide body scan is added. Backfill without backend relevance requires every meaningful query token in its repaired title/excerpt, or an exact title. This conservative lexical rescue is not semantic/exhaustive retrieval; a dated source absent from both pools can still be missed. Existing fusion/query counts stay unchanged.
 
 Explicit temporal results always report `temporal_bounded_discovery` and partial status. Coverage counts describe eligible/excluded/visited **manifest documents**, not known matching evidence. Exhausting the backfill budget, stale indexes and excluded invalid/undated metadata are visible; zero hits cannot prove historical absence. Temporal repair checks complete current prefix frontmatter and body-start coordinates against the manifest, omitting changed/malformed/unreadable-source candidates with diagnostics. Ordinary local recall/search automatically indexes edits; nonrepairing/hosted reads need successful maintenance or explicit indexing. Repair malformed headers before retrying. This is not an atomic filesystem snapshot, and newly eligible files require reindexing.
 
-Select relevant files/passages before chronological presentation; chronological ties use path, line and hit ID, with undated items last for order-only requests. Temporal queries disable the ordinary recency boost and cross-file map echo suppression so older conflicting evidence is not hidden by a newer synthesis. Depth still shapes the evidence; declared dates are not fact validity. Protocols carry explicit conflict/supersession declarations without resolving them. See [date semantics](memory-format.md#evidence-writing-and-validity-dates) and [QMD details](../src/adapters/qmd/qmd.docs.md#explicit-temporal-retrieval).
+Select relevant files/passages before chronological presentation; chronological ties use path, line and hit ID, with undated items last for order-only requests. Temporal queries disable the ordinary recency boost. Depth still shapes the evidence; declared dates are not fact validity. Protocols carry explicit conflict/supersession declarations without resolving them. See [date semantics](memory-format.md#evidence-writing-and-validity-dates) and [QMD details](../src/adapters/qmd/qmd.docs.md#explicit-temporal-retrieval).
 
 ## Processing
 

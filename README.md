@@ -73,8 +73,6 @@ The memory map lets you follow those links and rediscover notes you'd forgotten 
 
 *Screenshots use fictional notes.*
 
-For a growing collection, the optional [how-to-dream skill](skills/how-to-dream/SKILL.md) helps an agent turn scattered notes into topic pages, with links back to the evidence.
-
 ## Your brain. Or your team's.
 
 **Just you?** Keep your brain in a folder on your computer. No jumpyBrain account, subscription, or remote server required. Open the Markdown in another editor whenever you like.

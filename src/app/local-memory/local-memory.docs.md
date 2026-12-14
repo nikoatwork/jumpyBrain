@@ -66,7 +66,7 @@ Local search validates/resolves optional `temporal` before root/backend access a
 
 ## Exact no-op updates
 
-Normal updates still require the prior destination hash. An exact unchanged-content submission returns `unchanged:true` without canonical publication/edit-time changes; stale submissions still fail. This is byte equality, not semantic reconciliation or source checking. Explicit living-page source checks belong to app/dream and never refresh indexes.
+Normal updates still require the prior destination hash. An exact unchanged-content submission returns `unchanged:true` without canonical publication/edit-time changes; stale submissions still fail. This is byte equality, not semantic reconciliation or source checking.
 
 ## Human search recognition
 
