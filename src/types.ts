@@ -33,7 +33,6 @@ export interface ScoreBreakdown {
   /** Only from servers before the 2026-12 removal of the provenance-structure boost. */
   provenanceConfidence?: number;
   depthPolicyBoost?: number;
-  dreamBoost?: number;
   retrievalDepth?: RetrievalDepth;
   finalScore: number;
   driver: string;
@@ -379,7 +378,6 @@ export interface MemoryNoteDraft {
   actor?: MemoryActor;
   /** Declared evidence date, independent of writer-owned creation/edit timestamps. */
   date?: string;
-  dream?: boolean;
   type: string;
   title: string;
   body: string;
@@ -549,12 +547,6 @@ export interface MemoryDocumentDeleteResult extends MemoryDocumentTargetMetadata
   indexing: { status: "pending" | "failed"; diagnostic?: string };
 }
 
-export interface DreamLimits {
-  maxFiles: number;
-  bytesPerFile: number;
-  maxTotalBytes: number;
-}
-
 export type MemoryDocumentEditErrorCode =
   | "invalid_id"
   | "missing_id"
@@ -629,84 +621,6 @@ export interface MemoryRootStatus {
   configFile?: string;
   schemaVersion?: number;
   message?: string;
-}
-
-
-/** Stateless UTC calendar-window request; no completion or coverage state is recorded. */
-export interface DreamWindowRequest {
-  from?: string;
-  days?: number;
-  dateBasis?: "evidence" | "modified";
-  offset?: number;
-  maxFiles?: number;
-  bytesPerFile?: number;
-  maxTotalBytes?: number;
-}
-
-export interface DreamWindowRange {
-  /** Oldest inclusive calendar day, YYYY-MM-DD. */
-  from: string;
-  /** Anchor inclusive calendar day, YYYY-MM-DD. */
-  to: string;
-  timezone: "UTC";
-  dateBasis: "evidence" | "modified";
-}
-
-export type DreamWindowFileDateBasis = "date" | "filename" | "created_at" | "createdAt" | "mtime" | "modified";
-/** Provenance confidence, not a probability or verification of the event date. */
-export type DreamWindowDateConfidence = "declared" | "filename" | "fallback" | "modified";
-
-export interface DreamWindowDiagnostics {
-  /** Successfully read non-dream files, including files outside the requested window. */
-  scannedFiles: number;
-  unreadableFiles: number;
-  /** Creation/mtime dates only; not declared dates or recognized journal filenames. */
-  fallbackFiles: number;
-  outsideWindowFallbackFiles: number;
-  /** Files with date diagnostics (including journal-filename fallback), not warning count. */
-  dateDiagnosticFiles: number;
-  outsideWindowDateDiagnosticFiles: number;
-  /** Matching files consumed by this page but omitted after a concurrent change/read failure. */
-  omittedFiles: number;
-  truncatedFiles: number;
-  metadataOmittedFiles: number;
-  omittedWarnings: number;
-  truncatedWarnings: number;
-}
-
-export interface DreamWindowFileContext {
-  root: string;
-  /** Missing IDs are allowed for read-only evidence, not silently assigned. */
-  id?: string;
-  file: string;
-  type: MemoryNoteType;
-  title: string;
-  frontmatter: Frontmatter;
-  content: string;
-  /** Hash of the complete original file, even when content is truncated. */
-  contentHash: MemoryDocumentContentHash;
-  byteLength: number;
-  returnedBytes: number;
-  truncated: boolean;
-  date: string;
-  dateBasis: DreamWindowFileDateBasis;
-  dateConfidence: DreamWindowDateConfidence;
-  mtime: string;
-}
-
-export interface DreamWindow extends MemoryDocumentTargetMetadata {
-  window: DreamWindowRange;
-  files: DreamWindowFileContext[];
-  hasMore: boolean;
-  /** Continue with this offset and the same resolved anchor/window; edits can shift offsets. */
-  nextOffset?: number;
-  offset: number;
-  /** Matching primary evidence files in this scan, not proof of complete review. */
-  totalFiles: number;
-  limits: DreamLimits;
-  diagnostics: DreamWindowDiagnostics;
-  warnings: string[];
-  instructions: string[];
 }
 
 export interface MemoryAttentionNote {

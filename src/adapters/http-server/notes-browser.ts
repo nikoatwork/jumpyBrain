@@ -113,8 +113,6 @@ ${noteOutlineStyles}
     #note-editor > * { scroll-margin-block: var(--space-8); }
     #note-editor h1, #note-editor h2, #note-editor h3, #note-editor h4, #note-editor h5, #note-editor h6 { margin: .6em 0 .25em; line-height: var(--writing-heading-leading); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-tight); }
     #note-editor > :first-child { margin-top: 0; }
-    #living-sources { overflow-wrap: anywhere; font-size: var(--text-ui); margin-top: var(--space-5); }
-    #living-sources li { margin-block: var(--space-2); }
     #note-editor h1 { font-size: var(--writing-h1); }
     #note-editor h2 { font-size: var(--writing-h2); }
     #note-editor h3 { font-size: var(--writing-h3); }
@@ -520,13 +518,6 @@ export const notesViews = String.raw`
         <dl><dt>Saved note · last editor</dt><dd id="saved-version-editor"></dd><dt>Written</dt><dd id="saved-version-written"></dd><dt>Last edited</dt><dd id="saved-version-edited"></dd><dt>Location</dt><dd id="note-file"></dd></dl>
         <p class="context-caption">Editor names are declared by the writing tool.</p>
       </section>
-      <details id="living-sources" class="note-frontmatter" hidden>
-        <summary class="disclosure-trigger disclosure-trigger--inline"><span>Sources · version checks</span>${browserChevronIcon}</summary>
-        <p>Follow evidence beside each claim. Latest substantive change and open questions remain in the page above.</p>
-        <button id="check-living-sources" class="quiet-button" type="button">Check source versions</button>
-        <p id="living-sources-status" role="status" aria-live="polite"></p>
-        <ul id="living-sources-list"></ul>
-      </details>
       <details id="note-metadata" class="note-frontmatter" hidden>
         <summary class="disclosure-trigger disclosure-trigger--inline"><span>Markdown metadata</span>${browserChevronIcon}</summary>
         <pre id="note-frontmatter"></pre>
@@ -758,7 +749,7 @@ function wrapDialogFocus(event) {
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 }
-for (const dialog of [searchDialog, connectionDialog, dreamDialog, $("feedback-dialog")]) dialog.addEventListener("keydown", wrapDialogFocus);
+for (const dialog of [searchDialog, connectionDialog, $("feedback-dialog")]) dialog.addEventListener("keydown", wrapDialogFocus);
 let searchOrigin = null;
 let searchSelection = null;
 let searchDocument = null;
@@ -816,7 +807,7 @@ const referenceAutocomplete = window.installReferenceAutocomplete($("note-editor
   },
   getSession: () => state.noteToken + ":" + credentialRevision,
   isEnabled: () => !(companionMode && companionReadOnly()) && state.view === "note" && state.editor?.state.loaded && !state.editor.state.navigationPending
-    && !searchDialog.open && !connectionDialog.open && !dreamDialog.open && !feedback.isOpen() && !documentActions.isOpen(),
+    && !searchDialog.open && !connectionDialog.open && !feedback.isOpen() && !documentActions.isOpen(),
   onError: () => referenceMessage("Could not insert this reference. Keep editing or use Insert page reference.", true),
 });
 let referenceRequest = null;
@@ -861,7 +852,7 @@ async function activatePageReference(title) {
   if (companionMode && companionFrozen) return;
   const origin = state.editor, revision = credentialRevision;
   if (referenceRequest || !origin?.state.loaded || origin.state.navigationPending
-      || searchDialog.open || connectionDialog.open || dreamDialog.open) return;
+      || searchDialog.open || connectionDialog.open) return;
   referenceAutocomplete.dismiss();
   const drawingReference = typeof drawingsUI !== "undefined" ? drawingsUI.referenceName(title) : null;
   if (drawingReference) {
@@ -950,7 +941,7 @@ async function activateNoteLink(destination) {
   if (companionMode && companionFrozen) return;
   const origin = state.editor, revision = credentialRevision;
   if (referenceRequest || !origin?.state.loaded || origin.state.navigationPending
-      || searchDialog.open || connectionDialog.open || dreamDialog.open) return;
+      || searchDialog.open || connectionDialog.open) return;
   referenceAutocomplete.dismiss();
   const request = new AbortController();
   referenceRequest = request;
@@ -996,7 +987,7 @@ $("recent-connect").addEventListener("click", () => openConnection(false));
 
 function openSearch(mode = "navigate", range = null) {
   if (companionMode && companionFrozen) return;
-  if (searchDialog.open || connectionDialog.open || dreamDialog.open || feedback.isOpen()) return;
+  if (searchDialog.open || connectionDialog.open || feedback.isOpen()) return;
   cancelReferenceInteraction();
   searchMode = mode === "insert" ? "insert" : "navigate";
   referenceSelection = range;
@@ -1131,17 +1122,17 @@ function handleNoteShortcut(event) {
   if (feedback.isOpen()) return;
   if (documentActions.isOpen() || documentActions.isBusy()) return;
   if (companionMode && (companionFrozen || state.view === "settings")) return;
-  if (!searchDialog.open && !connectionDialog.open && !dreamDialog.open && !document.querySelector("dialog[open]")) {
+  if (!searchDialog.open && !connectionDialog.open && !document.querySelector("dialog[open]")) {
     if (browserCommands.shortcut(event)) return;
   }
   if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
   if (event.key.toLowerCase() === "k") {
-    if (connectionDialog.open || dreamDialog.open) return;
+    if (connectionDialog.open) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) browserCommands.execute("search.open");
   } else if (event.key === "Enter") {
-    if (searchDialog.open || connectionDialog.open || dreamDialog.open || feedback.isOpen()) return;
+    if (searchDialog.open || connectionDialog.open || feedback.isOpen()) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) newNote();
@@ -1184,7 +1175,7 @@ function openConnection(fromSearch) {
     } else navigation.navigate(companionScopeUrl("/settings"));
     return;
   }
-  if (dreamDialog.open || feedback.isOpen()) return;
+  if (feedback.isOpen()) return;
   cancelReferenceInteraction();
   apiKeyInput.value = activeApiKey === "browser-session" ? "" : activeApiKey;
   maskApiKey();
@@ -1237,7 +1228,6 @@ async function setConnectionKey(key) {
   credentialRevision++;
   hostedAccess = null; void accessRefresh();
   systemMessages.sync();
-  livingSources.sync();
   lifecycleActions?.refresh?.();
   folderExplorer.sync();
   relatedPages.sync();
@@ -1391,13 +1381,6 @@ const folderExplorer = JumpyBrainBrowser.installFolderExplorer({
     },
   },
 });
-const livingSources = JumpyBrainBrowser.installLivingSources({
-  document, editor: () => state.editor,
-  scope: () => String(credentialRevision) + ":" + (companionMode ? String(companionState?.generation) : "hosted"),
-  enabled: () => Boolean(activeApiKey) && (!companionMode || (companionRegistered && !companionFrozen && !companionSessionFailed)),
-  json: (url, options) => graphJson(url, options),
-  navigate: (id) => navigation.navigate("/?note=" + encodeURIComponent(id)),
-});
 const pageBacklinks = JumpyBrainBrowser.installPageBacklinks({
   document, editor: () => state.view === "note" ? state.editor : null,
   scope: () => String(credentialRevision) + ":" + (companionMode ? String(companionState?.generation) : "hosted"),
@@ -1443,7 +1426,6 @@ const sidebarPages = JumpyBrainBrowser.installPageNavigation({
 window.addEventListener("popstate", (event) => {
   feedback.close(false);
   cancelReferenceInteraction();
-  if (dreamDialog.open) closeDreamHandoff(false);
   if (searchDialog.open) closeSearch();
   if (connectionDialog.open) closeConnection();
   navigation.pop({ url: shellUrl(), index: Number.isSafeInteger(event.state?.jumpyBrainIndex) ? event.state.jumpyBrainIndex : 0 });
@@ -1478,7 +1460,6 @@ function showPage(url) {
   }
   referenceAutocomplete.dismiss();
   referenceMessage("");
-  if (dreamDialog.open) closeDreamHandoff(false);
   documentActions.close();
   recentNotes.cancel();
   $("graph-filters").open = false;
@@ -1564,9 +1545,6 @@ async function showNote(documentId, focusEnd = false) {
     $("note-editor").hidden = true;
     richEditor.setMarkdown("", true);
     $("format-controls").hidden = true;
-    $("living-sources").hidden = true;
-    $("living-sources-list").textContent = "";
-    $("living-sources-status").textContent = "";
     $("note-metadata").hidden = true;
     $("note-metadata").open = false;
     $("note-retry").hidden = true;
@@ -1772,7 +1750,6 @@ function syncEditorUi(editorState) {
   extensionUI?.documentChanged();
   noteAttention.sync();
   sidebarPages.sync();
-  livingSources.sync();
   lifecycleActions?.refresh?.();
   folderExplorer.sync();
   relatedPages.sync();
@@ -1869,7 +1846,7 @@ const noteCapture = createNoteCapture({
 let newNoteId = null;
 async function newNote() {
   if (accessDenied("Creating a note")) return;
-  if (creatingNote || documentActions.isOpen() || documentActions.isBusy() || searchDialog.open || connectionDialog.open || dreamDialog.open) return;
+  if (creatingNote || documentActions.isOpen() || documentActions.isBusy() || searchDialog.open || connectionDialog.open) return;
   creatingNote = true;
   for (const id of ["new-note", "home-new"]) $(id).disabled = true;
   const message = $("capture-message");
@@ -2008,7 +1985,7 @@ const noteAttention = JumpyBrainBrowser.installNoteAttention({
   document, editor: () => state.editor,
   writable: () => Boolean(activeApiKey) && accessWritable(),
   scope: () => String(credentialRevision) + ":" + (companionMode ? String(companionState?.generation) : "hosted"),
-  blocked: () => lifecycleActions.isBusy() || lifecycleActions.isOpen() || navigation.isBusy() || creatingNote || searchDialog.open || connectionDialog.open || dreamDialog.open || feedback.isOpen(),
+  blocked: () => lifecycleActions.isBusy() || lifecycleActions.isOpen() || navigation.isBusy() || creatingNote || searchDialog.open || connectionDialog.open || feedback.isOpen(),
   json: graphJson, toast,
   changed: (id) => sidebarPages.reloadAttention(id),
   onBusy: () => sidebarPages.sync(),

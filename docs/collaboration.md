@@ -12,7 +12,7 @@ drains it. Starting `serve` requires stopping an existing owner first.
 
 Ordinary local commands retain their existing output and indexing behavior.
 Canonical mutations and repairing retrieval use the shared backend. Pure
-inspection, expansion, Dream windows, migration previews and strict read-only
+inspection, expansion, migration previews and strict read-only
 retrieval remain observational and need no daemon. A first import into a new
 directory can bootstrap its files before a service exists. The library runtime
 remains an engine for explicit embedding; independent library/filesystem writers

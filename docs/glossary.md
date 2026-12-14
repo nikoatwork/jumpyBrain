@@ -51,13 +51,9 @@ A bounded, inspectable feedback attachment built from allowlisted operational ev
 
 `Saved` means canonical Markdown publication completed and its document ID/path remain usable. `Indexed`, `pending`, and `failed` describe separate derived-index/bookkeeping outcomes; a failed index is not a failed creation. Repair indexing rather than recreating a saved memory. Abrupt crash/lost-response uncertainty is not resolved by this result vocabulary.
 
-## Dream page
-
-A topical synthesis marked with the YAML boolean `dream: true`, normally under `pages/`. It connects and condenses source evidence, can evolve across dreaming runs, and receives a relevance-aware preference in normal/shallow retrieval. The marker is neither a truth guarantee nor a write permission; `[[dream]]` alone does not classify a document.
-
 ## Extractive source map
 
-A process-owned page produced by deterministic `process --mode synthesize`: bounded topic-relevant source excerpts with original citations, not reviewed semantic synthesis or resolved truth. Unlike ordinary dream updates, extraction refuses human/dream destinations and leaves unchanged output byte-identical.
+A process-owned page produced by deterministic `process --mode synthesize`: bounded topic-relevant source excerpts with original citations, not reviewed semantic synthesis or resolved truth. Extraction refuses human destinations and leaves unchanged output byte-identical.
 
 ## Recall passage
 
@@ -69,19 +65,11 @@ A read-only, content-hash-guarded line range or enclosing section from canonical
 
 ## Evidence date
 
-Declared document-level `date`, or a conservatively recognized journal filename date in explicit temporal retrieval. It is separate from writing/import time (`created_at`/`createdAt`), edit time (`updated_at`/mtime), and fact validity (when a particular claim is true, not inferred by retrieval). Multi-period synthesis does not gain a single event date from its creation time. Date-bounded recall excludes unknown/invalid evidence dates; dream import-review windows intentionally retain labeled fallback dates.
+Declared document-level `date`, or a conservatively recognized journal filename date in explicit temporal retrieval. It is separate from writing/import time (`created_at`/`createdAt`), edit time (`updated_at`/mtime), and fact validity (when a particular claim is true, not inferred by retrieval). Multi-period synthesis does not gain a single event date from its creation time. Date-bounded recall excludes unknown/invalid evidence dates.
 
 ## Temporal recall interval
 
 An explicitly requested, resolved UTC half-open evidence interval: inclusive lower bound, exclusive upper bound. A date-only upper input includes its entire day; timestamp uppers are exclusive. Relative bounds require a pinned reference date. Relevance selects a bounded evidence set; chronological order only presents that set and does not establish truth, supersession, or exhaustive coverage.
-
-## Dream window
-
-A stateless, bounded context request over inclusive UTC calendar dates. `--from` selects the newest day and `--days` counts backward: `--from t-1d --days 3` covers T-1 through T-3. Overlap and revisits are intentional; retrieval records no dreamed/completed status. Evidence dates and filesystem modification dates are separate selection modes.
-
-## Source version check
-
-An explicit observational comparison of current canonical file bytes with a fingerprint stored in a claim-adjacent Markdown link title on a Dream page. Changed/missing/ambiguous/not-checked outcomes and partial coverage remain visible. Checked time is transient, distinct from synthesis/evidence dates and truth; no old bytes or multi-file snapshot are retained. See [living topic pages](living-topic-pages.md).
 
 ### Board
 

@@ -177,17 +177,12 @@ export function isReadInvocation(args: ParsedCliArgs): boolean {
   if (command === "drawings") return ["list", "show"].includes(args._[1] ?? "");
   if (command === "diff") return true;
   if (command === "migrate") return args._[1] === "remote" && args.apply !== true;
-  if (command === "dream") {
-    // Deprecated mutations remain blocked before input/credentials; normal windows are read-only.
-    if (args["apply-manifest"] || args.complete || args.abandon || args.force) return false;
-    return true;
-  }
   return READ_COMMANDS.has(command);
 }
 
 function isTargetAwareInvocation(args: ParsedCliArgs): boolean {
   const command = args._[0];
-  if (command === "dream" || command === "note" || command === "drawings") return true;
+  if (command === "note" || command === "drawings") return true;
   if (["status", "index", "tree", "overview", "search", "recall", "show", "delete", "expand", "process", "remember", "wrapup"].includes(command)) return true;
   if (command === "update") return Boolean(args.id || args["if-match"] || args.root || args["target-url"] || args["remote-url"]);
   if (command === "run" && typeof args._[1] === "string" && args._[1].startsWith(MEMORY_RECIPE_PREFIX)) return true;
@@ -210,7 +205,7 @@ function readOnlyPolicyError(origin: string): Error {
 function readOnlyCommandsError(source: string): Error {
   return Object.assign(new Error([
     `${READ_ONLY_COMMANDS_ERROR_CODE}: this CLI is in read-only command mode (${source}); state-changing commands are blocked for every target.`,
-    "Reading stays available: status, tree, search, recall, expand, show, dream windows and list operations.",
+    "Reading stays available: status, tree, search, recall, expand, show and list operations.",
     "This local guard is defense in depth, not authorization: give this client a reader key so the server enforces it.",
   ].join("\n")), { code: "read_only_commands" });
 }

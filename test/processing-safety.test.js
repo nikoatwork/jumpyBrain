@@ -25,8 +25,8 @@ async function fixture(run) {
 }
 const synthesize = (root, extra = {}) => processMemory(root, { mode: "synthesize", topic: "quartz ledger", apply: true, ...extra });
 
-test("synthesis refuses human and dream collisions without changing a byte", () => fixture(async (root, write) => {
-  for (const metadata of [{}, { source: "human" }, { source: "jumpybrain-process", dream: true }, { source: "jumpybrain-process", confidence: "user-reviewed" }, { source: "jumpybrain-process", topic: "another topic" }]) {
+test("synthesis refuses human-page collisions without changing a byte", () => fixture(async (root, write) => {
+  for (const metadata of [{}, { source: "human" }, { source: "jumpybrain-process", confidence: "user-reviewed" }, { source: "jumpybrain-process", topic: "another topic" }]) {
     const before = await write("pages/quartz-ledger.md", "# Human page\n\nPreserve me.", { id, type: "page", topic: "quartz ledger", ...metadata });
     await assert.rejects(synthesize(root), /Refusing to overwrite/);
     assert.equal(await readFile(path.join(root, "pages/quartz-ledger.md"), "utf8"), before);
@@ -104,21 +104,19 @@ async function withQmd(run) {
   try { await run(); } finally { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } }
 }
 
-test("direct and QMD-expanded synthesis both enforce since and exclude dream primary sources", () => withQmd(() => fixture(async (root, write) => {
+test("direct and QMD-expanded synthesis both enforce since", () => withQmd(() => fixture(async (root, write) => {
   await write("notes/old.md", "# Old quartz ledger\n\nQuartz ledger obsolete mechanism.", { updated_at: "2020-01-01" });
-  await write("notes/dream.md", "# Quartz ledger dream\n\nQuartz ledger dream-only claim.", { dream: true });
   // These contain only one topic token, so QMD (not direct all-token selection) adds them.
   await write("notes/qmd-current.md", "# Related\n\nLedger has a recent bounded mechanism.", { updated_at: "2026-02-01" });
   await write("notes/qmd-old.md", "# Related\n\nLedger has an obsolete backend mechanism.", { updated_at: "2020-01-01" });
-  await write("notes/qmd-dream.md", "# Related\n\nLedger has a dreamed backend mechanism.", { dream: true });
-  const files = ["notes/old.md", "notes/dream.md", "notes/qmd-old.md", "notes/qmd-dream.md", "notes/qmd-current.md"];
+  const files = ["notes/old.md", "notes/qmd-old.md", "notes/qmd-current.md"];
   await fakeIndex(root, files.map(file => ({ file, score: 0.99, line: 8, snippet: "quartz ledger mechanism" })));
   await synthesize(root, { since: "2025-01-01", limit: 2 });
   const content = await readFile(path.join(root, "pages/quartz-ledger.md"), "utf8");
   assert.match(content, /recent bounded mechanism/);
-  assert.doesNotMatch(content, /obsolete|dream-only|dreamed backend/);
+  assert.doesNotMatch(content, /obsolete/);
   assert.match(content, /notes\/quartz.md/);
-  assert.doesNotMatch(content, /notes\/old.md|notes\/dream.md|notes\/qmd-old.md|notes\/qmd-dream.md/);
+  assert.doesNotMatch(content, /notes\/old.md|notes\/qmd-old.md/);
 })));
 
 test("structural citations retain late qualifications, dates and declared conflicts without reconciling them", () => fixture(async (root, write) => {

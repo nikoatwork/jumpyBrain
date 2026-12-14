@@ -2,7 +2,7 @@ import { stampMemoryActor } from "../../core/contribution.js";
 import path from "node:path";
 import { normalizeRelative, resolveMemoryRoot } from "../../core/canonical/markdown-store.js";
 import { assertCompatibleMemoryRoot } from "../../core/memory-root/index.js";
-import { bodyWithoutTitleHeading, generateMemoryDocumentId, MEMORY_CONFIDENCE, MEMORY_REVIEW, normalizeDreamMarker, normalizeEvidenceDate, renderMarkdownDocument, slug, validateWrapupBody, type WrapupValidation } from "../../core/writing/index.js";
+import { bodyWithoutTitleHeading, generateMemoryDocumentId, MEMORY_CONFIDENCE, MEMORY_REVIEW, normalizeEvidenceDate, renderMarkdownDocument, slug, validateWrapupBody, type WrapupValidation } from "../../core/writing/index.js";
 import type { MemoryNoteDraft, MemoryNoteType, MemoryWriteResult } from "../../types.js";
 import { pendingCreationIndex } from "./creation-outcome.js";
 import { writeUniqueMarkdownFile } from "./filesystem.js";
@@ -44,14 +44,12 @@ export async function writeRemoteMemoryNote(rootArg: string, draft: RemoteMemory
   const markdown = stampMemoryActor(renderMarkdownDocument([
     ["id", id],
     ["type", type],
-    ["dream", normalizeDreamMarker(draft.dream)],
     ["date", normalizeEvidenceDate(draft.date)],
     ["title", title],
     ["source", "jumpybrain-remote"],
     ["created_at", now],
     ["updated_at", now],
-    ["confidence", draft.dream === true ? MEMORY_CONFIDENCE.agentDrafted : MEMORY_CONFIDENCE.userReviewed],
-    ["review", draft.dream === true ? MEMORY_REVIEW.userReviewRecommended : undefined],
+    ["confidence", MEMORY_CONFIDENCE.userReviewed],
     ["tags", draft.tags ?? []],
   ], options.heading === undefined ? bodyWithoutTitleHeading(title, body) : `# ${options.heading}\n\n${body}`), draft.actor, true);
 

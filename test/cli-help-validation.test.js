@@ -25,7 +25,7 @@ test('every command, namespace operation and recipe answers early help under neg
 test('help and --help print one short overview naming every top-level command', () => {
   const help = spawnSync(process.execPath, [cli, 'help'], { encoding: 'utf8' }).stdout;
   assert.equal(spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8' }).stdout, help);
-  for (const name of ["recall", "search", "expand", "show", "remember", "update", "delete", "wrapup", "init", "status", "index", "tree", "process", "dream", "doctor", "serve", "backend", "access", "collaborate", "board", "extensions", "migrate", "identity", "feedback", "instructions", "run", "version"]) {
+  for (const name of ["recall", "search", "expand", "show", "remember", "update", "delete", "wrapup", "init", "status", "index", "tree", "process", "doctor", "serve", "backend", "access", "collaborate", "board", "extensions", "migrate", "identity", "feedback", "instructions", "run", "version"]) {
     assert.match(help, new RegExp(`\\b${name}\\b`));
   }
   assert.match(help, /jumpybrain <command> --help/);
@@ -55,7 +55,6 @@ test('strict token parsing preserves deliberate repeatable flags, equals values,
     assert.equal(parsed.apply, spelling[0] ?? true);
   }
   assert.equal(parseArgs(['run', 'memory:process', '--apply=false']).apply, 'false');
-  assert.equal(parseArgs(['remember', '--dream=false']).dream, 'false');
   assert.deepEqual(parseArgs(['--root', '/fixture', 'recall', '--query', 'hello']), { _: ['recall'], root: '/fixture', query: 'hello' });
   assert.match(commandUsage(['run', 'memory:update']), /^Usage:.*--id <mem_id>/u);
   assert.doesNotMatch(commandUsage(['run', 'memory:update']), /--dry-run/u);

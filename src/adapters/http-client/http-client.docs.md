@@ -6,10 +6,9 @@
 
 - Remember validates optional `date` with core writing policy before sending, then forwards its exact ISO representation. This adds no retry or extra request; date belongs to the existing creation body/idempotency contract.
 
-- Implement remote memory client calls for status, index, overview/tree data, recall/search, document read/update, remember, wrapup, and read-only stateless dream windows. Preserve legacy dream status/batch lifecycle calls for compatibility.
-- Window requests use authenticated GET `/memories/all/dream/window` with explicit query options. Reject unsupported responses and return upgrade guidance for 404/405; never fall back to stateful batch creation. Remember forwards the optional boolean dream marker.
+- Implement remote memory client calls for status, index, overview/tree data, recall/search, document read/update, remember, and wrapup.
 - Encode overview/tree query options for file display, connection statistics, and result limits as `showFiles`, `connections`, and `limit` parameters on the remote overview route.
-- Preserve remote response shapes expected by the CLI while adding transport details such as API keys, `If-Match`, content type, idempotency headers, and dream route paths.
+- Preserve remote response shapes expected by the CLI while adding transport details such as API keys, `If-Match`, content type, and idempotency headers.
 - Keep remote-target communication isolated from local runtime internals.
 - A brain URL may carry a path prefix that a reverse proxy strips (`https://host/team`). Every route, including the access client, the `/capabilities` probe and the CLI's live `/ws` join, goes through `remoteRouteUrl(base, route)`: base path without trailing slash plus a route starting with a single `/`, concatenated rather than resolved, so a route can never replace the prefix or name another host. A plain origin behaves exactly as before. Test: `a brain URL with a path prefix keeps it…` in `test/http-client.test.js`.
 
@@ -45,7 +44,7 @@ Local transport `signal`/`timeoutMs` options on index/search/compact recall cont
 
 - Do not parse all CLI commands or own user-facing command usage text.
 - Do not implement server route handlers or server-local memory writes.
-- Do not implement AI/model calls or server-side dream consolidation; dream transport only moves JSON between CLI and server.
+- Do not implement AI/model calls.
 - Do not import QMD or filesystem memory-root internals.
 
 ## Temporal scope verification
@@ -55,10 +54,6 @@ Rich and compact searches forward optional `temporal` after core validation. `te
 ## Deletion transport
 
 `previewMemoryDocumentDeletion(id)` uses authenticated GET on the document path with `?deletePreview=1`; `deleteMemoryDocument(id,{ifMatch,apply:true})` sends authenticated DELETE with `If-Match` and JSON `{apply:true}`. Missing/changed/duplicate identity failures propagate. Neither method automatically retries removal or refreshes indexing; callers repair the index independently of a confirmed removal.
-
-## Living-page checks
-
-`checkDreamSources(request)` POSTs saved-page ID or draft content/file to the source-check route. Unsupported 404/405 endpoints and malformed envelopes fail with upgrade guidance and no fallback or simulated check. This read does not grant write authorization.
 
 ## Recognition acknowledgement
 

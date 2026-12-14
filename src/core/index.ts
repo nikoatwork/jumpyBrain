@@ -25,7 +25,6 @@ export type {
 export * from "./canonical/index.js";
 export * from "./document-id.js";
 export * from "./document-update.js";
-export * from "./dream/index.js";
 export * from "./frontmatter.js";
 export * from "./memory-root/index.js";
 export * from "./provenance.js";

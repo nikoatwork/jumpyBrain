@@ -8,14 +8,13 @@ export class TemporalQueryError extends Error {
   constructor(message: string) { super(message); this.name = "TemporalQueryError"; }
 }
 
-/** Strict evidence policy deliberately differs from dream-window import-review fallbacks. */
 export function evidenceDate(file: string, metadata: Frontmatter): EvidenceDate {
   if (Object.hasOwn(metadata, "date")) {
     const value = metadataDate(metadata.date);
     return value ? { basis: "declared", value } : { basis: "unknown", reason: "invalid" };
   }
   // Multi-period syntheses never acquire a date from their filename or creation time.
-  if (metadata.dream === true || metadata.source === "jumpybrain-process") return { basis: "unknown", reason: "synthesis" };
+  if (metadata.source === "jumpybrain-process") return { basis: "unknown", reason: "synthesis" };
   if (file.startsWith("sessions/") || metadata.type === "session") {
     const match = /^(\d{4})[-_](\d{2})[-_](\d{2})(?:$|[-_ ].*)/.exec(path.posix.basename(file, ".md"));
     if (match) {

@@ -4,7 +4,7 @@
 
 - Creation validates optional untrusted `date` with core writing policy before passing the typed draft to the writer. Explicit daily quick capture supplies its validated `dailyDate` as canonical date-only evidence `date`; ordinary creation never infers one.
 
-- Compose server-local memory status, indexing, search/recall, graph assembly, document reads/updates, remote writes, idempotency records, auto-index state, and the shared dream workflow against one Markdown memory root.
+- Compose server-local memory status, indexing, search/recall, graph assembly, document reads/updates, remote writes, idempotency records, and auto-index state against one Markdown memory root.
 - Return remote-safe packets that preserve public HTTP/CLI JSON shapes without exposing the server filesystem root; document reads/updates rewrite local-root metadata to `target: "remote"`, `memory: "all"`, and `root: "remote:all"`.
 - `backlinksServerMemory` wraps the local-memory backlink scan for the editor's "Linked from" list with remote-safe root/target/memory fields. It is a read: no write queue, index or state access.
 - `recentServerMemory` returns at most eight unique valid-ID documents across all canonical buckets as `notes`, with only `id`, `title`, root-relative `file`, and optional date fields. Each call scans fresh Markdown (no QMD/index/state reads), omits hidden paths, excludes every duplicate-ID occurrence before limiting (including hidden matches recognized by editor lookup), and checks root compatibility. Like editor GET/PUT, it scans the memory root, not a configured retrieval-only `indexRoot`, so listed IDs are openable.
@@ -16,7 +16,6 @@
 - `compact.ts` delegates opt-in compact recall to local-memory without appending target/index fields after packing. The server runtime exposes both `compactSearchMemory` and `expandMemoryDocument`; successful wire packets are byte-identical to local packets for the same source state and options. Legacy rich search packets remain separate compatibility envelopes.
 - Document updates reuse the local protected whole-document update seam, require a content-hash precondition, and mark the remote index stale after successful replacement.
 - Provide non-HTTP seams that tests and protocol adapters can call directly, including remote-safe graph packets that do not expose server filesystem paths.
-- Expose read-only stateless dream windows with remote-safe metadata (`target: "remote"`, `root: "remote:all"`) through `src/app/dream/`, without reading or writing legacy state. Keep old batch APIs operational with state paths under `.jumpybrain/remote/` for compatibility.
 
 ## Folder explorer
 
@@ -35,7 +34,7 @@ Hosted creation preserves identity/type/title/validation and the legacy `index` 
 ## Daily quick capture
 
 - Note creation accepts optional `dailyDate` on the server write descriptor only, not the general remote writing draft. It must be a real browser-local `YYYY-MM-DD` date (years 0001–9999), with exactly `type: "note"`, a blank string body, and no explicit title. Invalid types, rollover dates, or conflicting titles are rejected in the app. Without `dailyDate`, explicit-title creation is unchanged.
-- The validated day also becomes canonical `date`, making new daily notes eligible for that day's temporal recall and declared-date dream window. A supplied `date` must exactly equal `dailyDate`; different days and timestamp representations fail before publication. Server timezone, writing timestamps and filenames do not change the selected day. This dates the daily capture, not every event later written in its body. Existing notes and replayed creations are not backfilled.
+- The validated day also becomes canonical `date`, making new daily notes eligible for that day's temporal recall. A supplied `date` must exactly equal `dailyDate`; different days and timestamp representations fail before publication. Server timezone, writing timestamps and filenames do not change the selected day. This dates the daily capture, not every event later written in its body. Existing notes and replayed creations are not backfilled.
 - Inside the idempotency create callback, scan fresh canonical Markdown across every bucket at the memory root (not retrieval `indexRoot`), including ID-less documents. Read frontmatter titles, never filenames, headings, QMD, or counters. Match rename normalization: NFKC, trim, lowercase, NFC.
 - Generate a readable English date title such as `October 14, 2026`, then `October 14, 2026 · 2`. Use the validated browser-local calendar date with UTC formatting so the server timezone cannot shift it. Allocate above the maximum matching suffix across both readable titles and legacy `YYYY-MM-DD_note_N` titles (including normalized/zero-padded imported suffixes); the plain readable date counts as 1. Gaps are not reused while a higher suffix exists; deleted/renamed-away maxima can be reused. Each date has an independent sequence. The writer receives the app-owned heading `How is your day?` instead of repeating the date title. No existing files are renamed or migrated and no persistent counter is added.
 - Allocation and writing share the HTTP server's existing write queue. This prevents collisions among writes through **one server queue**, not across server processes or external filesystem edits. Direct app callers must serialize writes themselves. Existing legacy explicit-title writes may still introduce duplicates.
@@ -60,7 +59,7 @@ Status/index/search packets preserve existing `index` metadata and add safe `rea
 - Do not parse HTTP requests, authenticate API keys, or choose HTTP status codes.
 - Do not parse CLI flags or format command-line output.
 - Do not contain QMD internals; indexing and search go through the app local-memory seam.
-- Do not run AI/model providers, schedule dreaming, synthesize memory, or apply generated consolidation edits on the server.
+- Do not run AI/model providers, synthesize memory, or apply generated consolidation edits on the server.
 
 ## Temporal retrieval
 
@@ -70,9 +69,9 @@ Status/index/search packets preserve existing `index` metadata and add safe `rea
 
 Server preview/apply reuse the local-memory deletion operations. Packets replace the local root with `remote:all`. Apply runs inside the HTTP write queue as well as core replacement exclusion. After canonical removal, stale-index bookkeeping failures return successful removal with `indexing.status:failed` and static guidance; they never report canonical failure or retry deletion. No deletion replay ledger, cascade, or implicit global/team authorization is introduced.
 
-## Living-page checks
+## No-op document updates
 
-Expose the identical shared `checkDreamSources(root,request)` through the server runtime without a local-root envelope, write queue or index work. Exact no-op document updates read existing index state instead of marking it stale; hosts skip write-maintenance notifications for `unchanged:true`.
+Exact no-op document updates read existing index state instead of marking it stale; hosts skip write-maintenance notifications for `unchanged:true`.
 
 ## Search recognition and declared editors
 

@@ -1,11 +1,6 @@
 export * from "../core/index.js";
 export * from "../app/writing/index.js";
 export type {
-  DreamWindow,
-  DreamWindowRequest,
-  DreamWindowRange,
-  DreamWindowFileContext,
-  DreamWindowFileDateBasis,
   IndexMemoryOptions,
   IndexMemoryResult,
   RetrievalReadiness,
@@ -33,7 +28,6 @@ export type {
 export { ensureSavedMemoryIndexed } from "../app/creation.js";
 export { processMemory } from "../app/processing/index.js";
 export { compactSearchMemory, serializeCompactRecall, type CompactRecallOptions, type CompactRecallPacket, type CompactRecallPassage, expandMemoryDocument, memoryStatus as memoryRootStatus, ensureMemoryDocumentIds, ensureMemoryIndexed, graphMemory, indexMemory, overviewMemory, readMemoryDocument, searchMemory, updateMemoryDocument } from "../app/local-memory/index.js";
-export { getDreamWindow } from "../app/dream/index.js";
 
 import { packageVersion } from "../adapters/package-info/index.js";
 import { initializeMemoryRoot as initializeCoreMemoryRoot } from "../core/index.js";
@@ -46,15 +40,10 @@ export async function initializeMemoryRoot(rootArg: string, options: { force?: b
 export { migrateLogseq, migrateObsidian } from "../app/migration/index.js";
 export type { LogseqMigrationResult, LogseqMigrationOptions, LogseqBodyFormat, ObsidianMigrationResult, ObsidianMigrationOptions } from "../app/migration/index.js";
 
-export type { DreamWorkflowConfig } from "../app/dream/index.js";
-
 export { resolveTemporalQuery } from "../core/retrieval-policy/temporal.js";
 
 export { previewMemoryDocumentDeletion, deleteMemoryDocument, memoryDocumentBacklinks } from "../app/local-memory/index.js";
 export type { MemoryDocumentDeletePreview, MemoryDocumentDeleteResult } from "../types.js";
-
-export { checkDreamSources } from "../app/dream/source-check.js";
-export type { SourceCheckRequest, SourceCheckResult } from "../core/dream/source-references.js";
 
 export * from "./boards.js";
 export * from "./drawings.js";

@@ -46,7 +46,7 @@ export function mergeMemoryDocumentUpdate(
       merged.set(key, existing.frontmatter[key]!);
     }
   }
-  // Body-only edits retain evidence dates and dream classification. These are
+  // Body-only edits retain evidence dates and existing dream markers. These are
   // editable metadata: an explicitly submitted value still replaces the old one.
   for (const key of ["dream", "date", "attention_at", "attention_settled_hash"]) {
     if (!merged.has(key) && Object.hasOwn(existing.frontmatter, key)) {

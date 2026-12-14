@@ -68,9 +68,9 @@ test("ordinary search moves newer relevant evidence above a slightly stronger ol
   assert.equal((await search())[0].provenance.file, old.file, "a 0.3 relevance gap exceeds the recency budget");
 }));
 
-test("exact title survives body-heavy candidate cutoff and every depth/dream preference", async () => fixture(async ({ put, index, search }) => {
+test("exact title survives body-heavy candidate cutoff and every depth preference", async () => fixture(async ({ put, index, search }) => {
   const exact = await put("sessions/target.md", { title: "Entrepreneur", date: "2001-01-01" });
-  const map = await put("pages/map.md", { title: "Business map", dream: true, confidence: "user-reviewed", date: "2026-01-01" });
+  const map = await put("pages/map.md", { title: "Business map", confidence: "user-reviewed", date: "2026-01-01" });
   const raw = [];
   for (let n = 0; n < 45; n++) raw.push(await put(`notes/mention-${n}.md`));
   await index([{ ...map, score: 1 }, ...raw, exact]);
@@ -107,10 +107,10 @@ test("title normalization preserves punctuation, uses filename only without a us
   assert.equal(ranking.titleMatchBoostFor("entrepreneur", doc({ title: "Entrepreneurship" })), 0);
 });
 
-test("date semantics exclude edits, missing/invalid dates and undated dreams", () => {
+test("date semantics exclude edits, and missing/invalid dates", () => {
   assert.equal(ranking.documentTime({ date: "2020-01-01", created_at: "2025-01-01", updated_at: "2026-01-01" }), Date.UTC(2020, 0, 1));
   assert.equal(ranking.documentTime({ created_at: "2020-01-01", updated_at: "2026-01-01" }), Date.UTC(2020, 0, 1));
-  for (const metadata of [{}, { updated_at: "2026-01-01" }, { date: "2026-02-30", created_at: "2026-01-01" }, { dream: true, created_at: "2026-01-01" }]) {
+  for (const metadata of [{}, { updated_at: "2026-01-01" }, { date: "2026-02-30", created_at: "2026-01-01" }]) {
     assert.equal(ranking.documentTime(metadata), undefined);
   }
   for (const date of ["2026-02-30T00:00:00Z", "2026-02-30T12:30:00+05:00", "2026-02-30 12:30", "2026-01-01T24:00:00Z"]) {
@@ -119,13 +119,13 @@ test("date semantics exclude edits, missing/invalid dates and undated dreams", (
   assert.equal(ranking.documentTime({ date: "2024-02-29T23:30:00-02:00" }), Date.UTC(2024, 2, 1, 1, 30));
   assert.equal(ranking.documentTime({ date: "2026-01-01 12:30" }), Date.UTC(2026, 0, 1, 12, 30));
   const stats = { min: Date.UTC(2020, 0, 1), max: Date.UTC(2026, 0, 1) };
-  for (const metadata of [{}, { date: "invalid" }, { updated_at: "2026-01-01" }, { dream: true, created_at: "2026-01-01" }]) {
+  for (const metadata of [{}, { date: "invalid" }, { updated_at: "2026-01-01" }]) {
     assert.equal(ranking.temporalBoostFor("entrepreneur", metadata, stats, 1), 0);
   }
   assert.equal(ranking.temporalBoostFor("entrepreneur", { date: "2026-01-01" }, stats, 0), 0);
   assert.equal(ranking.temporalBoostFor("entrepreneur", { date: "2026-01-01" }, { min: stats.max, max: stats.max }, 1), 0);
-  assert.equal(ranking.dreamRelevance("entrepreneur hiring pipeline", "entrepreneur", {}, 1), 0);
-  assert.equal(ranking.dreamRelevance("entrepreneur", prose, {}, 0.1), 0);
+  assert.equal(ranking.lexicalRelevance("entrepreneur hiring pipeline", "entrepreneur", {}, 1), 0);
+  assert.equal(ranking.lexicalRelevance("entrepreneur", prose, {}, 0.1), 0);
 });
 
 test("historical and date-scoped queries do not inherit ordinary recency", async () => fixture(async ({ put, index, search }) => {

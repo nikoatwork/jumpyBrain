@@ -2,7 +2,6 @@ import { packageVersion } from "../adapters/package-info/index.js";
 import { parseArgs, stringArg, withoutRoot } from "./args.js";
 import { doctorReport, formatDoctorReport } from "./doctor.js";
 import { presentCliFailure } from "./errors.js";
-import { dreamCli } from "./dream.js";
 import { agentInstructions } from "./instructions.js";
 import { createLocalMemoryTransport } from "./local-transport.js";
 import { runMemoryCommand, type MemoryCommand } from "./memory-commands.js";
@@ -203,11 +202,6 @@ async function dispatchCli(args: ReturnType<typeof parseArgs>): Promise<void> {
 
   if (command === "update" && !looksLikeMemoryDocumentUpdate(args)) {
     await updateCli(args);
-    return;
-  }
-
-  if (command === "dream") {
-    await dreamCli(args, localMemory);
     return;
   }
 

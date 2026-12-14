@@ -10,9 +10,7 @@
 - Export local `migrateLogseq(source, root, { apply?, failOnConflict?, bodyFormat? })` and `LogseqMigrationResult` from the app migration seam. Export `LogseqMigrationOptions` and `LogseqBodyFormat` too; readable is the default and preserve is explicit byte fidelity. Migration is dry-run-first, never indexes, and does not expose a remote writer.
 - Keep the package entrypoint able to re-export one runtime surface without importing CLI command parsing.
 - Preserve local and server use of the same Markdown memory semantics against a selected memory root.
-- Keep the stable public runtime surface local-first: memory-root setup/status, local remember/wrapup, index/search/overview, `graphMemory`, processing, document show/update, read-only `getDreamWindow`, and curated result types.
-
-- Export `DreamWindow`, its request/range/file/date-basis contracts, and `DreamWorkflowConfig` alongside `getDreamWindow({ root, request?, config?, now? })`. Windows use resolved inclusive UTC dates, optional source IDs, bounded body contexts, and request-local offsets; they never write or consult dream completion state. Legacy batch exports remain operational for compatibility.
+- Keep the stable public runtime surface local-first: memory-root setup/status, local remember/wrapup, index/search/overview, `graphMemory`, processing, document show/update, and curated result types.
 
 ## Retrieval lifecycle surface
 
@@ -44,10 +42,6 @@ Export `TemporalQuery`, `TemporalResolution`, `TemporalCoverage`, `TemporalRetri
 ## Deletion surface
 
 Export observational `previewMemoryDocumentDeletion(root,id)` and permanent single-document `deleteMemoryDocument(root,id,{ifMatch,apply:true})`, plus preview/result types. They use the same canonical root and optimistic publication policy as editing, without CLI/HTTP dependencies. Confirmed removal and derived-index status are separate outcomes.
-
-## Living-page checks
-
-Export local `checkDreamSources(root, request)` and `SourceCheckRequest`/`SourceCheckResult` from the shared app/core seams. It is observational, without synthesis, scheduling, indexing or publishing.
 
 ## Recognition types
 

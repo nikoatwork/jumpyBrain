@@ -3,7 +3,7 @@
 ## Responsibilities
 
 - Compose core domain policy with host filesystem/runtime seams into user-facing use cases.
-- Own local and server-side memory workflows that are not pure domain rules, including writing canonical Markdown files, local index/search orchestration, deterministic processing, shared local/remote dream state workflows, and server-memory state/idempotency use cases.
+- Own local and server-side memory workflows that are not pure domain rules, including writing canonical Markdown files, local index/search orchestration, deterministic processing, and server-memory state/idempotency use cases.
 - `creation.ts` composes post-publication saved outcomes with nonpersisting local indexing and saved-ID/scope verification; writing and local-memory modules remain independent. It calls approved core/QMD barrel seams under the existing operation budget, never retries canonical creation.
 - Provide stable seams for runtime, CLI transports, server boundaries, and protocol adapters to call without reaching into lower-level policy modules.
 - `diagnostics/` composes explicit host snapshot sources with a finite deadline and schema sanitization; it never selects arbitrary filesystem paths or reads/writes canonical memory.
@@ -40,7 +40,7 @@ This is a private coordinated-version interface, not a new public remote API.
 | `overviewMemory`, `processMemory` | `[options]` | Host signal at slot 0; process remains conservatively serialized, including preview. |
 
 The protocol table describes every supported signature; app bindings adapt root
-and package-version ownership, migrations and dream object calls. The CLI reads
+and package-version ownership and migrations. The CLI reads
 index preflight/deadline metadata and omits trailing undefined arguments. The HTTP
 host reads admission and guarded-document preconditions from the same agreement;
 legacy third-slot hash precedence remains compatible even with extra arguments.

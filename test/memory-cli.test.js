@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, realpath, readdir, rm, stat, utimes, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, readdir, rm, stat, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -52,88 +52,6 @@ test("CLI reports package version", async () => {
   const expected = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8")).version;
   const result = runCli(["--version"]);
   assert.equal(result.stdout.trim(), expected);
-});
-
-test("CLI dream deprecates every batch flag without touching legacy state or reading manifests", async t => {
-  const tempRoot = await scratch(t);
-  runCli(["init", "--root", tempRoot]);
-  await mkdir(path.join(tempRoot, ".jumpybrain", "dream"), { recursive: true });
-  await writeFile(path.join(tempRoot, ".jumpybrain", "dream", "state.json"), "legacy state left untouched\n");
-  const before = await filesystemSnapshot(tempRoot);
-  for (const flags of [
-    ["--status"], ["--complete", "dream_old"], ["--abandon", "dream_old"], ["--force"],
-    ["--apply-manifest", path.join(tempRoot, "missing.json")], ["--summary", "old summary"],
-  ]) {
-    for (const target of [["--root", tempRoot], ["--target-url", "https://dream-test.invalid"]]) {
-      const failure = runCliFailure(["dream", ...target, ...flags], {
-        env: { JUMPYBRAIN_API_KEY: "", JUMPYBRAIN_ENV_FILE: "/nonexistent/jumpybrain-test.env", JUMPYBRAIN_CLI_CONFIG: path.join(tempRoot, "no-policy.json") },
-      });
-      assert.match(failure.stderr, new RegExp(`dream ${flags[0]} is deprecated`));
-      assert.match(failure.stderr, /stateless UTC windows/);
-      assert.match(failure.stderr, /No completion is needed/);
-      assert.match(failure.stderr, /remember\/update, then index/);
-      assert.doesNotMatch(failure.stderr, /ENOENT|API_KEY is required|fetch failed/);
-    }
-  }
-  assert.deepEqual(await filesystemSnapshot(tempRoot), before);
-});
-
-test("CLI dream window flags bound read-only evidence and ignore legacy state", async t => {
-  const tempParent = await scratch(t, "memory");
-  const tempRoot = path.join(tempParent, "memory");
-  const out = path.join(tempParent, "window.json");
-  const args = ["dream", "--root", tempRoot, "--from", "2022-04-23", "--days", "3"];
-  runCli(["init", "--root", tempRoot]);
-  for (const day of [21, 22, 23]) {
-    const file = path.join(tempRoot, "sessions", `2022-04-${day}.md`);
-    await writeFile(file, `---\ndate: 2022-04-${day}\n---\n# Imported evidence\n${"Synthetic historical observation. ".repeat(100)}\n`);
-    await utimes(file, new Date("2026-06-01T12:00:00Z"), new Date("2026-06-01T12:00:00Z"));
-  }
-  await writeFile(path.join(tempRoot, "pages", "prior-dream.md"), "---\ndream: true\ndate: 2022-04-22\n---\nPrior dream is context, not fresh evidence.\n");
-  // Deliberately unreadable as JSON: window requests must not even consult old batch state.
-  for (const file of ["dream/state.json", "remote/dream-state.json"]) {
-    const absolute = path.join(tempRoot, ".jumpybrain", file);
-    await mkdir(path.dirname(absolute), { recursive: true });
-    await writeFile(absolute, "untouched legacy state\n");
-  }
-  const before = await filesystemSnapshot(tempRoot);
-  const human = runCli([...args, "--max-files", "1", "--bytes-per-file", "128", "--out", out]);
-  assert.match(human.stdout, /2022-04-21 through 2022-04-23 \(inclusive, UTC\)/);
-  assert.match(human.stdout, /--from 2022-04-23 --days 3 --date-basis evidence --offset 1/);
-  assert.match(human.stdout, /no ID; truncated/);
-  const first = JSON.parse(await readFile(out, "utf8"));
-  assert.equal(first.totalFiles, 3);
-  assert.equal(first.files.length, 1);
-  assert.equal(first.files[0].dateBasis, "date");
-  assert.equal(first.files[0].truncated, true);
-  assert.equal(first.files[0].returnedBytes, 128);
-  assert.equal(Buffer.byteLength(first.files[0].content), 128);
-  assert.equal(first.files[0].contentHash, contentHash(await readFile(path.join(tempRoot, first.files[0].file))));
-  assert.equal(first.hasMore, true);
-  assert.equal(first.nextOffset, 1);
-  assert.match(first.warnings.join("\n"), /unread/);
-  const next = JSON.parse(runCli([...args, "--offset", "1", "--max-total-bytes", "256", "--json"]).stdout);
-  assert.equal(next.files[0].file, "sessions/2022-04-22.md");
-  assert.ok(next.files.reduce((sum, file) => sum + file.returnedBytes, 0) <= 256);
-  assert.equal(next.nextOffset, 2);
-  const overflow = JSON.parse(runCli([...args, "--offset", "99", "--json"]).stdout);
-  assert.deepEqual(overflow.files, []);
-  assert.equal(overflow.hasMore, false);
-  assert.match(overflow.warnings.join("\n"), /beyond/);
-  const modified = JSON.parse(runCli(["dream", "--root", tempRoot, "--from", "2026-06-01", "--days", "1", "--date-basis", "modified", "--json"]).stdout);
-  assert.equal(modified.files.length, 3);
-  assert.ok(modified.files.every((file) => file.dateBasis === "modified" && file.date === "2026-06-01"));
-  const empty = JSON.parse(runCli(["dream", "--root", tempRoot, "--from", "1999-01-01", "--days", "1", "--json"]).stdout);
-  assert.deepEqual(empty.files, []);
-  assert.equal(empty.totalFiles, 0);
-  for (const flags of [
-    ["--from", "2022-02-30"], ["--from", "yesterday"], ["--days", "0"], ["--days", "1.5"],
-    ["--offset", "-1"], ["--date-basis", "updated"], ["--max-files"], ["--json", "maybe"],
-    ["--unknown"], ["--from", "2022-04-22", "--from", "2022-04-23"],
-  ]) {
-    runCliFailure(["dream", "--root", tempRoot, ...flags]);
-  }
-  assert.deepEqual(await filesystemSnapshot(tempRoot), before);
 });
 
 function contentHash(content) {
@@ -261,21 +179,6 @@ async function startCliServer(root) {
     });
   });
   return { child, url, closed };
-}
-
-async function filesystemSnapshot(root, excludedPrefixes = []) {
-  const entries = [];
-  async function visit(current, relative = "") {
-    for (const entry of await readdir(current, { withFileTypes: true })) {
-      const childRelative = relative ? `${relative}/${entry.name}` : entry.name;
-      if (excludedPrefixes.some((prefix) => childRelative === prefix || childRelative.startsWith(`${prefix}/`))) continue;
-      const child = path.join(current, entry.name);
-      if (entry.isDirectory()) await visit(child, childRelative);
-      else if (entry.isFile()) entries.push([childRelative, (await stat(child)).size, await readFile(child, "utf8")]);
-    }
-  }
-  await visit(root);
-  return entries.sort(([left], [right]) => left.localeCompare(right));
 }
 
 test("CLI run memory usage lists document edit and ID-stamping recipes", () => {

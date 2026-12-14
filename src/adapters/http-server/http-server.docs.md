@@ -19,7 +19,7 @@
 ## Non-responsibilities
 
 - Do not own canonical publication/frontmatter policy, app workflows, CLI parsing, or QMD internals.
-- Do not run model providers or turn browser dream instructions into server permissions.
+- Do not run model providers.
 
 ## Companion-only browser contract
 
@@ -46,10 +46,6 @@ See the [protocol reference](../../../docs/shared-memory-protocol.md#post-memori
 ## Temporal retrieval protocol
 
 See the [protocol reference](../../../docs/shared-memory-protocol.md#temporal-retrieval-options).
-
-## Living-page checks
-
-Authenticated POST `/memories/all/dream/sources/check` delegates to shared app policy, outside the write queue, with no-store responses and existing JSON/error limits. Bodies accept only `id` OR `content,file`, never a caller root. The content-free shell includes an on-demand source panel; no server model or scheduler. See [protocol](../../../docs/shared-memory-protocol.md#living-page-source-checks).
 
 ## Folder explorer protocol
 
@@ -81,7 +77,7 @@ Authenticated `/memories/all/boards` and per-ID/status routes delegate to `app/s
 
 The policy owners stay separate. Existing `remote-access-policy`,
 `collaboration-live`, `companion-live-gateway`, `macos-companion-gateway` and
-`boards` tests exercise this matrix, including observational source-check POSTs,
+`boards` tests exercise this matrix, including
 stale generations, all-tab acknowledgments and drain. The focused contract
 profile selects these suites; this table does not grant new permissions.
 

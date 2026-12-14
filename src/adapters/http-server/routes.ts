@@ -6,7 +6,6 @@ import { listDrawings, readDrawing, createDrawing, saveDrawing, renameServerMemo
 import { drawingStaticResponse, isDrawingStaticPath } from "./drawing-assets.js";
 import { normalizeMemoryActor } from "../../core/contribution.js";
 import { normalizeRecognitionOptions } from "../../core/search-recognition.js";
-import { checkDreamSources } from "../../app/server-memory/index.js";
 import { resolveTemporalQuery } from "../../core/retrieval-policy/temporal.js";
 import type { TemporalQuery } from "../../types.js";
 import { MemoryExecutionError } from "../../app/server-memory/index.js";
@@ -15,7 +14,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { HTTP_MEMORY_ROUTES, decodeMemoryDocumentPath, isMemoryRoute } from "../http-protocol.js";
 import type { FileLogger } from "../logging/index.js";
 import { packageVersion } from "../package-info/index.js";
-import { backlinksServerMemory, getDreamWindow, graphServerMemory, indexServerMemory, overviewServerMemory, previewServerMemoryDeletion, deleteServerMemoryDocument, readServerMemoryDocument, recentServerMemory, resolveServerMemoryTitle, searchServerMemory, serverMemoryStatus, updateServerMemoryDocument, writeServerMemoryWithIdempotency } from "../../app/server-memory/index.js";
+import { backlinksServerMemory, graphServerMemory, indexServerMemory, overviewServerMemory, previewServerMemoryDeletion, deleteServerMemoryDocument, readServerMemoryDocument, recentServerMemory, resolveServerMemoryTitle, searchServerMemory, serverMemoryStatus, updateServerMemoryDocument, writeServerMemoryWithIdempotency } from "../../app/server-memory/index.js";
 import { attentionServerMemory, patchServerMemoryAttention } from "../../app/server-memory/attention.js";
 import { listServerMemoryFiles } from "../../app/server-memory/folder-explorer.js";
 import { ensureServerMemoryTitle, isSafeReferencePageTitle } from "../../app/server-memory/index.js";
@@ -26,7 +25,7 @@ import { serializeBudgetedPacket, validatePacketMaxBytes } from "../../core/seri
 import type { RemoteIndexRunner } from "../../app/server-memory/auto-index.js";
 import { graphPageHtml } from "./graph-page.js";
 import { brainFaviconSvg } from "./favicon.js";
-import type { DreamWindowRequest, MemoryGraphEdgeKind } from "../../types.js";
+import type { MemoryGraphEdgeKind } from "../../types.js";
 
 interface JsonError {
   error: {
@@ -331,37 +330,6 @@ export async function routeRequest(context: { principal?: Principal; collaborati
       writeJson(response, 200, await recentServerMemory({ root }));
     } catch {
       writeJson(response, 500, errorResponse("recent_failed", "Remote recent notes failed."));
-    }
-    return;
-  }
-
-  if (url.pathname === HTTP_MEMORY_ROUTES.dreamSources) {
-    response.setHeader("cache-control", "no-store");
-    if (request.method !== "POST") { writeJson(response, 405, errorResponse("method_not_allowed", "Use POST for source checks.")); return; }
-    try {
-      const body = await parseJsonBody(request);
-      if (isJsonError(body)) { writeJson(response, body.statusCode, body.body); return; }
-      writeJson(response, 200, await checkDreamSources(root, body));
-    } catch (error) {
-      const mapped = documentUpdateErrorResponse(error);
-      writeJson(response, mapped.statusCode, mapped.body);
-    }
-    return;
-  }
-
-  if (url.pathname === HTTP_MEMORY_ROUTES.dreamWindow) {
-    if (request.method !== "GET") {
-      writeJson(response, 405, errorResponse("method_not_allowed", "Use GET for stateless dream windows."));
-      return;
-    }
-    try {
-      const packet = await getDreamWindow({ root, request: dreamWindowRequest(url) });
-      logger.info("remote_dream_window_success", { path: url.pathname, status: 200, file_count: packet.files.length, has_more: packet.hasMore });
-      writeJson(response, 200, packet);
-    } catch (error) {
-      const mapped = dreamErrorResponse(error, "Remote dream window failed.");
-      logger.warn("remote_dream_window_failure", { path: url.pathname, status: mapped.statusCode, error_code: mapped.body.error.code });
-      writeJson(response, mapped.statusCode, mapped.body);
     }
     return;
   }
@@ -677,7 +645,6 @@ export async function routeRequest(context: { principal?: Principal; collaborati
               dailyDate: parsedBody.dailyDate,
               draft: {
                 type: parsedBody.dailyDate === undefined ? stringField(parsedBody, "type") : parsedBody.type,
-                dream: optionalBooleanField(parsedBody, "dream"),
                 actor: normalizeMemoryActor(parsedBody.actor),
                 date: parsedBody.date,
                 title: parsedBody.dailyDate === undefined ? stringField(parsedBody, "title") : parsedBody.title,
@@ -798,14 +765,6 @@ export async function parseJsonBody(request: IncomingMessage, options: { allowEm
 export function isJsonError(value: unknown): value is JsonBodyError {
   // A JSON request object must never impersonate a parser failure/HTTP response.
   return value instanceof JsonBodyError;
-}
-
-function dreamErrorResponse(error: unknown, fallback: string): { statusCode: number; body: JsonError } {
-  const candidate = error as { code?: unknown; message?: unknown } | null;
-  if (candidate?.code === "validation_failed" && typeof candidate.message === "string") {
-    return { statusCode: 400, body: errorResponse("validation_failed", candidate.message) };
-  }
-  return { statusCode: 500, body: errorResponse("dream_failed", fallback) };
 }
 
 function documentReadErrorResponse(error: unknown): { statusCode: number; body: JsonError } {
@@ -944,23 +903,6 @@ function optionalPositiveIntegerSearchParam(url: URL, key: string): number | und
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed <= 0) return new Error(`${key} must be a positive integer.`);
   return parsed;
-}
-
-function dreamWindowRequest(url: URL): DreamWindowRequest {
-  const allowed = new Set(["from", "days", "dateBasis", "offset", "maxFiles", "bytesPerFile", "maxTotalBytes"]);
-  const request: Record<string, string | number> = {};
-  for (const [key, value] of url.searchParams) {
-    if (!allowed.has(key) || Object.hasOwn(request, key)) throw { code: "validation_failed", message: `Unknown or repeated dream parameter: ${key}.` };
-    if (!value.trim()) throw { code: "validation_failed", message: `${key} requires a value.` };
-    request[key] = key === "from" || key === "dateBasis" ? value : Number(value);
-  }
-  return request as DreamWindowRequest;
-}
-
-function optionalBooleanField(body: Record<string, unknown>, key: string): boolean | undefined {
-  if (body[key] === undefined) return undefined;
-  if (typeof body[key] !== "boolean") throw new Error(`${key} must be a boolean.`);
-  return body[key];
 }
 
 function stringListField(body: Record<string, unknown>, key: string): string[] {

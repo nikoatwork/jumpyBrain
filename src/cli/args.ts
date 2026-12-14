@@ -31,7 +31,6 @@ export function parseArgs(argv: string[]): ParsedCliArgs {
   // A bare `smart-search` (or one followed only by flags) reports status.
   if (argv[0] === "smart-search" && (argv[1] === undefined || argv[1].startsWith("--"))) argv = ["smart-search", "status", ...argv.slice(1)];
   const operation = argv[0] === "run" ? argv[1]?.replace(/^memory:/u, "") : argv[0];
-  if (operation === "dream" && argv.some(token => /^--(?:check-sources|draft|page-file|id)(?:=|$)/u.test(token))) return parseDreamSourceArgs(argv);
   if (operation === "remember") return parseRememberArgs(argv);
   if (operation === "delete") return parseDeleteArgs(argv);
   if (["expand", "recall", "search"].includes(operation)) {
@@ -49,7 +48,6 @@ export function parseArgs(argv: string[]): ParsedCliArgs {
     }
 
     const key = token.slice(2);
-    if (operation === "dream" && Object.hasOwn(args, key)) throw new Error(`--${key} must not be repeated.`);
     flags.push(token);
     const next = argv[index + 1];
     if (!next || next.startsWith("--")) {
@@ -224,17 +222,11 @@ function parseRememberArgs(argv: string[]): ParsedCliArgs {
     if (!token.startsWith("--")) throw new Error(`Unexpected remember argument: ${token}.`);
     const equal = token.indexOf("=");
     const key = token.slice(2, equal < 0 ? undefined : equal);
-    if (!values.has(key) && key !== "json" && key !== "dream") throw new Error(`Unknown remember flag --${key}.`);
+    if (!values.has(key) && key !== "json") throw new Error(`Unknown remember flag --${key}.`);
     if (args[key] !== undefined && key !== "tag") throw new Error(`--${key} must not be repeated.`);
     if (key === "json") {
       if (equal >= 0) throw new Error("--json is a boolean flag and takes no value.");
       args[key] = true;
-    } else if (key === "dream") {
-      // Preserve the existing explicit true/false spellings as well as --dream.
-      let value = equal >= 0 ? token.slice(equal + 1) : undefined;
-      if (value === undefined && argv[index + 1] !== undefined && !argv[index + 1]!.startsWith("--")) value = argv[++index];
-      if (value !== undefined && value !== "true" && value !== "false") throw new Error("--dream must be a boolean flag or true/false.");
-      args[key] = value ?? true;
     } else {
       const value = equal >= 0 ? token.slice(equal + 1) : argv[++index];
       if (!value || value.startsWith("--")) throw new Error(`--${key} requires a value.`);
@@ -373,26 +365,6 @@ function parseDeleteArgs(argv: string[]): ParsedCliArgs {
   }
   if (!args.id) throw new Error("--id is required.");
   if (args.apply && !/^sha256:[0-9a-f]{64}$/.test(String(args["if-match"] ?? ""))) throw new Error("Deletion requires --if-match <contentHash> from a prior read.");
-  return args;
-}
-
-function parseDreamSourceArgs(argv: string[]): ParsedCliArgs {
-  const args: ParsedCliArgs = { _: [argv[0]!] };
-  const values = new Set(["root", "target-url", "remote-url", "id", "page-file"]);
-  for (let index = 1; index < argv.length; index++) {
-    const token = argv[index]!;
-    if (!token.startsWith("--")) throw new Error("Source checks accept flags only.");
-    const equal = token.indexOf("="), key = token.slice(2, equal < 0 ? undefined : equal);
-    if (Object.hasOwn(args, key)) throw new Error(`--${key} must not be repeated.`);
-    if (["check-sources", "draft", "json"].includes(key)) {
-      if (equal >= 0) throw new Error(`--${key} takes no value.`);
-      args[key] = true;
-    } else if (values.has(key)) {
-      const value = equal >= 0 ? token.slice(equal + 1) : argv[++index];
-      if (!value || value.startsWith("--")) throw new Error(`--${key} requires a value.`);
-      args[key] = value;
-    } else throw new Error(`Unknown source-check flag --${key}.`);
-  }
   return args;
 }
 

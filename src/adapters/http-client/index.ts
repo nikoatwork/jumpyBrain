@@ -15,8 +15,6 @@ import type { ExpansionOptions, ExpansionResult } from "../../core/canonical/exp
 import { boundedErrorMessage, readBoundedErrorCode, readBoundedErrorPayload, readBoundedResponse, validBoundedPacket } from "./bounded-response.js";
 import { admissionFailure, type AdmissionFailure } from "./admission.js";
 import type {
-  DreamWindow,
-  DreamWindowRequest,
   IndexMemoryOptions,
   IndexMemoryResult,
   MemoryDocumentReadResult,
@@ -88,8 +86,6 @@ export interface RemoteMemoryTransport {
   deleteMemoryDocument(id: string, options: { ifMatch: string; apply: true }): Promise<import("../../types.js").MemoryDocumentDeleteResult>;
   readMemoryDocument(id: string): Promise<MemoryDocumentReadResult & Record<string, unknown>>;
   updateMemoryDocument(id: string, content: string, options: { ifMatch: string; actor?: import("../../types.js").MemoryActor }): Promise<MemoryDocumentUpdateResult & Record<string, unknown>>;
-  checkDreamSources(request: import("../../core/dream/source-references.js").SourceCheckRequest): Promise<import("../../core/dream/source-references.js").SourceCheckResult>;
-  getDreamWindow(request?: DreamWindowRequest): Promise<DreamWindow>;
   rememberMemory(options: MemoryNoteDraft): Promise<MemoryWriteResult & Record<string, unknown>>;
   writeSessionWrapup(draft: RemoteWrapupDraft): Promise<RemoteWrapupWriteResult & Record<string, unknown>>;
 }
@@ -284,27 +280,6 @@ export function createRemoteMemoryTransport(options: RemoteMemoryTransportOption
       headers: { "If-Match": updateOptions.ifMatch },
       body: JSON.stringify({ content, ...(updateOptions.actor ? { actor: updateOptions.actor } : {}) }),
     }).then(packet => receipt(packet, validDocumentUpdate(packet, id, updateOptions.ifMatch))) as Promise<MemoryDocumentUpdateResult & Record<string, unknown>>,
-    checkDreamSources: async (sourceRequest) => {
-      const body = JSON.stringify(sourceRequest);
-      const packet = await request(HTTP_MEMORY_ROUTES.dreamSources, { method: "POST", body });
-      if (!packet.page || typeof packet.checkedAt !== "string" || !Array.isArray(packet.sources)
-        || !["complete", "partial"].includes(String(packet.coverage))) {
-        throw new Error("Remote server returned an unsupported source-check response. "
-          + "Upgrade the server; no check was recorded.");
-      }
-      return packet as unknown as import("../../core/dream/source-references.js").SourceCheckResult;
-    },
-    getDreamWindow: async (windowRequest = {}) => {
-      const params = new URLSearchParams();
-      for (const [key, value] of Object.entries(windowRequest)) {
-        if (value !== undefined) params.set(key, String(value));
-      }
-      const packet = await request(`${HTTP_MEMORY_ROUTES.dreamWindow}?${params}`);
-      if (!packet.window || !Array.isArray(packet.files) || !Array.isArray(packet.instructions)) {
-        throw new Error("Remote server returned an unsupported dream window response. Upgrade the server.");
-      }
-      return packet as unknown as DreamWindow;
-    },
     rememberMemory: async (memoryOptions) => {
       normalizeEvidenceDate(memoryOptions.date);
       return request(HTTP_MEMORY_ROUTES.notes, {

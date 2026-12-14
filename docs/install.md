@@ -167,23 +167,6 @@ npx jumpybrain doctor --root memory           # shows the selected engine and wh
 
 Replace `<version>` with a release such as `0.3.26`. Releases after v0.3.26 find a QMD installed in the same project automatically; no absolute path or `JUMPYBRAIN_QMD_BIN` is needed. `JUMPYBRAIN_QMD_BIN` still overrides it, and a global `qmd` on PATH is the last fallback. On Linux, installing QMD compiles native modules, so it needs Python and a C/C++ toolchain (present in the full `node` images, missing from `node:*-slim`). jumpyBrain is not published to the npm registry, and installing it straight from the Git repository is not supported: the package needs a build that Git installs do not run. Use the release package.
 
-### Optional how-to-dream skill
-
-The [how-to-dream skill](../skills/how-to-dream/SKILL.md) is included under `skills/` in the source checkout, managed runtime, and local package tarball. The installer still installs only the existing memory skill/extension; it does **not** silently enable dreaming or install this optional skill.
-
-To opt in, choose a source checkout (or extracted package) as `SOURCE`, and the skill directory supported by your agent as `DEST`. For example, from a checkout, install project-local for Codex:
-
-```bash
-SOURCE="$PWD"
-DEST="$PWD/.agents/skills"
-mkdir -p "$DEST/how-to-dream"
-cp -i "$SOURCE/skills/how-to-dream/SKILL.md" "$DEST/how-to-dream/SKILL.md"
-```
-
-For the default managed runtime, use `SOURCE="$HOME/.jumpybrain/app"` (custom installs: `<install-root>/app`). For global Codex use `DEST="$HOME/.agents/skills"`; Claude Code uses project `.claude/skills` or global `$HOME/.claude/skills`. For other agents, use their documented skill directory or load the shipped file explicitly. Restart/reload the agent after copying. No template substitution is needed: the skill discovers the CLI/root from PATH, environment, or confirmed integration configuration.
-
-This is an explicit manual copy, not installer-managed ownership. Review before replacing an existing file; refresh the copy manually after updates, and remove only your copied `how-to-dream/SKILL.md` when uninstalling it. The regular updater/uninstaller does not manage that copy. Installation grants no memory-write permission: global/team/remote writes still require explicit authorization.
-
 ### Installer options
 
 ```text

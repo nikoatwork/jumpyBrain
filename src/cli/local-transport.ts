@@ -9,8 +9,6 @@ import type {
   CompactRecallPacket,
   ExpansionOptions,
   ExpansionResult,
-  DreamWindow,
-  DreamWindowRequest,
   IndexMemoryOptions,
   IndexMemoryResult,
   ObsidianMigrationResult,
@@ -53,8 +51,6 @@ export interface LocalMemoryTransport {
   deleteMemoryDocument: typeof runtime.deleteMemoryDocument;
   readMemoryDocument(rootArg: string, id: string): Promise<MemoryDocumentReadResult>;
   updateMemoryDocument(rootArg: string, id: string, content: string, options?: { ifMatch?: string; contentHash?: string }): Promise<MemoryDocumentUpdateResult>;
-  checkDreamSources: typeof runtime.checkDreamSources;
-  getDreamWindow(rootArg: string, request?: DreamWindowRequest): Promise<DreamWindow>;
   rememberMemory(rootArg: string, options: MemoryNoteDraft): Promise<MemoryWriteResult>;
   writeSessionWrapup(rootArg: string, draft: WrapupDraft): Promise<WrapupWriteResult>;
 }
@@ -131,8 +127,6 @@ export function createLocalMemoryTransport(): LocalMemoryTransport {
     previewMemoryDocumentDeletion: runtime.previewMemoryDocumentDeletion,
     deleteMemoryDocument: (root, id, options) => localBackendCall(root, "deleteMemoryDocument", [id, options]),
     updateMemoryDocument: (root, id, content, options) => localBackendCall(root, "updateMemoryDocument", [id, content, options]),
-    checkDreamSources: runtime.checkDreamSources,
-    getDreamWindow: (root, request) => runtime.getDreamWindow({root,request}),
     rememberMemory: (root, draft) => localBackendCall(root, "rememberMemory", [draft]),
     writeSessionWrapup: (root, draft) => localBackendCall(root, "writeSessionWrapup", [draft]),
   };
