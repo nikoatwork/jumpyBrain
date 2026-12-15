@@ -134,8 +134,13 @@ function allowedMemoryRoute(method, pathname) {
   if (method === 'GET' && pathname === '/access') return { write: false, capability: 'manage_access' };
   if (method === 'POST' && pathname === '/access') return { write: true, capability: 'manage_access' };
   if (method === 'DELETE' && /^\/access\/[0-9a-f-]{36}$/.test(pathname)) return { write: true, capability: 'manage_access' };
+  // The admin page: people with their invites, devices and last use; role changes and key replacement.
+  if (method === 'GET' && pathname === '/access/people') return { write: false, capability: 'manage_access' };
+  if (method === 'POST' && pathname === '/access/people') return { write: true, capability: 'manage_access' };
+  if (method === 'PATCH' && /^\/access\/[0-9a-f-]{36}$/.test(pathname)) return { write: true, capability: 'manage_access' };
+  if (method === 'POST' && /^\/access\/[0-9a-f-]{36}\/key$/.test(pathname)) return { write: true, capability: 'manage_access' };
   // Browser invite links and sessions for the active brain's keys (also admin-only on the server).
-  if (method === 'POST' && /^\/access\/[0-9a-f-]{36}\/invites$/.test(pathname)) return { write: true, capability: 'manage_access' };
+  if (['POST', 'DELETE'].includes(method) && /^\/access\/[0-9a-f-]{36}\/invites$/.test(pathname)) return { write: true, capability: 'manage_access' };
   if (method === 'GET' && pathname === '/access/sessions') return { write: false, capability: 'manage_access' };
   if (method === 'DELETE' && /^\/access\/(?:sessions\/[0-9a-f-]{36}|[0-9a-f-]{36}\/sessions)$/.test(pathname)) return { write: true, capability: 'manage_access' };
   if (method === 'POST' && pathname === '/memories/all/files/operations') return { write: true };
@@ -165,6 +170,7 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
   const store = await ConnectionStore.open({ directory, initialRoot, credentials });
   const coordinator = new SwitchCoordinator({ timeoutMs: switchTimeoutMs });
   const { graphPageHtml } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/http-server/graph-page.js')).href);
+  const { adminPageHtml } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/http-server/admin-page.js')).href);
   const { drawingStaticResponse, isDrawingStaticPath } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/http-server/drawing-assets.js')).href);
   const { brainFaviconSvg } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/http-server/favicon.js')).href);
   const { startJumpyBrainHttpServer } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/server/index.js')).href);
@@ -466,11 +472,11 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
     try {
       // A content-free shell is public, but never on an attacker-controlled Host.
       if (request.headers.host !== new URL(origin).host) failure('untrusted_origin', 'Untrusted companion host.', 403);
-      if (request.method === 'GET' && ['/','/graph','/graph/','/settings','/settings/'].includes(url.pathname)) {
+      if (request.method === 'GET' && ['/','/graph','/graph/','/settings','/settings/','/admin'].includes(url.pathname)) {
         const nonce = randomBytes(18).toString('base64url');
         const csp = `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': csp, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
-        response.end(graphPageHtml(nonce, url.pathname.startsWith('/graph') ? 'graph' : url.pathname.startsWith('/settings') ? 'settings' : 'home', { companion: true })); return;
+        response.end(url.pathname === '/admin' ? adminPageHtml(nonce, { companion: true }) : graphPageHtml(nonce, url.pathname.startsWith('/graph') ? 'graph' : url.pathname.startsWith('/settings') ? 'settings' : 'home', { companion: true })); return;
       }
       // Public, content-free drawing editor frame and bundled files, like the shell.
       if (isDrawingStaticPath(url.pathname)) {
@@ -658,7 +664,7 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
       const status = error instanceof ControlError ? error.status : extensionError ? (extensionCode === 'extension_permission_denied' ? 403 : extensionCode === 'extension_stale' ? 409 : 400) : error?.code === 'REVISION_CONFLICT' ? 409 : known ? 400 : 500;
       json(response, status, error instanceof ControlError && error.packet ? error.packet : { error: { code: known ? error.code : extensionError ? extensionCode : 'companion_failed', message: known ? error.message : extensionError ? 'Extension operation failed. Check the installed package or reload extensions.' : 'Companion operation failed.' } });
     } finally {
-      if (url.pathname !== '/health' && !['/', '/graph', '/settings', '/favicon.svg', '/companion/diagnostics'].includes(url.pathname) && !isDrawingStaticPath(url.pathname)) diagnostics.record({
+      if (url.pathname !== '/health' && !['/', '/graph', '/settings', '/admin', '/favicon.svg', '/companion/diagnostics'].includes(url.pathname) && !isDrawingStaticPath(url.pathname)) diagnostics.record({
         operation: diagnosticOperation(url.pathname, request.method), request: requestId, status: response.statusCode,
         durationMs: performance.now() - started, outcome: response.statusCode >= 400 ? 'failed' : 'ok',
         severity: response.statusCode >= 400 ? 'warn' : 'info', code: errorCode === 'none' ? statusCode(response.statusCode) : errorCode,

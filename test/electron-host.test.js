@@ -44,7 +44,7 @@ test('refuses unsafe control capabilities and support directories', async (t) =>
 
 test('navigation permits only same-origin shell routes', () => {
   const origin = 'http://127.0.0.1:3787';
-  for (const route of ['/', '/graph', '/settings', '/?brain=id&note=mem_id']) assert.equal(isAppNavigation(origin + route, origin), true);
+  for (const route of ['/', '/graph', '/settings', '/admin', '/?brain=id&note=mem_id']) assert.equal(isAppNavigation(origin + route, origin), true);
   for (const value of ['https://example.com', 'http://localhost:3787/', 'http://127.0.0.1:3788/',
     origin + '/companion/state', 'javascript:alert(1)', 'file:///etc/passwd', 'http://user@127.0.0.1:3787/']) {
     assert.equal(isAppNavigation(value, origin), false, value);

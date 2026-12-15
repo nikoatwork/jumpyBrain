@@ -32,6 +32,12 @@ Owner direction 2026-12-15: low on text, opinionated, visually aligned with the 
 - Your own row: role fixed, no Remove. A bootstrap (setup) key shows a separate, non-editable **Setup key · Server config** row.
 - Invite links and API keys live only in page memory; nothing is stored in browser storage, and the list from the server carries no secrets.
 
+## In the Mac app
+
+- Settings → Access keys → **Manage access** opens `/admin` in the app window. The local gateway serves it (`adminPageHtml(nonce, { companion: true })`) and forwards its calls to the selected remote brain with this Mac's saved access, so there is no sign-in. The name and invite links use the brain's own address, never the gateway's.
+- The page registers as an app tab, sends generation and tab headers, and confirms brain switches and quitting once a change in flight has settled ([companion control](../../../integrations/macos-companion/gateway.docs.md)). Switching to another brain leaves for that brain's home; a new key or restarted service reloads the page. Links and keys shown so far are dropped in both cases.
+- **Settings**, the native Settings… item and Back return to Settings. One sentence replaces the list for a local brain, a role without `manage_access`, access that no longer works, or a server too old for these routes.
+
 ## Invite page
 
 - `<address>/invite#<code>`; the code stays in the fragment (never in a request URL, log or referrer) so the page can be reopened after installing the app. Names the brain. On a Mac: **Open in Mac app** first, **Continue in browser** second; elsewhere the order flips.
@@ -42,4 +48,4 @@ Owner direction 2026-12-15: low on text, opinionated, visually aligned with the 
 
 ## Checks
 
-`node --test test/hosted-admin.test.js` (stores, routes, pages) and `npx --package=playwright node scripts/hosted-admin-smoke.mjs` (Chromium, root and `/team` prefix; screenshots in `.local-pack/hosted-admin/`).
+`node --test test/hosted-admin.test.js` (stores, routes, pages) and `npx --package=playwright node scripts/hosted-admin-smoke.mjs` (Chromium, root and `/team` prefix; screenshots in `.local-pack/hosted-admin/`). In the Mac app: `node --test test/macos-companion-gateway.test.js` and `node scripts/electron-admin-smoke.mjs` (real Electron window; screenshots in `.local-pack/electron-admin/`).

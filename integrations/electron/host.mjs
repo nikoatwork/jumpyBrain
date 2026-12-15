@@ -25,7 +25,7 @@ export function isAppNavigation(value, origin) {
   try {
     const url = new URL(value);
     return url.origin === origin && !url.username && !url.password
-      && ['/', '/graph', '/settings'].includes(url.pathname);
+      && ['/', '/graph', '/settings', '/admin'].includes(url.pathname);
   } catch { return false; }
 }
 

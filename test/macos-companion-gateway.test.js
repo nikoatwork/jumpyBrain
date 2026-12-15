@@ -122,6 +122,9 @@ test('gateway serves secret-free settings, rejects unauthenticated/control CSRF 
   const shell = await fetch(f.gateway.url + '/settings'); const html = await shell.text();
   assert.equal(shell.status, 200); assert.match(html, /Brain connections/); assert.ok(!html.includes(controlKey));
   assert.match(shell.headers.get('content-security-policy'), /connect-src 'self'/);
+  const admin = await fetch(f.gateway.url + '/admin'); const adminHtml = await admin.text();
+  assert.equal(admin.status, 200); assert.match(adminHtml, /id="people"/); assert.ok(!adminHtml.includes(controlKey));
+  assert.match(admin.headers.get('content-security-policy'), /connect-src 'self'/);
   assert.equal((await fetch(f.gateway.url + '/companion/state')).status, 401);
   assert.equal((await fetch(f.gateway.url + '/companion/session', { method: 'POST', headers: { Origin: 'https://evil.invalid', 'Content-Type': 'application/json' }, body: JSON.stringify({ token: controlKey }) })).status, 403);
   const hostStatus = await new Promise((resolve, reject) => {
@@ -253,6 +256,11 @@ test('access keys for the active remote brain need an admin role; readers and wr
       await f.browser('/access', undefined, scoped(), 'GET'),
       await f.browser('/access', { name: 'Alice', role: 'writer' }, scoped()),
       await f.browser('/access/00000000-0000-4000-8000-000000000000', undefined, scoped(), 'DELETE'),
+      await f.browser('/access/people', undefined, scoped(), 'GET'),
+      await f.browser('/access/people', { name: 'Alice', role: 'reader', requestId: '11111111-2222-4333-8444-555555555555' }, scoped()),
+      await f.browser('/access/00000000-0000-4000-8000-000000000000', { role: 'admin' }, scoped(), 'PATCH'),
+      await f.browser('/access/00000000-0000-4000-8000-000000000000/key', undefined, scoped(), 'POST'),
+      await f.browser('/access/00000000-0000-4000-8000-000000000000/invites', undefined, scoped(), 'DELETE'),
     ]) { assert.equal(response.status, 403, role); assert.equal((await response.json()).error.code, 'admin_required', role); }
     const edit = await f.browser('/memories/all/notes', { type: 'note', body: '', dailyDate: role === 'reader' ? '2026-03-01' : '2026-03-02' }, { ...scoped(), 'Idempotency-Key': 'keys-test-' + role });
     assert.equal(edit.status, role === 'writer' ? 200 : 403, role + ' editing');
@@ -267,6 +275,18 @@ test('access keys for the active remote brain need an admin role; readers and wr
   assert.ok(!JSON.stringify(await (await f.native('/companion/state')).json()).includes(packet.token));
   const revoked = await f.browser('/access/' + packet.credential.id, undefined, scoped(), 'DELETE');
   assert.deepEqual([revoked.status, await revoked.json()], [200, { revoked: true }]);
+  // The admin page's people flow: invite, role change, cancel, key replacement.
+  const person = { name: 'Bea', role: 'reader', requestId: '11111111-2222-4333-8444-555555555555' };
+  assert.equal((await f.browser('/access/people', person, { ...scoped(), Origin: 'https://evil.invalid' })).status, 403);
+  assert.equal((await f.browser('/access/people', person, { ...scoped(), 'X-Companion-Generation': '1' })).status, 409, 'another brain session cannot invite');
+  const invited = await (await f.browser('/access/people', person, scoped())).json();
+  assert.match(invited.invite.code, /^jbi_/);
+  const bea = '/access/' + invited.person.id;
+  assert.equal((await (await f.browser(bea, { role: 'writer' }, scoped(), 'PATCH')).json()).credential.role, 'writer');
+  assert.deepEqual(await (await f.browser(bea + '/invites', undefined, scoped(), 'DELETE')).json(), { cancelled: 1 });
+  assert.match((await (await f.browser(bea + '/key', undefined, scoped(), 'POST')).json()).token, /^jb_/);
+  const people = await (await f.browser('/access/people', undefined, scoped(), 'GET')).json();
+  assert.equal(people.operator, true); assert.equal(people.people.find(item => item.name === 'Bea').role, 'writer');
   for (const [method, route] of [['PUT', '/access'], ['DELETE', '/access'], ['GET', '/access/' + packet.credential.id], ['POST', '/_backend/call']])
     assert.equal((await f.browser(route, method === 'GET' ? undefined : {}, scoped(), method)).status, 404, method + ' ' + route);
   f.gateway.coordinator.unregister('keys-tab', generation);

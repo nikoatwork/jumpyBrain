@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-15 — Admin page inside the Mac app
+
+- Settings → Access keys → Manage access now opens a remote brain's admin page in the app window with the saved access, instead of the browser. [Outcome and verification](done/2026-12-15_tasks-mac-app-admin.md)
+
 ## 2026-12-15 — Outdated server named when a drawing cannot open
 
 - A newer app against a hosted server older than 0.3.35 now says to update the server instead of showing `invalid_request`. [Feedback and verification](done/2026-12-15_tasks-drawing-outdated-server-message.md)

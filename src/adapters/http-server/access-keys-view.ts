@@ -18,7 +18,7 @@ const panel = String.raw`
     </ul>
   </section>
   <p id="access-keys-intro" class="access-keys-intro"></p>
-  <a id="access-keys-admin" class="button button-primary access-keys-admin" target="_blank" rel="noopener noreferrer" title="Invite people and change access in your browser. Sign in there with your admin key." hidden>Manage access</a>
+  <a id="access-keys-admin" class="button button-primary access-keys-admin" href="/admin" title="Invite people and change their access" hidden>Manage access</a>
   <div id="access-keys-new" class="access-keys-new card card--roomy" hidden>
     <strong id="access-keys-new-title"></strong>
     <p>Copy it now and pass it on privately. It is not shown again.</p>

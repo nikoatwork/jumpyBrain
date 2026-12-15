@@ -58,7 +58,11 @@ export function createEditorWindow({ origin, key }, { confirmClose, openFeedback
     } catch { /* Navigation/destruction is allowed while preparing. */ }
     finally { updatePolling = false; }
   }
-  contents.on('did-finish-load', () => { void diagnostics?.checkRenderer(contents); void publishUpdate(); });
+  contents.on('did-finish-load', () => {
+    // The small admin page carries no editor bundle, so it has no build to compare.
+    if (!contents.getURL().startsWith(origin + '/admin')) void diagnostics?.checkRenderer(contents);
+    void publishUpdate();
+  });
   const updateTimer = updater ? setInterval(publishUpdate, 1000) : null;
   contents.once('destroyed', () => clearInterval(updateTimer));
   const session = contents.session;
