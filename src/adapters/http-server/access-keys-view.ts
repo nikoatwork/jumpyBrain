@@ -18,6 +18,7 @@ const panel = String.raw`
     </ul>
   </section>
   <p id="access-keys-intro" class="access-keys-intro"></p>
+  <a id="access-keys-admin" class="button button-primary access-keys-admin" target="_blank" rel="noopener noreferrer" title="Invite people and change access in your browser. Sign in there with your admin key." hidden>Manage access</a>
   <div id="access-keys-new" class="access-keys-new card card--roomy" hidden>
     <strong id="access-keys-new-title"></strong>
     <p>Copy it now and pass it on privately. It is not shown again.</p>
@@ -83,6 +84,7 @@ export const accessKeysStyles = String.raw`
   #access-effective-list li[data-allowed="false"] { color: var(--ink-soft); }
   #access-effective-list .badge { flex: none; }
   .access-effective + .access-keys-intro { margin-top: var(--space-5); }
+  .access-keys-admin { margin-top: var(--space-4); }
   #access-keys-form { margin-top: var(--space-5); }
   #access-keys-form[hidden], #access-keys-list[hidden], .access-keys-new[hidden] { display: none; }
   #access-keys-form .field-label { display: block; margin-bottom: var(--space-1); }

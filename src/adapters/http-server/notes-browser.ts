@@ -381,6 +381,7 @@ ${noteAttentionMarkup}
     <button id="toggle-api-key" class="quiet-button" type="button" aria-controls="api-key">Show key</button>
     <p id="connection-message" class="status-text" role="status" aria-live="polite"></p>
     <div class="dialog-actions">
+      <a id="open-admin" class="quiet-button" hidden>Manage access</a>
       <button id="open-access-keys" class="quiet-button" type="button" aria-haspopup="dialog" hidden>Access keys</button>
       <button id="disconnect" class="quiet-button" type="button" hidden>Sign out</button>
       <button id="close-connection" class="quiet-button" type="button">Cancel</button>
@@ -1152,6 +1153,10 @@ function renderConnection() {
   $("connection-title").textContent = connected ? "Connection settings" : "Connect to your memory";
   $("connection-submit").textContent = connected ? "Update key" : "Connect";
   $("disconnect").hidden = !activeApiKey;
+  // Admins manage people on the bookmarkable admin page; everyone else sees their own access here.
+  const admin = connected && (accessCan("manage_access") || hostedPrincipal?.role === "admin");
+  $("open-admin").hidden = !admin;
+  $("open-admin").href = appUrl("/admin");
   $("open-access-keys").hidden = !connected;
   const who = hostedPrincipal && typeof hostedPrincipal.name === "string" ? hostedPrincipal : null;
   $("connection-message").textContent = connected ? (who ? "Signed in as “" + who.name + "” · " + ({reader: "Reader, view only", writer: "Writer", admin: "Admin"}[who.role] || who.role) + "." : "Connected to this server.")

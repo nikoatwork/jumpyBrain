@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-15 — Hosted brain admin page built
+
+- Hosted brains now have a bookmarkable `/admin` page (invite in one copy, roles in place, sign out, remove, replace key, last use) and an invite landing page that opens the Mac app through a single-use handoff. The focused tests and the Chromium smoke at root and `/team` pass. The packaged Mac app accepted invites against a disposable HTTPS brain on the shared VPS (running and cold-launched on first run, cancel, replace, spent link) and followed role changes, sign-out and removal; promotions reach the app within 30 s. [Task list and record](done/2026-12-15_tasks-hosted-brain-admin.md)
+
 ## 2026-12-15 — Live multiplayer drawings
 
 - Drawings are edited live: each open drawing has one server room on the existing live channel, clients send changed elements only and merge with Excalidraw's own version rule, and the canonical `.excalidraw` file is written back within about 2–10 s. Agent and HTTP saves merge into an open room instead of conflicting; the conflict dialog is gone; offline editing pauses. Unit, `/ws`, gateway and a two-browser Chromium smoke pass. [Outcome, decisions and limits](done/2026-12-15_tasks-excalidraw-multiplayer.md)

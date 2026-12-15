@@ -19,6 +19,8 @@ export interface LiveServerOptions {
   sessionToken?: (request: IncomingMessage) => string | undefined;
   /** Checks the `sessionToken` value of a `browser-session` hello, on hello and every revalidation. Defaults to `authenticate`. */
   authenticateSession?: (value: string) => Promise<CollaborationPrincipal | undefined>;
+  /** Whether a principal still has access. A bearer token that stops working (a replaced key) then closes only its own socket. */
+  principalActive?: (id: string) => Promise<boolean>;
   allowedOrigin?: string | ((origin: string, request: IncomingMessage) => boolean);
   maxFrameBytes?: number;
   maxBufferedBytes?: number;
@@ -225,9 +227,14 @@ export function createLiveServer(options: LiveServerOptions) {
         // A browser session can end (sign-out) while its key stays valid for other clients:
         // closing this socket leaves only its own subscriptions. Key-level failures on bearer
         // sockets retire the principal everywhere.
-        if (principal && check === options.authenticate)
-          void options.hub.revokePrincipal(principal.id).catch(() => {});
+        // A Mac app session (jbs_ bearer) is one client's sign-in like a browser session.
         close(1008, "Credential revoked");
+        if (principal && check === options.authenticate && !token.startsWith("jbs_")) {
+          // A replaced key ends only its own socket while the person keeps access on other devices.
+          const id = principal.id, lookup = !current ? options.principalActive : undefined;
+          void (lookup ? lookup(id).catch(() => false) : Promise.resolve(false))
+            .then(active => active ? undefined : options.hub.revokePrincipal(id)).catch(() => {});
+        }
         return undefined;
       }
       principal = current;

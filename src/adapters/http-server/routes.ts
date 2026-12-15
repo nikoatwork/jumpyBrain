@@ -25,6 +25,7 @@ import type { ExpansionOptions } from "../../core/canonical/expansion.js";
 import { serializeBudgetedPacket, validatePacketMaxBytes } from "../../core/serialized-budget.js";
 import type { RemoteIndexRunner } from "../../app/server-memory/auto-index.js";
 import { graphPageHtml } from "./graph-page.js";
+import { adminPageHtml, invitePageHtml } from "./admin-page.js";
 import { brainFaviconSvg } from "./favicon.js";
 import type { MemoryGraphEdgeKind } from "../../types.js";
 
@@ -81,6 +82,19 @@ export async function routeRequest(context: { principal?: Principal; collaborati
   if (browserShellPath) {
     const route = url.pathname === "/" ? "/" : "/graph";
     writeJson(response, 405, errorResponse("method_not_allowed", `Use GET for ${route}.`));
+    return;
+  }
+
+  // Public, content-free pages like the shell: their data needs an admin session or an invite code.
+  if (url.pathname === "/admin" || url.pathname === "/invite") {
+    if (request.method !== "GET") { writeJson(response, 405, errorResponse("method_not_allowed", `Use GET for ${url.pathname}.`)); return; }
+    const nonce = randomBytes(16).toString("base64url");
+    const html = (url.pathname === "/admin" ? adminPageHtml : invitePageHtml)(nonce, { basePath: context.basePath ?? "" });
+    writeHtml(response, 200, html, {
+      "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+    });
     return;
   }
 

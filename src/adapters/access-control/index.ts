@@ -16,11 +16,14 @@ export const ROLE_CAPABILITIES: Readonly<Record<AccessRole, readonly AccessCapab
 });
 export interface Principal { id: string; name: string; role: AccessRole; }
 export interface AccessCredential extends Principal { createdAt: string; revokedAt?: string; }
-interface StoredCredential extends AccessCredential { tokenHash: string; }
+/** `requestId` makes a retried invite (a lost response) reuse its person instead of adding another. */
+interface StoredCredential extends AccessCredential { tokenHash: string; requestId?: string; }
+const REQUEST_ID = /^[0-9a-f-]{36}$/;
+const publicCredential = ({ tokenHash: _secret, requestId: _request, ...item }: StoredCredential): AccessCredential => ({ ...item });
 interface AccessState { version: 1; generation: number; credentials: StoredCredential[]; }
 export interface AccessStoreOptions { bootstrapKeys?: readonly string[]; bootstrapOwner?: {token: string; id: string}; }
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-const validRole = (role: unknown): role is AccessRole => ["reader", "writer", "admin"].includes(String(role));
+const validRole = (role: unknown): role is AccessRole => typeof role === "string" && ["reader", "writer", "admin"].includes(role);
 const safeName = (name: unknown): name is string => typeof name === "string" && name === name.trim() && name.length > 0 && name.length <= 100 && !/[\x00-\x1f\x7f]/.test(name) && Buffer.from(name).toString("utf8") === name;
 const safeEqual = (left: string, right: string) => timingSafeEqual(Buffer.from(left, "hex"), Buffer.from(right, "hex"));
 
@@ -64,7 +67,8 @@ export class AccessStore {
         if (!item || typeof item.id !== "string" || !/^[0-9a-f-]{36}$/.test(item.id) || ids.has(item.id)
           || !safeName(item.name) || !validRole(item.role) || !/^[0-9a-f]{64}$/.test(item.tokenHash)
           || hashes.has(item.tokenHash) || typeof item.createdAt !== "string" || !Number.isFinite(Date.parse(item.createdAt))
-          || (item.revokedAt !== undefined && (typeof item.revokedAt !== "string" || !Number.isFinite(Date.parse(item.revokedAt))))) throw new Error();
+          || (item.revokedAt !== undefined && (typeof item.revokedAt !== "string" || !Number.isFinite(Date.parse(item.revokedAt))))
+          || (item.requestId !== undefined && (typeof item.requestId !== "string" || !REQUEST_ID.test(item.requestId)))) throw new Error();
         ids.add(item.id); hashes.add(item.tokenHash);
       }
       return state;
@@ -90,7 +94,7 @@ export class AccessStore {
     return item && !item.revokedAt ? { id: item.id, name: item.name, role: item.role } : undefined;
   }
   async list(): Promise<AccessCredential[]> {
-    return (await this.load()).credentials.map(({ tokenHash: _secret, ...item }) => ({ ...item }));
+    return (await this.load()).credentials.map(publicCredential);
   }
   private async mutate<T>(operation: (state: AccessState) => T): Promise<T> {
     const { directory, file } = await this.paths();
@@ -111,6 +115,43 @@ export class AccessStore {
       state.credentials.push({ ...credential, tokenHash: digest(token) });
     });
     return { credential, token };
+  }
+  /** Like `issue`, but a repeated `requestId` returns the person it already created, without a token. */
+  async issueOnce(input: { name: string; role: AccessRole; requestId: string }): Promise<{ credential: AccessCredential; token?: string; replayed: boolean }> {
+    if (!safeName(input?.name) || !validRole(input?.role) || typeof input?.requestId !== "string" || !REQUEST_ID.test(input.requestId))
+      throw new AccessError("invalid_credential", "Choose a nonempty name and reader, writer or admin role.");
+    const token = "jb_" + randomBytes(32).toString("base64url");
+    return this.mutate(state => {
+      const existing = state.credentials.find(item => item.requestId === input.requestId);
+      // Removed meanwhile (perhaps by another admin): a retry must not quietly restore access.
+      if (existing?.revokedAt) throw new AccessError("request_used", "This person was removed. Invite them again.");
+      if (existing) return { credential: publicCredential(existing), replayed: true };
+      if (state.credentials.length >= 1024) throw new AccessError("credential_limit", "Access state has reached its credential bound.");
+      const credential: AccessCredential = { id: randomUUID(), name: input.name, role: input.role, createdAt: new Date().toISOString() };
+      state.credentials.push({ ...credential, tokenHash: digest(token), requestId: input.requestId });
+      return { credential, token, replayed: false };
+    });
+  }
+  /** Change an active credential's role in place. Every request and live socket re-reads it. */
+  async setRole(id: string, role: AccessRole): Promise<AccessCredential | undefined> {
+    if (typeof id !== "string" || id.length > 100 || !validRole(role)) throw new AccessError("invalid_credential", "A credential ID and role are required.");
+    return this.mutate(state => {
+      const item = state.credentials.find(entry => entry.id === id && !entry.revokedAt);
+      if (!item) return undefined;
+      item.role = role;
+      return publicCredential(item);
+    });
+  }
+  /** A new secret for an active credential; the old one stops working at once. ID, name and role stay. */
+  async replaceToken(id: string): Promise<{ credential: AccessCredential; token: string } | undefined> {
+    if (typeof id !== "string" || id.length > 100) throw new AccessError("invalid_credential", "A credential ID is required.");
+    const token = "jb_" + randomBytes(32).toString("base64url");
+    return this.mutate(state => {
+      const item = state.credentials.find(entry => entry.id === id && !entry.revokedAt);
+      if (!item) return undefined;
+      item.tokenHash = digest(token);
+      return { credential: publicCredential(item), token };
+    });
   }
   async revoke(id: string): Promise<boolean> {
     if (typeof id !== "string" || id.length > 100) throw new AccessError("invalid_credential", "A credential ID is required.");
@@ -143,5 +184,6 @@ export function hasCapability(principal: { role?: unknown } | undefined | null, 
   return roleCapabilities(principal?.role).includes(capability);
 }
 export function canWrite(principal: Principal): boolean { return hasCapability(principal, "write"); }
-export { BrowserSessionStore, browserDeviceLabel, SESSION_COOKIE_MAX_AGE_SECONDS, SESSION_INACTIVITY_MS, SESSION_RENEW_MS, INVITE_LIFETIME_MS } from "./sessions.js";
-export type { BrowserSession, BrowserSessionStoreOptions, InviteGrant } from "./sessions.js";
+export { ActivityStore, ACTIVITY_INTERVAL_MS } from "./activity.js";
+export { BrowserSessionStore, browserDeviceLabel, SESSION_COOKIE_MAX_AGE_SECONDS, SESSION_INACTIVITY_MS, SESSION_RENEW_MS, INVITE_LIFETIME_MS, HANDOFF_LIFETIME_MS } from "./sessions.js";
+export type { BrowserSession, BrowserSessionStoreOptions, InviteGrant, PendingInvite } from "./sessions.js";

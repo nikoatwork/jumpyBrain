@@ -49,6 +49,8 @@ try {
     afterAsar: [phase('electron-asar')],
     afterComplete: [phase('electron-finalize')],
     ignore: [/^\/install\.mjs$/, /^\/__pycache__(?:\/|$)/, /^\/(?:desktop-install|test_.*)\.py$/, /^\/smoke.*\.mjs$/, /^\/package-lock\.json$/, /^\/README\.md$/, /^\/.*docs\.md$/],
+    // Invite links hand off to the app (invite-handoff.mjs).
+    protocols: [{ name: 'jumpyBrain invite', schemes: ['jumpybrain'] }],
     extendInfo: { CFBundleDisplayName: 'jumpyBrain', NSHumanReadableCopyright: 'jumpyBrain · Markdown stays yours.', LSMinimumSystemVersion: '13.0' },
   }));
   const built = path.join(bundle, 'jumpyBrain.app');

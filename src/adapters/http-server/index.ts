@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { AccessError, AccessStore, BrowserSessionStore, ROLE_CAPABILITIES, SESSION_COOKIE_MAX_AGE_SECONDS, browserDeviceLabel, hasCapability, roleCapabilities, type AccessRole, type Principal } from "../access-control/index.js";
+import { AccessError, AccessStore, ActivityStore, BrowserSessionStore, ROLE_CAPABILITIES, SESSION_COOKIE_MAX_AGE_SECONDS, browserDeviceLabel, hasCapability, roleCapabilities, type AccessRole, type Principal } from "../access-control/index.js";
 import { canonicalPublicationEvidence, createCollaborationHub } from "../../app/collaboration/index.js";
 import { createLiveServer } from "../live/index.js";
 import { createDrawingHub } from "../../app/drawings/index.js";
@@ -92,8 +92,17 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
   const access = options.accessStore ?? new AccessStore(root, { bootstrapKeys: apiKeys, ...(options.localOwnerToken && options.backendControl ? {bootstrapOwner: {token: options.localOwnerToken, id: "local-owner:" + options.backendControl.rootId}} : {}) });
   const collaboration = createCollaborationHub({root, enqueueWrite, onWrite: options.onMemoryWrite});
   const drawings = createDrawingHub({root, enqueueWrite});
-  const authenticate = (token: string) => access.authenticate(token);
   const sessions = new BrowserSessionStore(root, {now: options.now});
+  const activity = new ActivityStore(root, {now: options.now});
+  // A Mac app signed in from an invite holds an app session secret (jbs_) and sends it as its bearer token.
+  // Only app sessions: a browser session secret stays a cookie, never a bearer credential.
+  const authenticate = async (token: string) => {
+    if (typeof token !== "string" || !token.startsWith("jbs_")) return access.authenticate(token);
+    const resolved = await resolveSession(token);
+    if (resolved?.session.kind !== "app") return undefined;
+    if (resolved.renew) void sessions.touch(resolved.session.id).catch(() => {});
+    return resolved.principal;
+  };
   let cookieRoot = root; try {cookieRoot = realpathSync(root);} catch {}
   // A prefixed brain's cookie name also carries its prefix: containers on one host may share an internal root path.
   const cookieSuffix = createHash("sha256").update(basePath ? cookieRoot + "\0" + basePath : cookieRoot).digest("hex").slice(0,16);
@@ -184,7 +193,33 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         setCookies(response, [sessionCookie(request, redeemed.secret)]);
         writeJson(response,200,{protocol:2,principal:redeemed.principal,session:redeemed.session}); return;
       }
-      const publicPath = ["/", "/graph", "/graph/", "/favicon.svg", HTTP_MEMORY_ROUTES.health].includes(url.pathname) || isDrawingStaticPath(url.pathname);
+      if (url.pathname === "/session/invite/handoff") {
+        // The invite landing page asks for a short-lived app code; the invite itself stays unused.
+        if (request.method !== "POST") {writeJson(response,405,errorResponse("method_not_allowed","Use POST.")); return;}
+        const scheme = (request.socket as any).encrypted || request.headers["x-forwarded-proto"] === "https" ? "https://" : "http://";
+        if (request.headers.origin !== scheme + request.headers.host) {writeJson(response,403,errorResponse("untrusted_origin","Use the browser session origin."));return;}
+        response.setHeader("cache-control", "no-store");
+        const body = await parseJsonBody(request); if (isJsonError(body)) {writeJson(response,body.statusCode,body.body); return;}
+        let grant;
+        try { grant = await sessions.createHandoff(typeof body.code === "string" ? body.code : ""); }
+        catch (error) { if (error instanceof AccessError && error.code === "handoff_limit") {writeJson(response,503,errorResponse("handoff_limit",error.message)); return;} throw error; }
+        if (!grant) {writeJson(response,410,errorResponse("invite_invalid","This invite link has expired or was already used. Ask for a new link.")); return;}
+        writeJson(response,200,grant); return;
+      }
+      if (url.pathname === "/session/app") {
+        // The Mac app redeems a handoff for an app session. Native clients send no Origin; a page that tries is refused.
+        if (request.method !== "POST") {writeJson(response,405,errorResponse("method_not_allowed","Use POST.")); return;}
+        if (request.headers.origin) {writeJson(response,403,errorResponse("untrusted_origin","Only the jumpyBrain app can use this.")); return;}
+        response.setHeader("cache-control", "no-store");
+        const body = await parseJsonBody(request); if (isJsonError(body)) {writeJson(response,body.statusCode,body.body); return;}
+        let redeemed;
+        try { redeemed = await sessions.redeemHandoff(typeof body.handoff === "string" ? body.handoff : "", {label: "Mac app", principal: id => access.authenticateId(id), keyActive}); }
+        catch (error) { if (sessionLimit(response, error)) return; throw error; }
+        if (!redeemed) {writeJson(response,410,errorResponse("invite_invalid","This invite link has expired or was already used. Ask for a new link.")); return;}
+        void activity.observe(redeemed.principal.id);
+        writeJson(response,200,{protocol:2,secret:redeemed.secret,principal:redeemed.principal,session:redeemed.session}); return;
+      }
+      const publicPath = ["/", "/graph", "/graph/", "/admin", "/invite", "/favicon.svg", HTTP_MEMORY_ROUTES.health].includes(url.pathname) || isDrawingStaticPath(url.pathname);
       let principal: Principal | undefined, browserSessionId: string | undefined;
       if (!publicPath) {
         const header = request.headers.authorization;
@@ -202,6 +237,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
           // the newer session another tab just installed. Sign-in overwrites it; sign-out clears it.
         }
         if (!principal) { writeJson(response, 401, errorResponse(header?.startsWith("Bearer ") ? "invalid_api_key" : "auth_required", header?.startsWith("Bearer ") ? "Invalid API key." : MISSING_BEARER)); return; }
+        // Coarse last use for the admin page: written at most hourly per key, never failing the request.
+        void activity.observe(principal.id);
         const readPosts = [HTTP_MEMORY_ROUTES.search, HTTP_MEMORY_ROUTES.recall, HTTP_MEMORY_ROUTES.compactRecall, HTTP_MEMORY_ROUTES.expand, HTTP_MEMORY_ROUTES.resolveTitle];
         // Roles are fixed capability sets (access-control). Every request is authorized
         // here from the freshly authenticated principal, never from what a client was told.
@@ -219,7 +256,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
       if (url.pathname === "/session" && request.method === "GET") {
         const bearer = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7).trim() : undefined;
         // A key entered in Connect becomes an opaque session.
-        const exchange = bearer && bearer !== "browser-session";
+        const exchange = bearer && bearer !== "browser-session" && !bearer.startsWith("jbs_");
         let session;
         try { session = exchange && principal ? await startBrowserSession(request, response, principal) : undefined; }
         catch (error) { if (sessionLimit(response, error)) return; throw error; }
@@ -246,6 +283,62 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
       }
       if (url.pathname === "/_backend/stop" && request.method === "POST" && options.backendControl) {
         writeJson(response, 200, {stopping: true}); setImmediate(options.backendControl.stop); return;
+      }
+      if (url.pathname === "/access/people" && request.method === "GET") {
+        // One packet for the admin page: people, their open invite, signed-in devices and last use. No secrets.
+        // Last use is advisory: an unreadable activity file must not lock admins out of managing people.
+        const [credentials, open, signedIn, used] = await Promise.all([access.list(), sessions.listInvites(), sessions.list(), activity.list().catch((): Record<string, string> => ({}))]);
+        const people = credentials.map(item => {
+          const devices = item.revokedAt ? [] : signedIn.filter(session => session.keyId === item.id).map(session => ({...session, ...(session.id === browserSessionId ? {current: true} : {})}));
+          const invite = item.revokedAt ? undefined : open.find(entry => entry.keyId === item.id);
+          // Older entries have no observed use yet: a browser's last use stands in, marked approximate.
+          const seen = devices.map(session => session.lastSeenAt).sort().at(-1);
+          const lastUsedAt = used[item.id] ?? seen;
+          return {...item, ...(lastUsedAt ? {lastUsedAt} : {}), ...(lastUsedAt && !used[item.id] ? {lastUsedApproximate: true} : {}),
+            ...(invite ? {invite: {createdAt: invite.createdAt, expiresAt: invite.expiresAt}} : {}), devices};
+        });
+        writeJson(response, 200, {you: principal!.id, operator: !credentials.some(item => item.id === principal!.id), people}); return;
+      }
+      if (url.pathname === "/access/people" && request.method === "POST") {
+        // Invite a person: one access entry and one link. A retried request (same requestId) reuses the
+        // entry and issues a fresh link that replaces the one whose response was lost.
+        const body = await parseJsonBody(request);
+        if (isJsonError(body)) {writeJson(response, body.statusCode, body.body); return;}
+        if (Object.keys(body).some(key => !["name", "role", "requestId"].includes(key))) {writeJson(response, 400, errorResponse("invalid_credential", "Use a name, a role and a request ID.")); return;}
+        let issued;
+        try { issued = await access.issueOnce({name: typeof body.name === "string" ? body.name.trim() : "", role: (body.role ?? "reader") as AccessRole, requestId: body.requestId as string}); }
+        catch (error) {
+          if (!(error instanceof AccessError) || !["invalid_credential", "credential_limit", "request_used"].includes(error.code)) throw error;
+          writeJson(response, error.code === "invalid_credential" ? 400 : 409, errorResponse(error.code, error.code === "credential_limit" ? "This brain has reached its access limit."
+            : error.code === "request_used" ? error.message : "Use a name of up to 100 characters and choose a role.")); return;
+        }
+        try {
+          const invite = await sessions.createInvite(issued.credential.id, {replace: true});
+          writeJson(response, issued.replayed ? 200 : 201, {person: issued.credential, invite: {code: invite.code, expiresAt: invite.expiresAt}, ...(issued.token ? {token: issued.token} : {}), replayed: issued.replayed});
+        } catch (error) { if (error instanceof AccessError && error.code === "invite_limit") writeJson(response, 409, errorResponse("invite_limit", error.message)); else throw error; }
+        return;
+      }
+      if (/^\/access\/[a-f0-9-]{36}$/.test(url.pathname) && request.method === "PATCH") {
+        const id = url.pathname.slice(8);
+        const body = await parseJsonBody(request);
+        if (isJsonError(body)) {writeJson(response, body.statusCode, body.body); return;}
+        if (Object.keys(body).some(key => key !== "role") || !["reader", "writer", "admin"].includes(body.role as string)) {writeJson(response, 400, errorResponse("invalid_credential", "Choose reader, writer or admin.")); return;}
+        // Changing your own role could lock you out of this page mid-task.
+        if (principal?.id === id) {writeJson(response, 409, errorResponse("cannot_change_current", "You cannot change your own access. Ask another admin.")); return;}
+        const credential = await access.setRole(id, body.role as AccessRole);
+        if (!credential) {writeJson(response, 404, errorResponse("not_found", "No active access entry has this ID.")); return;}
+        writeJson(response, 200, {credential}); return;
+      }
+      if (/^\/access\/[a-f0-9-]{36}\/invites$/.test(url.pathname) && request.method === "DELETE") {
+        writeJson(response, 200, {cancelled: await sessions.cancelInvites(url.pathname.slice(8, 44))}); return;
+      }
+      if (/^\/access\/[a-f0-9-]{36}\/key$/.test(url.pathname) && request.method === "POST") {
+        const id = url.pathname.slice(8, 44), bearer = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7).trim() : "";
+        // Replacing the key this request was made with would cut the caller off; signed-in devices are not keys.
+        if (principal?.id === id && bearer && bearer !== "browser-session" && !bearer.startsWith("jbs_")) {writeJson(response, 409, errorResponse("cannot_replace_current", "This key is in use for this request. Sign in another way to replace it.")); return;}
+        const replaced = await access.replaceToken(id);
+        if (!replaced) {writeJson(response, 404, errorResponse("not_found", "No active access entry has this ID.")); return;}
+        writeJson(response, 200, replaced); return;
       }
       if (url.pathname === "/access" && request.method === "GET") { writeJson(response, 200, {credentials: await access.list()}); return; }
       if (url.pathname === "/access" && request.method === "POST") {
@@ -284,7 +377,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         const id = url.pathname.slice(8, 44);
         const credential = (await access.list()).find(item => item.id === id && !item.revokedAt);
         if (!credential) {writeJson(response, 404, errorResponse("not_found", "No active access key has this ID.")); return;}
-        try { const invite = await sessions.createInvite(id); writeJson(response, 201, {code: invite.code, expiresAt: invite.expiresAt, credential: {id: credential.id, name: credential.name, role: credential.role}}); }
+        // One open link per person: a new link replaces the previous one.
+        try { const invite = await sessions.createInvite(id, {replace: true}); writeJson(response, 201, {code: invite.code, expiresAt: invite.expiresAt, credential: {id: credential.id, name: credential.name, role: credential.role}}); }
         catch (error) { if (error instanceof AccessError && error.code === "invite_limit") writeJson(response, 409, errorResponse("invite_limit", error.message)); else throw error; }
         return;
       }
@@ -337,7 +431,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
       }
     }
   }));
-  const live = createLiveServer({server, hub: collaboration, drawings, authenticate, sessionToken: browserCredential, authenticateSession: authenticateBrowser, brainId: createHash("sha256").update(cookieRoot).digest("hex")});
+  const live = createLiveServer({server, hub: collaboration, drawings, authenticate, sessionToken: browserCredential, authenticateSession: authenticateBrowser, principalActive: keyActive, brainId: createHash("sha256").update(cookieRoot).digest("hex")});
   // Finite body receipt, separate from the backend operation deadline.
   server.requestTimeout = 30_000;
   server.headersTimeout = 30_000;
@@ -345,7 +439,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
   server.close = ((callback?: (error?: Error) => void) => {
     shuttingDown = true;
     for (const controller of requests) controller.abort();
-    const stopped = Promise.all([indexRunner.stop?.(), live.close().then(() => drawings.close()), collaboration.close()]);
+    const stopped = Promise.all([indexRunner.stop?.(), live.close().then(() => drawings.close()), collaboration.close(), activity.close()]);
     if (!options.accessStore) access.close();
     // A disconnected socket can be closed while its async route still owns a
     // child/lock. Native close alone is not an application-work drain.
