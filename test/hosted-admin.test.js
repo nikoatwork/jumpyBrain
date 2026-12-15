@@ -122,6 +122,30 @@ test("activity is written at most hourly per key, bounded and private", async (t
   await assert.rejects(new ActivityStore(dir).list(), /malformed/);
 });
 
+test("operator and local-owner use writes no activity state", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "jb-hosted-admin-")), activity = new ActivityStore(dir);
+  let started;
+  t.after(async () => { await started?.close(); await rm(dir, { recursive: true, force: true }); });
+  await activity.observe("bootstrap:0123456789abcdef");
+  await activity.observe("local-owner:root-1");
+  await activity.close();
+  await assert.rejects(stat(path.join(dir, ".jumpybrain", "activity.json")), { code: "ENOENT" });
+  // Reads through a server authorized only by a bootstrap key leave no activity file either.
+  await initializeMemoryRoot(dir);
+  started = await startJumpyBrainHttpServer({ root: dir, apiKeys: ["operator-only-key"], port: 0, autoIndex: false });
+  const response = await fetch(started.url + "/capabilities", { headers: { Authorization: "Bearer operator-only-key" } });
+  assert.equal(response.status, 200);
+  await new Promise((done) => setTimeout(done, 50));
+  assert.equal((await readdir(path.join(dir, ".jumpybrain")).catch(() => [])).includes("activity.json"), false);
+});
+
+test("activity state that is malformed fails closed for admins", async (t) => {
+  const dir = await root(t), id = "11111111-2222-4333-8444-555555555555";
+  await new ActivityStore(dir).observe(id);
+  await writeFile(path.join(dir, ".jumpybrain", "activity.json"), "{", { mode: 0o600 });
+  await assert.rejects(new ActivityStore(dir).list(), /malformed/);
+});
+
 async function hosted(t) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "jb-hosted-admin-"));
   let started, closing;

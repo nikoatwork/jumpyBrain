@@ -839,7 +839,7 @@ The hosted admin page (`<address>/admin`) uses these; they need `manage_access` 
 
 ### Last use
 
-Private `.jumpybrain/activity.json` keeps `{ "version": 1, "lastUsed": { "<credential id>": "<ISO time>" } }`: the last successful authorization per credential from any client, written at most once an hour per credential and bounded to 2048 entries. It is advisory: a failure to record never fails a request, and a malformed file is reported to admins rather than repaired. Credentials used before this existed show no observed use until their next request.
+Private `.jumpybrain/activity.json` keeps `{ "version": 1, "lastUsed": { "<credential id>": "<ISO time>" } }`: the last successful authorization per issued person key from any client, written at most once an hour per key and bounded to 2048 entries. Bootstrap (setup) keys and the Mac app's local owner are not recorded, so their requests, including reads, write no activity state. It is advisory: a failure to record never fails a request, and a malformed file is reported to admins rather than repaired. Credentials used before this existed show no observed use until their next request.
 
 ### Browser sessions
 

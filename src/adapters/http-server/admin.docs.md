@@ -2,6 +2,18 @@
 
 `admin-page.ts` renders two standalone pages for a hosted brain: `/admin` for admins and `/invite` for the people they invite. Both are public, content-free HTML (nonce CSP, `Referrer-Policy: no-referrer`) composed from the shared tokens and primitives, with one small inline script each and no editor bundle. The server authorizes every request; the pages only present. Routes and payloads: [protocol](../../../docs/shared-memory-protocol.md#admin-page-routes-get-accesspeople-post-accesspeople-patch-accessid-post-accessidkey).
 
+## Responsibilities
+
+- Render the content-free `/admin` and `/invite` pages for a hosted brain, root or path-prefixed, with a nonce CSP and no referrer.
+- Present people, invites, roles, devices and last use from the admin routes; keep invite links and API keys in page memory only.
+- Hand an invite to the Mac app through a short-lived handoff code, or to the browser shell's `#invite=` flow.
+
+## Non-responsibilities
+
+- Authorization: the server checks `manage_access` on every admin read and change; the pages only present.
+- Storing secrets, sessions or last use: those belong to [access control](../access-control/access-control.docs.md).
+- Mac app credential handling after the handoff, which belongs to [Electron invites](../../../integrations/electron/electron.docs.md#invites).
+
 ## Design rules
 
 Owner direction 2026-12-15: low on text, opinionated, visually aligned with the app.

@@ -10,6 +10,7 @@ import { AccessError, privateMode, privateStateDirectory, publishPrivateState, w
 export const ACTIVITY_INTERVAL_MS = 60 * 60 * 1000;
 const MAX_ENTRIES = 2048, MAX_STATE_BYTES = 512 * 1024;
 const KEY_ID = /^(?:[0-9a-f-]{36}|bootstrap:[0-9a-f]{16}|local-owner:[A-Za-z0-9_.:-]{1,160})$/;
+const PERSON_KEY_ID = /^[0-9a-f-]{36}$/;
 interface ActivityState { version: 1; lastUsed: Record<string, string>; }
 
 export class ActivityStore {
@@ -48,9 +49,13 @@ export class ActivityStore {
       return state;
     } catch { throw new AccessError("activity_state_invalid", "Activity state is malformed; repair or remove it explicitly."); }
   }
-  /** Record that `id` was just used. Never throws: last use is advisory and must not fail a request. */
+  /**
+   * Record that `id` was just used. Never throws: last use is advisory and must not fail a request.
+   * Only issued per-person keys are recorded: the admin page shows last use for people, never for
+   * deployment-managed bootstrap keys or the Mac app's local owner, so those requests write nothing.
+   */
   observe(id: string): Promise<void> {
-    if (this.closed || typeof id !== "string" || !KEY_ID.test(id)) return Promise.resolve();
+    if (this.closed || typeof id !== "string" || !PERSON_KEY_ID.test(id)) return Promise.resolve();
     const now = this.now(), seen = this.known?.get(id);
     if (seen !== undefined && now - seen < ACTIVITY_INTERVAL_MS) return Promise.resolve();
     const run = this.queue.then(() => this.write(id, now)).catch(() => {});

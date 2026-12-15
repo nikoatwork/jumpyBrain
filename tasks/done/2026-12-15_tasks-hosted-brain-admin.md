@@ -73,6 +73,11 @@ Limits and follow-ups:
 - The new connection is named after the host only (“<host>”), so a prefixed brain is indistinguishable by name from a root brain on the same host. Session-based app connections still get “access key” wording in refusals.
 - Not covered: the click from a real Safari/Chrome (the browser's own external-app prompt) — the handoff URL was passed to `open`, as a browser does after the prompt; a truly new macOS account; an expired (7-day) link; Intel Macs.
 
+
+## Release-gate fix (2026-12-15)
+
+The full suite in the v0.3.35 release run failed five tests after the merge: `admin.docs.md` lacked the required Responsibilities/Non-responsibilities sections, and last-use tracking wrote `.jumpybrain/activity.json` for bootstrap keys and the local owner, breaking the zero-write retrieval and daily-capture contracts (and it would have written into every local brain via the Mac app's owner token). Last use is now recorded only for issued person keys, which are the only entries the admin page shows. New test: operator and local-owner use writes no activity state. Full suite 1306/1306 afterwards.
+
 ## Relevant files
 
 - [Access controls and browser sessions](../../src/adapters/access-control/access-control.docs.md) for role enforcement, private state, and invite lifecycle.
