@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-15 — v0.3.35 released
+
+- Published beta v0.3.35 with live multiplayer drawings, the Dream and standalone menu-bar removals, and the hosted admin page with Mac app invites. The first release run caught last-use writes for operator keys; fixed before publication. [Notes](done/releases/v0.3.35.md) · [Verification](done/releases/v0.3.35.qa.md)
+
 ## 2026-12-15 — Hosted brain admin page built
 
 - Hosted brains now have a bookmarkable `/admin` page (invite in one copy, roles in place, sign out, remove, replace key, last use) and an invite landing page that opens the Mac app through a single-use handoff. The focused tests and the Chromium smoke at root and `/team` pass. The packaged Mac app accepted invites against a disposable HTTPS brain on the shared VPS (running and cold-launched on first run, cancel, replace, spent link) and followed role changes, sign-out and removal; promotions reach the app within 30 s. [Task list and record](done/2026-12-15_tasks-hosted-brain-admin.md)
