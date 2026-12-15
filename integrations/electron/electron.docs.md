@@ -44,7 +44,7 @@ The packaged bundle registers the `jumpybrain:` URL scheme (`install.mjs` `proto
 - `acceptInvite` asks first with a native dialog: **Add brain** for a new address, or **Replace your access to “Name”?** when a remote connection to that address exists. Cancel spends nothing. Then `redeemHandoff` posts the handoff to `<server>/session/app` (no Origin, no redirects) and receives a Mac app session secret, which `activateRemoteBrain` saves and tests like a pasted key (shared `~/.config/jumpybrain/.env`) before switching to it.
 - An invite opened on a first run completes setup: the welcome window closes and the shared brain opens. Errors (used or expired link, unreachable or older server) appear as one system message in the editor.
 
-Not yet validated in a packaged app (task `hosted-brain-admin` 2.3/5.2): LaunchServices registration on an existing install versus a fresh install, and the end-to-end click from Safari/Chrome. `test/electron-invite-handoff.test.js` covers parsing, confirmation, replacement and a real redemption.
+Packaged check 2026-12-15 ([record](../../tasks/done/2026-12-15_tasks-hosted-brain-admin.md#packaged-mac-and-vps-check-2026-12-15-23-and-52)): registration after install, accept while running and as a cold launch on first run, cancel, replace, and a spent link. Not covered: the browser's own external-app prompt in Safari/Chrome. `test/electron-invite-handoff.test.js` covers parsing, confirmation, replacement and a real redemption.
 
 ## System messages
 
