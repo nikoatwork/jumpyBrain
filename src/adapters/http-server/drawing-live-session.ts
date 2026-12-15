@@ -44,6 +44,10 @@ export function validDrawingSnapshot(value: unknown): value is DrawingSnapshotWi
     && Array.isArray(snapshot.collaborators) && snapshot.collaborators.every(item => item && typeof item.clientId === "string" && typeof item.displayName === "string");
 }
 
+// Servers before live drawings (0.3.35) refuse `drawing.open` without saying why:
+// a bare `invalid_request`, or `unknown_method`. Current servers always explain a refused open.
+const outdatedServer = (code: string, message: string) => code === "unknown_method" || (code === "invalid_request" && message === code);
+
 export function createDrawingLiveSession(options: DrawingLiveOptions) {
   const clientId = crypto.randomUUID();
   let name = options.name, client: ReturnType<typeof createCollaborationClient> | undefined, closed = false;
@@ -89,7 +93,10 @@ export function createDrawingLiveSession(options: DrawingLiveOptions) {
       const code = failure instanceof CollaborationError ? failure.code : "open_failed";
       if (code === "drawing_missing") { options.onDeleted(); return; }
       if (["offline", "unconfirmed", "closed"].includes(code)) return;
-      error = { code, message: failure instanceof Error ? failure.message : "The drawing could not be opened." };
+      const message = failure instanceof Error ? failure.message : "The drawing could not be opened.";
+      error = outdatedServer(code, message)
+        ? { code: "server_outdated", message: "This brain's server runs an older jumpyBrain version. Update the server, then try again." }
+        : { code, message };
       options.onError(error); status();
     }
   }

@@ -4,11 +4,12 @@ import { mkdtemp, readFile, realpath, rm, writeFile, utimes } from "node:fs/prom
 import os from "node:os";
 import path from "node:path";
 import { once } from "node:events";
-import { WebSocket } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { initializeMemoryRoot } from "../dist/index.js";
 import { createDrawing, readDrawing } from "../dist/app/drawings/index.js";
 import { createDrawingHub, mergeDrawingElements, diffDrawingScene, normalizeDrawingElements, orderDrawingElements, incomingWins } from "../dist/app/drawings/index.js";
 import { drawingBase, isOrderKey, nextOrderKey } from "../dist/core/drawings/merge.js";
+import { createDrawingLiveSession } from "../dist/adapters/http-server/drawing-live-session.js";
 import { startJumpyBrainHttpServer } from "../dist/adapters/http-server/index.js";
 
 const rect = (id, version, extra = {}) => ({ id, type: "rectangle", x: 0, y: 0, width: 10, height: 10, version, versionNonce: 100, index: "a0", isDeleted: false, ...extra });
@@ -372,4 +373,36 @@ test("two sockets co-edit one drawing over /ws and HTTP saves merge into the roo
   alice.ws.close(); bob.ws.close();
   await settle(150);
   assert.ok((await readDrawing(directory, "Roadmap")).scene.elements.some(e => e.id === "late"));
+});
+
+test("a server without live drawings is named as the reason a drawing cannot open", async t => {
+  const refusals = {
+    // 0.3.29–0.3.34 answer an unknown drawing method with the bare code.
+    old: { code: "invalid_request", message: "invalid_request" },
+    unsupported: { code: "unknown_method", message: "unknown_method" },
+    explained: { code: "invalid_request", message: "This client ID is in use." },
+  };
+  const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await once(server, "listening");
+  t.after(() => { for (const socket of server.clients) socket.terminate(); server.close(); });
+  server.on("connection", socket => socket.on("message", raw => {
+    const { id, method, params } = JSON.parse(raw);
+    socket.send(JSON.stringify(method === "hello" ? { id, ok: true, result: { protocol: 2, principal: { id: "w", role: "writer" } } } : { id, ok: false, error: refusals[params.name] }));
+  }));
+  const open = async name => {
+    let session;
+    const error = await new Promise(resolve => {
+      const unexpected = () => assert.fail("the drawing must not open");
+      session = createDrawingLiveSession({ name, connection: async () => ({ url: `ws://127.0.0.1:${server.address().port}`, scope: name }), onStatus() {}, onSnapshot: unexpected,
+        onRemote() {}, onAcknowledged() {}, onFiles() {}, onPresence() {}, onRenamed() {}, onDeleted: unexpected, onError: resolve });
+    });
+    session.close();
+    return error;
+  };
+  for (const name of ["old", "unsupported"]) {
+    const error = await open(name);
+    assert.equal(error.code, "server_outdated");
+    assert.match(error.message, /server runs an older jumpyBrain version\. Update the server/);
+  }
+  assert.deepEqual(await open("explained"), refusals.explained);
 });

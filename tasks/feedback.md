@@ -2,7 +2,7 @@
 
 One row per reviewed email. Work and verification stay in the linked task; this index prevents repeat triage. [Check routine](../docs/check-feedback.md) · [Residual follow-ups (closed 2026-12-10)](done/2026-12-10_tasks-feedback-follow-ups.md).
 
-Last full live check **2026-12-15T09:57:20.130Z**. Received and non-spam, no date bounds, pagination complete. Scanned 85 messages and excluded two synthetic tests. All 83 feedback IDs matched the index; no new messages since the December 12 check. Received dates span October 20–December 11, 2026. Spam, trash and blocked mail are outside scope.
+Last full live check **2026-12-15T12:35:36.100Z**. Received and non-spam, no date bounds, pagination complete. Scanned 86 messages and excluded two synthetic tests. All 84 feedback IDs match the index; one new message since the morning check. Received dates span October 20–December 15, 2026. Spam, trash and blocked mail are outside scope.
 
 - **open**: reviewed; investigation or reproduction remains.
 - **covered**: linked implementation/verification covers the report scope. This does **not** claim release, installation or proof of every historical event.
@@ -15,6 +15,7 @@ Bootstrap evidence: current inbox metadata plus prior triage/task records; the n
 
 | Received UTC (2026) | Outcome | Sanitized topic | Owner / evidence |
 | --- | --- | --- | --- |
+| [12-15 12:28](https://console.agentmail.to/dashboard/inboxes/jumpybrain%40agentmail.to?thread=86fb2145-1ea7-4e70-b041-705509e4464f "message-id: <010001a279ad47dd-573a982e-de55-461d-bb0a-36ceb8661b42-000000@email.amazonses.com>") | covered | Drawing would not open (`invalid_request`): newer app against an older hosted server | [evidence](done/2026-12-15_tasks-drawing-outdated-server-message.md) |
 | [12-11 08:18](https://console.agentmail.to/dashboard/inboxes/jumpybrain%40agentmail.to?thread=99aedd5f-464d-4053-ad22-2e6b875c0ad4 "message-id: <010001a2642ef529-8c2d1ec4-04b6-47b8-a6f9-bfdd748e5e5e-000000@email.amazonses.com>") | covered | Drawing title save now shows pending and failed states and retains the typed title for retry. The precise historical rejection is unconfirmed. | [Drawing title save feedback](done/2026-12-12_tasks-drawing-title-save-feedback.md) |
 | [12-09 15:03](https://console.agentmail.to/dashboard/inboxes/jumpybrain%40agentmail.to?thread=2cf8cd87-86d4-442a-8701-0acbede13c6f "message-id: <010001a25b550b9c-778e6b4d-d113-415c-8eb7-89bf75e38f41-000000@email.amazonses.com>") | covered | Drawings and notes now offer matching Copy link controls. Hosted links opened the intended item in a separate reader session in Chromium. Pending release. | [Implementation and verification](done/2026-12-10_tasks-copy-entity-links.md) |
 | [12-04 09:23](https://console.agentmail.to/dashboard/inboxes/jumpybrain%40agentmail.to?thread=5d8e9d9b-50da-4c9a-9fc0-ae8f5df3b803 "message-id: <010001a2405db7cc-2d585011-dada-4c75-a168-7fb22e89a701-000000@email.amazonses.com>") | covered | Drawings get their own sidebar mode: the Drawings icon swaps the pages list for drawings grouped by edit date, top and footer unchanged, Home returns to pages. Verified in Chromium (hosted 1280/390, Mac gateway). Released in v0.3.33. | [December 4 fixes](done/2026-12-04_tasks-december-feedback-fixes.md) |

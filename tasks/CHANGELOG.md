@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-15 — Outdated server named when a drawing cannot open
+
+- A newer app against a hosted server older than 0.3.35 now says to update the server instead of showing `invalid_request`. [Feedback and verification](done/2026-12-15_tasks-drawing-outdated-server-message.md)
+
 ## 2026-12-15 — v0.3.35 released
 
 - Published beta v0.3.35 with live multiplayer drawings, the Dream and standalone menu-bar removals, and the hosted admin page with Mac app invites. The first release run caught last-use writes for operator keys; fixed before publication. [Notes](done/releases/v0.3.35.md) · [Verification](done/releases/v0.3.35.qa.md)
