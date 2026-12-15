@@ -1,6 +1,6 @@
 // Shared hosted/companion presentation over canonical drawings/<Name>.excalidraw files.
 // The Excalidraw editor runs in an isolated same-origin frame; this shell owns
-// authentication, hash-checked saving, navigation guards and the sidebar list.
+// authentication, the live drawing connection, navigation guards and the sidebar list.
 import { media } from "./browser-design-system.js";
 import { browserIcons } from "./browser-icons.js";
 import { copyLinkButton } from "./browser-copy-link.js";
@@ -15,6 +15,8 @@ export const drawingsStyles = String.raw`
 .drawing-header { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); flex: none; }
 #drawing-name { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--ink); font: var(--weight-semibold) var(--text-ui)/var(--leading-ui) var(--font-ui); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); }
 #drawing-name:hover:not(:read-only), #drawing-name:focus { background: var(--hover-fill); }
+.drawing-people { display: flex; flex: none; gap: var(--space-1); min-width: 0; overflow: hidden; }
+.drawing-people[hidden] { display: none; }
 #drawing-state { flex: none; color: var(--ink-faint); font-size: var(--text-caption); white-space: nowrap; }
 #drawing-state[data-error="true"] { color: var(--error-ink); }
 .drawing-notice { flex: none; }
@@ -48,6 +50,7 @@ export const drawingsMarkup = `
   <section id="drawing-view" aria-label="Drawing" hidden>
     <div class="drawing-header">
       <input id="drawing-name" aria-label="Drawing name" maxlength="100" autocomplete="off" spellcheck="false" />
+      <span id="drawing-people" class="drawing-people" aria-label="Also in this drawing" hidden></span>
       <span id="drawing-state" role="status" aria-live="polite"></span>
       ${copyLinkButton("drawing-copy-link")}
       <button id="drawing-copy-mention" type="button" class="icon-button" aria-label="Copy mention" title="Copy a mention to paste into a note">${mentionIcon}</button>
@@ -56,8 +59,6 @@ export const drawingsMarkup = `
     <div id="drawing-notice" class="drawing-notice callout callout--strip" role="alert" hidden>
       <span id="drawing-notice-text"></span>
       <button id="drawing-retry" type="button" class="quiet-button" hidden>Retry</button>
-      <button id="drawing-reload" type="button" class="quiet-button" hidden>Load newer version</button>
-      <button id="drawing-overwrite" type="button" class="quiet-button" hidden>Keep mine</button>
     </div>
     <div id="drawing-stage"><p id="drawing-empty" class="empty-state" hidden></p></div>
   </section>`;
@@ -81,7 +82,7 @@ function createDrawingsUI(host) {
   const href = (name) => host.scopeUrl("/?drawing=" + encodeURIComponent(name));
   const element = (id) => document.getElementById(id);
   const view = element("drawing-view"), stage = element("drawing-stage"), nameInput = element("drawing-name"), stateLabel = element("drawing-state");
-  const notice = element("drawing-notice"), noticeText = element("drawing-notice-text"), empty = element("drawing-empty");
+  const notice = element("drawing-notice"), noticeText = element("drawing-notice-text"), empty = element("drawing-empty"), people = element("drawing-people");
   const deleteDialog = element("drawing-delete-dialog");
   let list = [], listScope = null, listAt = 0, listRequest = null, listStatus = "idle", listVersion = 0, listLoaded = false, creating = false, reader = false;
   // "pages" or "drawings": which list the sidebar library shows. Tab-local; a new scope starts on pages.
@@ -94,7 +95,7 @@ function createDrawingsUI(host) {
     }
     return scope;
   }
-  let token = 0, current = null, frame = null, frameReady = null, saveTimer = null, saving = null;
+  let token = 0, current = null, frame = null, frameReady = null;
   let sceneStatus = "", sceneStatusIsError = false;
 
   function referenceName(target) {
@@ -115,7 +116,7 @@ function createDrawingsUI(host) {
   function setNotice(text, actions) {
     noticeText.textContent = text || "";
     notice.hidden = !text;
-    for (const id of ["drawing-retry", "drawing-reload", "drawing-overwrite"]) element(id).hidden = !(actions || []).includes(id);
+    element("drawing-retry").hidden = !(actions || []).includes("drawing-retry");
   }
   function setEmpty(text) { empty.textContent = text || ""; empty.hidden = !text; if (frame) frame.hidden = Boolean(text); }
   function readOnly() { return reader || host.readOnly(); }
@@ -215,7 +216,7 @@ function createDrawingsUI(host) {
         list = Array.isArray(packet && packet.drawings) ? packet.drawings.filter((item) => item && validName(item.name)) : [];
         reader = capabilities?.principal?.role === "reader";
         listAt = Date.now(); listStatus = "ready"; listLoaded = true; syncControls();
-        const api = frameApi(); if (api && current?.opened) api.setReadOnly(!writable());
+        const api = frameApi(); if (api && current?.opened) api.setReadOnly(!editable(current));
       } catch {
         if (host.scope() !== scope || version !== listVersion) return [];
         listStatus = "error";
@@ -261,156 +262,184 @@ function createDrawingsUI(host) {
     try { return frame && frame.contentWindow && frame.contentWindow.jumpyBrainDrawing || null; } catch { return null; }
   }
 
-  // ---- saving -------------------------------------------------------------
-  function changed(session, serialized) {
-    if (current !== session || !writable()) return;
-    session.pending = serialized;
-    if (session.conflict) return;
-    session.failed = false;
-    setState("Unsaved changes");
-    if (saveTimer !== null) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { saveTimer = null; save(); }, 800);
-  }
-  async function save() {
-    const session = current;
-    if (!session) return true;
-    if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
-    if (saving) { await saving; if (current !== session) return true; }
-    if (session.pending === null) return !session.failed && !session.conflict;
-    if (session.conflict) return false;
-    const sent = session.pending;
-    // Stored files are capped at 4 MiB; say so instead of letting the upload fail.
-    if (sent.length > 4 * 1024 * 1024 - 2) {
-      session.failed = true;
+  // ---- live session --------------------------------------------------------
+  // Edits travel as element changes over the shared live connection; the server
+  // merges them and writes the canonical file. Nothing is kept locally: offline,
+  // the canvas pauses instead of collecting edits to reconcile later.
+  function editable(session) { return current === session && writable() && session.live?.opened && session.connection === "ready" && !session.gone; }
+  function liveStatus(session, status) {
+    if (current !== session) return;
+    session.connection = status.connection; session.status = status;
+    const api = frameApi();
+    if (api && session.opened) api.setReadOnly(!editable(session));
+    if (session.gone) return;
+    const failure = status.error;
+    if (status.connection === "blocked") {
+      setState("Not connected", "error");
+      setNotice((failure && failure.message) || "Live editing is unavailable for this drawing.", ["drawing-retry"]);
+    } else if (status.connection !== "ready" || !status.opened) {
+      // Presence is only known while connected; the next snapshot lists who is here.
+      if (session.peers.size) { session.peers.clear(); renderPeers(session); }
+      if (failure && status.connection === "ready") { setState("Not opened", "error"); setNotice(failure.message, ["drawing-retry"]); }
+      else if (session.opened) { setState("Reconnecting…"); setNotice("Reconnecting… Edits are paused until the connection is back."); }
+      else setState("Connecting…");
+    } else if (failure) {
       setState("Not saved", "error");
-      setNotice("This drawing is larger than 4 MB and cannot be saved. Remove or shrink embedded images, then retry.", ["drawing-retry"]);
-      return false;
+      setNotice(failure.code === "drawing_too_large" ? "This drawing is larger than 4 MB and cannot be saved. Remove or shrink embedded images." : failure.message, []);
+    } else {
+      setNotice("");
+      setState(!writable() || session.readOnly ? "Read only" : status.pending ? "Syncing…" : status.saved ? "Saved" : "Synced");
     }
-    setState("Saving…");
-    const attempt = (async () => {
-      try {
-        // The serialized scene is already JSON; avoid reparsing large drawings.
-        const record = await host.json(path(session.name), { method: "PUT", headers: { "Content-Type": "application/json", "If-Match": session.hash }, body: '{"scene":' + sent + "}" });
-        session.hash = record.contentHash;
-        if (session.pending === sent) session.pending = null;
-        session.failed = false;
-        if (current === session) { setState(session.pending === null ? "Saved" : "Unsaved changes"); setNotice(""); }
-        listAt = 0;
-        return true;
-      } catch (error) {
-        session.failed = true;
-        if (current !== session) return false;
-        if (error.code === "drawing_conflict") {
-          session.conflict = true;
-          setState("Not saved", "error");
-          setNotice("This drawing was changed somewhere else. Load the newer version, or keep yours and replace it.", ["drawing-reload", "drawing-overwrite"]);
-        } else if (error.code === "drawing_missing") {
-          session.conflict = true;
-          setState("Not saved", "error");
-          setNotice("This drawing was deleted or renamed somewhere else. Your changes are still here; copy what you need before leaving.", []);
-        } else if (Number(error.status) === 403) {
-          session.readOnly = true; session.pending = null; session.failed = false;
-          const api = frameApi(); if (api) api.setReadOnly(true);
-          setState("Read only"); setNotice("This connection can view drawings but not change them."); syncControls();
-        } else {
-          setState("Not saved", "error");
-          setNotice(error.code === "invalid_drawing" ? String(error.message) : "Could not save this drawing. Check the connection and retry.", ["drawing-retry"]);
-        }
-        return false;
-      }
-    })();
-    saving = attempt;
-    try { return await attempt; } finally {
-      if (saving === attempt) saving = null;
-      if (current === session && session.pending !== null && !session.failed && !session.conflict && saveTimer === null) saveTimer = setTimeout(() => { saveTimer = null; save(); }, 800);
-    }
+    syncControls();
   }
-  /** Navigation barrier: true only when nothing unsaved would be abandoned. */
+  function renderPeers(session) {
+    if (current !== session) return;
+    const peers = [...session.peers.values()];
+    const signature = JSON.stringify(peers.map((peer) => [peer.clientId, peer.displayName, peer.role]));
+    if (signature !== session.peersRendered) {
+      session.peersRendered = signature;
+      people.replaceChildren(...peers.map((peer) => {
+        const chip = document.createElement("span"), appearance = host.participantAppearance
+          ? host.participantAppearance({ actor: peer.clientId, principalId: peer.principalId, clientId: peer.clientId, name: peer.displayName, kind: "human", activity: peer.role === "reader" ? "viewing" : "editing" })
+          : { label: peer.displayName, description: peer.displayName, color: "" };
+        chip.className = "note-participant"; chip.dataset.client = peer.clientId; chip.textContent = appearance.label;
+        if (appearance.color) chip.style.setProperty("--participant-color", appearance.color);
+        chip.title = appearance.description; chip.setAttribute("aria-label", appearance.description);
+        return chip;
+      }));
+      people.hidden = !peers.length;
+    }
+    const api = frameApi(); if (api && session.opened) api.setCollaborators(peers.map((peer) => ({ ...peer, name: peer.displayName })));
+  }
+  function startLive(session, api) {
+    session.live = host.createLiveSession({
+      name: session.name,
+      connection: host.liveConnection,
+      onStatus: (status) => liveStatus(session, status),
+      onSnapshot: (snapshot, reopened) => {
+        if (current !== session) return;
+        // The server names the drawing as its file does; later actions use that spelling.
+        if (snapshot.name !== session.name) { session.name = snapshot.name; nameInput.value = snapshot.name; host.replaceUrl("/?drawing=" + encodeURIComponent(snapshot.name)); }
+        session.hash = snapshot.contentHash;
+        session.peers = new Map(snapshot.collaborators.filter((peer) => peer.clientId !== session.live.clientId).map((peer) => [peer.clientId, { ...peer }]));
+        if (!session.opened) {
+          session.opened = true; setEmpty("");
+          api.open({ scene: { elements: snapshot.elements, appState: snapshot.appState, files: {} }, theme: host.theme(), readOnly: true,
+            onElements: (elements, appState) => { if (current === session) session.live.send(elements, appState); },
+            onFiles: (files) => { if (current === session) session.live.sendFiles(files); },
+            onPointer: (payload) => { if (current === session) session.live.pointer(payload); } });
+          host.ready(true);
+        } else if (reopened) api.applySnapshot(snapshot.elements, snapshot.appState);
+        // The session reports its opened status right after this.
+        renderPeers(session);
+      },
+      onRemote: (elements, appState) => { const api = frameApi(); if (current === session && api) api.applyRemote(elements, appState); },
+      onFilesRefused: (ids) => { const api = frameApi(); if (current === session && api) api.dropFiles(ids); },
+      onAcknowledged: (elements) => { const api = frameApi(); if (current === session && api) api.acknowledge(elements); },
+      onFiles: (files) => { const api = frameApi(); if (current === session && api) api.addFiles(files); },
+      onPresence: (event) => {
+        if (current !== session) return;
+        if (event.state === "left") session.peers.delete(event.clientId);
+        else session.peers.set(event.clientId, { ...session.peers.get(event.clientId), ...event });
+        renderPeers(session);
+      },
+      onSaved: (hash) => { session.hash = hash; listAt = 0; },
+      onRenamed: (next) => {
+        if (current !== session || session.name === next) return;
+        session.name = next; nameInput.value = next;
+        host.replaceUrl("/?drawing=" + encodeURIComponent(next));
+        host.message("This drawing was renamed to " + next + ".", false);
+        refreshList(true);
+      },
+      onDeleted: () => {
+        if (current !== session || session.gone) return;
+        session.gone = true;
+        const api = frameApi(); if (api) api.close();
+        setState(""); setNotice("");
+        setEmpty(session.deleting ? "" : "This drawing was deleted somewhere else.");
+        people.hidden = true; syncControls(); refreshList(true);
+      },
+      onError: (error) => {
+        if (current !== session) return;
+        if (error.code === "read_only") {
+          session.readOnly = true;
+          const api = frameApi(); if (api) api.setReadOnly(true);
+        }
+        if (!session.opened && error.code !== "read_only") {
+          setEmpty(error.code === "invalid_drawing" || error.code === "drawing_unsafe" ? "This file is not a drawing jumpyBrain can open."
+            : "Could not open this drawing. " + (error.message || "Check the connection and try again."));
+          host.ready(false);
+        }
+      },
+    });
+  }
+  /** Navigation barrier: true once every local change reached the server. */
   async function flush() {
     const session = current;
     if (!session) return true;
     if (session.renaming) await session.renaming;
+    if (!session.live || !session.opened || session.gone) return true;
     const api = frameApi();
-    if (api && session.opened) api.flush();
-    if (session.pending === null && !saving) return !session.failed && !session.conflict;
-    const saved = await save();
-    return current !== session || (saved && session.pending === null);
+    if (api) api.flush();
+    const settled = await session.live.settled(5000);
+    if (current !== session || (settled && !(api && api.dirty()))) return true;
+    // Unsynced edits cannot be kept: the second attempt leaves anyway.
+    if (session.leaveAnyway) return true;
+    session.leaveAnyway = true;
+    host.message("Some changes have not reached the server yet. Wait for the connection, or leave again to discard them.", true);
+    return false;
   }
-  function hasPending() { return Boolean(current && (current.pending !== null || saving || current.renaming)); }
+  function hasPending() {
+    if (!current) return false;
+    const api = frameApi();
+    return Boolean(current.renaming || (current.live && current.live.pending()) || (current.opened && !current.gone && api && api.dirty()));
+  }
+  function closeSession(session) {
+    if (!session) return;
+    if (session.live) session.live.close();
+    session.live = null;
+  }
 
   // ---- open / close -------------------------------------------------------
-  async function open(session, record) {
-    session.hash = record.contentHash; session.pending = null; session.failed = false; session.conflict = false;
-    const api = await ensureFrame();
-    if (current !== session) return;
-    setEmpty("");
-    session.opened = true;
-    api.open({ scene: record.scene, theme: host.theme(), readOnly: !writable(), onChange: (serialized) => changed(session, serialized) });
-    setState(writable() ? "Saved" : "Read only"); setNotice(""); syncControls();
-    host.ready(true);
-  }
   async function load(session) {
-    setState("Loading…"); setNotice(""); setEmpty("");
-    try {
-      const record = await host.json(path(session.name));
+    setState("Connecting…"); setNotice(""); setEmpty("");
+    people.hidden = true; people.replaceChildren();
+    let api;
+    try { api = await ensureFrame(); }
+    catch {
       if (current !== session) return;
-      await open(session, record);
-    } catch (error) {
-      if (current !== session) return;
-      const api = frameApi(); if (api) api.close();
-      setState("");
-      setEmpty(error.code === "drawing_missing" ? "This drawing does not exist. It may have been renamed or deleted."
-        : error.code === "invalid_drawing" || error.code === "drawing_unsafe" ? "This file is not a drawing jumpyBrain can open."
-        : Number(error.status) === 401 ? "Connect to open this drawing." : "Could not open this drawing. Check the connection and try again.");
-      syncControls();
-      host.ready(false);
+      setState(""); setEmpty("Could not load the drawing editor. Check the connection and try again."); host.ready(false); return;
     }
+    if (current !== session) return;
+    startLive(session, api);
   }
   function show(name) {
     token++;
-    if (saveTimer !== null) { clearTimeout(saveTimer); saveTimer = null; }
     if (deleteDialog.open) deleteDialog.close();
     host.ready(false);
+    closeSession(current);
     // Opening a drawing shows the drawings list; any other destination returns to pages.
     if (name === null || name === undefined) {
       current = null; view.hidden = true; dropFrame(); syncScope(); mode = "pages"; renderList(); return;
     }
     view.hidden = false;
-    const session = { name, hash: null, pending: null, failed: false, conflict: false, readOnly: false, opened: false, renaming: null, titleFailed: false, token };
+    const session = { name, hash: null, readOnly: false, opened: false, renaming: null, titleFailed: false, token, live: null, connection: "connecting",
+      status: null, peers: new Map(), peersRendered: "", gone: false, deleting: false, leaveAnyway: false };
     current = session;
+    { const api = frameApi(); if (api) api.close(); }
     syncScope(); mode = "drawings";
     nameInput.value = name;
     syncControls(); renderList(); refreshList(false);
     if (!validName(name)) { setState(""); setEmpty("This drawing link is not valid."); return; }
     load(session);
   }
-  async function reload() {
+  function retry() {
     const session = current;
-    if (!session || saving) return;
-    session.pending = null; session.failed = false; session.conflict = false;
-    await load(session);
-  }
-  async function overwrite() {
-    const session = current;
-    if (!session || saving || session.pending === null) return;
-    try {
-      const record = await host.json(path(session.name));
-      if (current !== session) return;
-      session.hash = record.contentHash; session.conflict = false; session.failed = false;
-      await save();
-    } catch { if (current === session) setNotice("Could not replace the other version. Check the connection and retry.", ["drawing-reload", "drawing-overwrite"]); }
-  }
-  /** A clean open drawing follows changes made by agents or other windows. */
-  async function refreshOpen() {
-    const session = current;
-    if (!session || !session.opened || session.pending !== null || saving || session.conflict || session.failed || session.renaming || document.hidden) return;
-    try {
-      const record = await host.json(path(session.name));
-      if (current !== session || session.pending !== null || saving || record.contentHash === session.hash) return;
-      const api = frameApi();
-      if (api && api.flush() && session.pending !== null) return;
-      await open(session, record);
-    } catch { /* The next save or explicit open reports failures. */ }
+    if (!session) return;
+    closeSession(session);
+    session.opened = false; session.gone = false; session.status = null;
+    { const api = frameApi(); if (api) api.close(); }
+    load(session);
   }
 
   // ---- create / rename / delete -------------------------------------------
@@ -463,10 +492,11 @@ function createDrawingsUI(host) {
     session.renaming = Promise.resolve().then(async () => {
       try {
         const api = frameApi(); if (api) api.flush();
-        if ((session.pending !== null || saving) && !await save()) throw Object.assign(new Error("unsaved"), { code: "unsaved" });
+        if (session.live && !await session.live.settled(5000)) throw Object.assign(new Error("unsaved"), { code: "unsaved" });
         const record = await host.json(path(session.name), { method: "PATCH", headers: { "Content-Type": "application/json", "If-Match": session.hash }, body: JSON.stringify({ name: next }) });
         if (current !== session) return;
         session.name = record.name; session.hash = record.contentHash;
+        if (session.live) session.live.renamed(record.name);
         nameInput.value = record.name;
         host.replaceUrl("/?drawing=" + encodeURIComponent(record.name));
         const updated = record.mentions?.updated.length ?? 0, failed = record.mentions?.failed ?? [];
@@ -481,7 +511,7 @@ function createDrawingsUI(host) {
         if (current !== session) return;
         session.titleFailed = true;
         host.message(error.code === "drawing_conflict" ? "A drawing with this name already exists, or this one changed. Try another name."
-          : error.code === "unsaved" ? "Save this drawing before renaming it." : "Could not rename this drawing.", true);
+          : error.code === "unsaved" ? "Wait until this drawing is synced, then rename it." : "Could not rename this drawing.", true);
       } finally {
         session.renaming = null;
         if (current === session) { renderState(); syncControls(); }
@@ -497,13 +527,13 @@ function createDrawingsUI(host) {
     const confirm = element("drawing-delete-confirm"), message = element("drawing-delete-message");
     confirm.disabled = true; message.textContent = "Deleting…";
     try {
-      if (saving) await saving;
+      session.deleting = true;
       await host.json(path(session.name), { method: "DELETE", headers: { "If-Match": session.hash } });
-      if (current === session) { session.pending = null; session.failed = false; session.conflict = false; }
       deleteDialog.close(); listAt = 0;
       await host.navigate("/");
       refreshList(true);
     } catch (error) {
+      session.deleting = false;
       message.textContent = error.code === "drawing_conflict" ? "This drawing changed. Close this dialog and review it before deleting." : "Could not delete this drawing.";
     } finally { confirm.disabled = false; }
   }
@@ -517,9 +547,7 @@ function createDrawingsUI(host) {
   nameInput.addEventListener("keydown", (event) => {
     if (current && nameInput.readOnly && readOnly() && event.key.length === 1 && !event.metaKey && !event.ctrlKey) host.explainReadOnly?.("Renaming this drawing");
   });
-  element("drawing-retry").addEventListener("click", () => { if (current) { current.failed = false; save(); } });
-  element("drawing-reload").addEventListener("click", reload);
-  element("drawing-overwrite").addEventListener("click", overwrite);
+  element("drawing-retry").addEventListener("click", retry);
   element("drawing-copy-link").addEventListener("click", () => { if (current && host.copyLink) host.copyLink("/?drawing=" + encodeURIComponent(current.name)); });
   element("drawing-copy-mention").addEventListener("click", async () => {
     if (!current) return;
@@ -539,16 +567,14 @@ function createDrawingsUI(host) {
   element("open-drawings").addEventListener("click", browse);
   element("drawings-list-retry").addEventListener("click", () => refreshList(true));
   element("new-drawing").addEventListener("click", create);
-  window.addEventListener("focus", refreshOpen);
   // Picks up drawings made elsewhere and refreshes ages while the list is showing.
   window.addEventListener("focus", () => { if (mode === "drawings" && host.connected()) refreshList(false); });
-  document.addEventListener("visibilitychange", refreshOpen);
   new MutationObserver(() => { const api = frameApi(); if (api && current && current.opened) api.setTheme(host.theme()); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
   return { show, flush, hasPending, refreshList, match, referenceName, create, browse,
     mode: () => mode,
-    connectionChanged() { listVersion++; listRequest = null; listAt = 0; refreshList(true); if (current) { const api = frameApi(); if (api && current.opened) api.setReadOnly(!writable()); syncControls(); } },
+    connectionChanged() { listVersion++; listRequest = null; listAt = 0; refreshList(true); if (current) { const api = frameApi(); if (api && current.opened) api.setReadOnly(!editable(current)); syncControls(); } },
     current: () => current ? current.name : null };
 }
 `;

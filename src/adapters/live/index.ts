@@ -6,11 +6,15 @@ import type {
   CollaborationHub,
   CollaborationPrincipal,
 } from "../../app/collaboration/index.js";
+import { DrawingError } from "../../core/drawings/model.js";
+import type { DrawingHub } from "../../app/drawings/index.js";
 
 export interface LiveServerOptions {
   brainId?: string;
   server: Server;
   hub: CollaborationHub;
+  /** Live drawing rooms (`drawing.*` methods); without it those methods are unknown. */
+  drawings?: DrawingHub;
   authenticate: (token: string) => Promise<CollaborationPrincipal | undefined>;
   sessionToken?: (request: IncomingMessage) => string | undefined;
   /** Checks the `sessionToken` value of a `browser-session` hello, on hello and every revalidation. Defaults to `authenticate`. */
@@ -51,7 +55,7 @@ const safeCodes = new Set([
   "not_found",
 ]);
 function publicError(error: unknown) {
-  if (error instanceof CollaborationError)
+  if (error instanceof CollaborationError || error instanceof DrawingError)
     return { code: error.code, message: error.message };
   const code =
     typeof error === "object" && error && "code" in error
@@ -137,6 +141,8 @@ export function createLiveServer(options: LiveServerOptions) {
       validating = false;
     let chain = Promise.resolve();
     const subscriptions = new Map<string, Subscription>();
+    // Drawing rooms by current name; a rename event moves the entry.
+    const drawingRooms = new Map<string, { dispose: () => void; clientId: string }>();
     const cleanup = () => {
       if (finished) return;
       finished = true;
@@ -147,6 +153,8 @@ export function createLiveServer(options: LiveServerOptions) {
         if (principal) options.hub.leave(principal, subscription.clientId);
       }
       subscriptions.clear();
+      for (const room of drawingRooms.values()) room.dispose();
+      drawingRooms.clear();
     };
     const close = (code: number, reason: string) => {
       if (finished) return;
@@ -306,6 +314,39 @@ export function createLiveServer(options: LiveServerOptions) {
         if (method === "hello")
           throw rpcError("already_authenticated");
         if (method === "ping") return reply(id, { protocol: 2 });
+        if (method.startsWith("drawing.")) {
+          const drawings = options.drawings;
+          if (!drawings) throw rpcError("unknown_method");
+          if (typeof params.name !== "string" || typeof params.clientId !== "string" || !params.clientId || params.clientId.length > 128) throw rpcError();
+          const name = params.name;
+          if (method === "drawing.open") {
+            const previous = drawingRooms.get(name);
+            if (previous && previous.clientId !== params.clientId) throw rpcError("client_identity_changed");
+            if (!previous && drawingRooms.size >= 16) throw rpcError("subscription_limit");
+            previous?.dispose();
+            drawingRooms.delete(name);
+            const opened = await drawings.open(name, current, params.clientId, (event) => {
+              if (event.event === "drawing.renamed" && typeof event.nextName === "string") {
+                const entry = drawingRooms.get(event.name);
+                if (entry) { drawingRooms.delete(event.name); drawingRooms.set(event.nextName, entry); }
+              } else if (event.event === "drawing.deleted") drawingRooms.delete(event.name);
+              send(event, true);
+            });
+            if (finished) { opened.dispose(); return; }
+            // The room's name is the file's, which may differ in case from the request.
+            if (opened.snapshot.name !== name) drawingRooms.get(opened.snapshot.name)?.dispose();
+            drawingRooms.set(opened.snapshot.name, { dispose: opened.dispose, clientId: params.clientId });
+            return reply(id, opened.snapshot);
+          }
+          const room = drawingRooms.get(name);
+          if (!room || room.clientId !== params.clientId) throw rpcError("drawing_not_open", "Open the drawing before changing it.");
+          if (method === "drawing.close") { room.dispose(); drawingRooms.delete(name); return reply(id, { closed: true }); }
+          if (method === "drawing.update") return reply(id, drawings.update(params, current));
+          if (method === "drawing.files.put") return reply(id, drawings.putFiles(params, current));
+          if (method === "drawing.files.get") return reply(id, drawings.getFiles(params));
+          if (method === "drawing.pointer") return reply(id, drawings.pointer(params));
+          throw rpcError("unknown_method");
+        }
         if (
           typeof params.documentId !== "string" ||
           typeof params.clientId !== "string" ||

@@ -38,6 +38,7 @@ export { installNoteWorkspace } from "./note-workspace.js";
 export { installFolderExplorer } from "./folder-explorer.js";
 
 export { createLiveEditorSession } from "./live-editor-session.js";
+export { createDrawingLiveSession } from "./drawing-live-session.js";
 export { createGenerationFeedback } from "./generation-feedback.js";
 
 export { participantAppearance } from "./collaboration-appearance.js";

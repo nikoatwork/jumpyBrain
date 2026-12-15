@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-15 — Live multiplayer drawings
+
+- Drawings are edited live: each open drawing has one server room on the existing live channel, clients send changed elements only and merge with Excalidraw's own version rule, and the canonical `.excalidraw` file is written back within about 2–10 s. Agent and HTTP saves merge into an open room instead of conflicting; the conflict dialog is gone; offline editing pauses. Unit, `/ws`, gateway and a two-browser Chromium smoke pass. [Outcome, decisions and limits](done/2026-12-15_tasks-excalidraw-multiplayer.md)
+
 ## 2026-12-14 — Dream and standalone menu-bar mode removed
 
 - Removed the Dream feature and the retired standalone macOS menu-bar mode, as decided by the owner. Code lines are down from 93,924 to 88,920; the whole reduction since 2026-12-12 is 145,874 → 88,920 (−39%). Full `npm test` passes (1,277 tests, 0 failures), and the note-lifecycle and Electron smokes pass. [Code reduction record](done/2026-12-12_tasks-code-reduction.md)
@@ -18,7 +22,7 @@
 
 ## 2026-12-12 — Excalidraw multiplayer plan
 
-- Drawings break with several editors because whole scenes are saved and conflict on every save, with no push to other people. Plan: element-level reconciliation using Excalidraw's own `reconcileElements` over the existing live channel, server-authoritative scene, online-only hosted drawings. [Task list](todo/tasks-excalidraw-multiplayer.md)
+- Drawings break with several editors because whole scenes are saved and conflict on every save, with no push to other people. Plan: element-level reconciliation using Excalidraw's own `reconcileElements` over the existing live channel, server-authoritative scene, online-only hosted drawings. [Task list](done/2026-12-15_tasks-excalidraw-multiplayer.md)
 
 ## 2026-12-10 — Retrieval simplification: one topic-page query path, two boosts removed
 

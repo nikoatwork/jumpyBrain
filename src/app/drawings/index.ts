@@ -4,3 +4,5 @@ export { DrawingError, DRAWING_EXTENSION, DRAWING_MAX_BYTES, isDrawingName, draw
   type DrawingScene, type DrawingSummary, type DrawingList, type DrawingRecord } from '../../core/drawings/model.js';
 export { renameDrawingAndMentions, type DrawingRenameResult, type DrawingMentionNote, type DrawingMentionFailure, type DrawingMentionHooks } from './rename.js';
 export { rewriteDrawingMentions } from '../../core/drawings/mentions.js';
+export { createDrawingHub, DRAWING_LIVE_LIMITS, type DrawingHub, type DrawingHubOptions, type DrawingSnapshot, type DrawingEvent, type DrawingPrincipal, type DrawingFile } from './live.js';
+export { mergeDrawingElements, diffDrawingScene, normalizeDrawingElements, orderDrawingElements, incomingWins, type DrawingElement } from '../../core/drawings/merge.js';

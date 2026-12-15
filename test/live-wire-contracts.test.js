@@ -7,6 +7,8 @@ import {createHash} from 'node:crypto';
 import {initializeMemoryRoot} from '../dist/runtime/index.js';
 import {createCollaborationHub} from '../dist/app/collaboration/index.js';
 import {validSnapshot,validStreamSnapshot} from '../dist/adapters/http-server/collaboration-client.js';
+import {validDrawingSnapshot} from '../dist/adapters/http-server/drawing-live-session.js';
+import {createDrawingHub,createDrawing} from '../dist/app/drawings/index.js';
 const id='mem_12345678-1234-1234-1234-123456789abc';
 test('serialized app snapshots satisfy browser consumers and preserve publication/operation identity',async t=>{
   const root=await mkdtemp(path.join(tmpdir(),'jb-wire-contract-'));
@@ -30,4 +32,15 @@ test('terminal notices require scope and sequenced stream identity, preserving a
   const notice={documentId:id,epoch:'epoch',saved:true,stream:{streamId:'stream',sequence:2,state:'cancelled',reason:'lease_expired'},future:true};
   assert.equal(validStreamSnapshot(notice),true);
   for(const changed of [{epoch:null},{saved:'yes'},{stream:null},{stream:{...notice.stream,sequence:NaN}},{stream:{state:'finished'}}])assert.equal(validStreamSnapshot({...notice,...changed}),false);
+});
+test('serialized live drawing snapshots satisfy the browser session, tombstones and additive fields included',async t=>{
+  const root=await mkdtemp(path.join(tmpdir(),'jb-wire-drawing-'));
+  await initializeMemoryRoot(root);await createDrawing(root,'Wire',{type:'excalidraw',elements:[{id:'a',type:'rectangle'}],appState:{viewBackgroundColor:'#fff'}});
+  const hub=createDrawingHub({root,observeIntervalMs:0});
+  t.after(async()=>{await hub.close();await rm(root,{recursive:true,force:true});});
+  const writer={id:'w',name:'Writer',role:'writer'},opened=await hub.open('Wire',writer,'tab',()=>{});
+  hub.update({name:'Wire',clientId:'tab',epoch:opened.snapshot.epoch,elements:[{...opened.snapshot.elements[0],version:2,isDeleted:true}]},writer);
+  const reopened=(await hub.open('Wire',writer,'other',()=>{})).snapshot,wire=JSON.parse(JSON.stringify({...reopened,future:true}));
+  assert.equal(validDrawingSnapshot(wire),true);assert.equal(wire.elements[0].isDeleted,true);assert.equal(wire.collaborators[0].displayName,'Writer');
+  for(const changed of [{epoch:1},{elements:[{id:'x'}]},{fileIds:[1]},{collaborators:[{clientId:'c'}]},{appState:null}])assert.equal(validDrawingSnapshot({...wire,...changed}),false,JSON.stringify(changed));
 });

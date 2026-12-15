@@ -105,7 +105,7 @@ The internal `readinessOnly` launch option forces an empty extension execution s
 
 ## Drawings
 
-The gateway serves `/drawing-frame` and `/drawing-app/*` from the bundled runtime without a session, like the shell, and keeps them out of request diagnostics. Drawing operations proxy the ordinary `/memories/all/drawings` routes to the selected brain: GET is observational; POST/PUT/PATCH/DELETE are writes and require that brain's editing approval. These write routes alone accept bodies up to 5 MiB.
+The gateway serves `/drawing-frame` and `/drawing-app/*` from the bundled runtime without a session, like the shell, and keeps them out of request diagnostics. Drawing operations proxy the ordinary `/memories/all/drawings` routes to the selected brain: GET is observational; POST/PUT/PATCH/DELETE are writes and require that brain's editing approval. These write routes alone accept bodies up to 5 MiB. Live drawing traffic uses the `/ws` bridge: `drawing.open`, `drawing.close`, `drawing.files.get` and `drawing.pointer` are reads (cursors are presence); `drawing.update` and `drawing.files.put` are writes that need a role that can write and hold the switch barrier until acknowledged.
 
 ## Canonical brain boards
 

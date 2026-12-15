@@ -16,6 +16,8 @@ Each connection has one ordered request queue, bounded frames, subscriptions, co
 
 The shared third-party implementation lives in `../websocket/`; this module owns live protocol policy. The CLI and native gateway consume that transport directly and do not import this server adapter for library access.
 
+Live drawings use the same connection (`drawing.open|update|files.put|files.get|pointer|close`, each with `{name, clientId}`) when the host passes a [drawing hub](../../app/drawings/drawings.docs.md). Up to 16 drawings per connection; `drawing.open` returns the room snapshot (elements with tombstones, `fileIds`, `appState`, `collaborators`, `epoch`, `seq`, `savedSeq`, `contentHash`). `drawing.update` may carry `appState: {viewBackgroundColor}`. Events are `{event:"drawing",name,epoch,seq,elements,actor}` (plus `appState` when the background changed), `drawing.presence` (`joined|left|pointer`, with `displayName` because `name` is always the drawing), `drawing.files`, `drawing.saved` (hash or error), `drawing.renamed` (the connection follows the new name) and `drawing.deleted`. An `update` with an old `epoch` fails with `drawing_epoch`, and the client reopens. Drawing errors keep their own codes (`read_only`, `drawing_not_open`, `drawing_too_large`, …).
+
 Requests are `{id,method,params}`, replies `{id,ok,result}` or `{id,ok:false,error:{code,message}}`. Document events contain `{event:"document",documentId,snapshot}`. See the application collaboration module for snapshot and edit contracts. Closing the adapter terminates its sockets; closing an app window does not stop its host backend.
 
 The browser validates base snapshot fields and any supplied protocol, positional

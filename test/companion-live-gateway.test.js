@@ -158,3 +158,26 @@ test('a bridge built without the role table refuses every write',async t=>{
   assert.equal((await client.rpc('edit',{documentId,clientId:'editor',epoch:'fixture',operationId:'denied'})).error.code,'read_only');
   assert.deepEqual(received,['hello']);
 });
+test('live drawings pass the bridge: readers watch and get cursors, writers change elements, and the server stays the authority',async t=>{
+  const {createDrawing}=await import('../dist/app/drawings/index.js');
+  const reader=await fullFixture(t,'reader');await createDrawing(reader.root,'Plan');
+  const drawing=(method,params={})=>reader.client.rpc(method,{name:'Plan',clientId:'canvas',...params});
+  const opened=await drawing('drawing.open');assert.equal(opened.ok,true,JSON.stringify(opened));
+  assert.equal((await drawing('drawing.pointer',{pointer:{x:1,y:2}})).ok,true,'cursors are presence, not writes');
+  assert.equal((await drawing('drawing.files.get',{ids:[]})).ok,true);
+  const element={id:'r',type:'rectangle',version:1,versionNonce:1,index:'a0'};
+  for(const method of ['drawing.update','drawing.files.put'])assert.equal((await drawing(method,{epoch:opened.result.epoch,elements:[element],files:[]})).error.code,'read_only',method);
+  assert.equal(reader.gateway.coordinator.inFlight,0);
+  // The same reader key is refused by the server directly.
+  const direct=await socket(reader.backend.url.replace(/^http/,'ws')+'/ws');t.after(()=>direct.ws.terminate());
+  await direct.rpc('hello',{protocol:2,token:reader.key.token});
+  const directOpen=await direct.rpc('drawing.open',{name:'Plan',clientId:'direct'});
+  assert.equal((await direct.rpc('drawing.update',{name:'Plan',clientId:'direct',epoch:directOpen.result.epoch,elements:[element]})).error.code,'read_only');
+  const writer=await fullFixture(t,'writer');await createDrawing(writer.root,'Plan');
+  const open=await writer.client.rpc('drawing.open',{name:'Plan',clientId:'canvas'});
+  const updated=await writer.client.rpc('drawing.update',{name:'Plan',clientId:'canvas',epoch:open.result.epoch,elements:[element]});
+  assert.equal(updated.ok,true,JSON.stringify(updated));assert.equal(updated.result.accepted,1);
+  assert.equal(writer.gateway.coordinator.inFlight,0,'the write left the switch barrier on acknowledgement');
+  assert.equal((await writer.client.rpc('drawing.close',{name:'Plan',clientId:'canvas'})).ok,true);
+  await until(async()=>JSON.parse(await readFile(path.join(writer.root,'drawings','Plan.excalidraw'),'utf8')).elements.length===1);
+});

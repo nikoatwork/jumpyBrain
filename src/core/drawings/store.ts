@@ -145,3 +145,20 @@ export async function deleteDrawingFile(root: string, name: string, ifMatch: str
     return { name, deleted: true as const, notesPreserved: true as const };
   });
 }
+/** The name as stored on disk, so `plan` and `Plan` on a case-insensitive disk are one drawing. */
+export async function drawingFileName(root: string, name: string): Promise<string> {
+  const context = await directoryFor(root);
+  if (!context.exists || !isDrawingName(name)) return name;
+  const entries = await readdir(context.directory).catch(() => [] as string[]);
+  const wanted = (name + DRAWING_EXTENSION).toLowerCase();
+  if (entries.includes(name + DRAWING_EXTENSION)) return name;
+  const match = entries.find(entry => entry.toLowerCase() === wanted);
+  return match ? match.slice(0, -DRAWING_EXTENSION.length) : name;
+}
+/** Size and modification time, to notice an external edit without reading the file; null when missing. */
+export async function drawingFileStamp(root: string, name: string): Promise<string | null> {
+  const context = await directoryFor(root);
+  if (!context.exists) return null;
+  try { const stat = await lstat(drawingFile(context, name)); return stat.size + ':' + stat.mtimeMs; }
+  catch (error) { if (missing(error)) return null; throw error; }
+}

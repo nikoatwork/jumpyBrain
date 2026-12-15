@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { AccessError, AccessStore, BrowserSessionStore, ROLE_CAPABILITIES, SESSION_COOKIE_MAX_AGE_SECONDS, browserDeviceLabel, hasCapability, roleCapabilities, type AccessRole, type Principal } from "../access-control/index.js";
 import { canonicalPublicationEvidence, createCollaborationHub } from "../../app/collaboration/index.js";
 import { createLiveServer } from "../live/index.js";
+import { createDrawingHub } from "../../app/drawings/index.js";
 import { callBackend } from "../../app/backend-rpc.js";
 import { backendCallMutates, backendDocumentPrecondition } from "../backend-protocol.js";
 import { packageVersion } from "../package-info/index.js";
@@ -90,6 +91,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
 
   const access = options.accessStore ?? new AccessStore(root, { bootstrapKeys: apiKeys, ...(options.localOwnerToken && options.backendControl ? {bootstrapOwner: {token: options.localOwnerToken, id: "local-owner:" + options.backendControl.rootId}} : {}) });
   const collaboration = createCollaborationHub({root, enqueueWrite, onWrite: options.onMemoryWrite});
+  const drawings = createDrawingHub({root, enqueueWrite});
   const authenticate = (token: string) => access.authenticate(token);
   const sessions = new BrowserSessionStore(root, {now: options.now});
   let cookieRoot = root; try {cookieRoot = realpathSync(root);} catch {}
@@ -306,12 +308,14 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
           if (backendCallMutates(method)) { await collaboration.notifyCanonicalWrite(undefined, canonicalPublicationEvidence(result, guard?.ifMatch)); options.onMemoryWrite?.(); }
           return result;
         };
-        try {writeJson(response, 200, {result: await (backendCallMutates(method) ? enqueueWrite(operation) : operation())});}
+        // A CLI save into a drawing that people have open merges into the live room, which queues its own write.
+        const liveDrawing = method === "saveDrawing" && typeof args[0] === "string" && await drawings.isOpen(args[0]);
+        try {writeJson(response, 200, {result: await (liveDrawing ? drawings.save(args[0], args[1], String(args[2])) : backendCallMutates(method) ? enqueueWrite(operation) : operation())});}
         catch (error) { const e = error as any; writeJson(response, 400, errorResponse(typeof e.code === "string" ? e.code : "backend_failed", e.message ?? "Backend operation failed.", e.details)); }
         if (typeof operationId === "string") operations.delete(operationId);
         return;
       }
-      await routeRequest({ request, response, root, basePath, apiKeys, principal, collaboration, enqueueWrite, indexRunner, logger, signal: controller.signal, searchTimeoutMs: options.searchTimeoutMs, feedback, onMemoryWrite: options.onMemoryWrite, onMemoryActivity: options.onMemoryActivity, maintenance: options.maintenance });
+      await routeRequest({ request, response, root, basePath, apiKeys, principal, collaboration, drawings, enqueueWrite, indexRunner, logger, signal: controller.signal, searchTimeoutMs: options.searchTimeoutMs, feedback, onMemoryWrite: options.onMemoryWrite, onMemoryActivity: options.onMemoryActivity, maintenance: options.maintenance });
     } catch (error) {
       logger.error("http_unhandled_error", { method: request.method, path: url.pathname, code: "server_misconfigured" });
       writeJson(response, 500, errorResponse("server_misconfigured", "Server request failed."));
@@ -333,7 +337,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
       }
     }
   }));
-  const live = createLiveServer({server, hub: collaboration, authenticate, sessionToken: browserCredential, authenticateSession: authenticateBrowser, brainId: createHash("sha256").update(cookieRoot).digest("hex")});
+  const live = createLiveServer({server, hub: collaboration, drawings, authenticate, sessionToken: browserCredential, authenticateSession: authenticateBrowser, brainId: createHash("sha256").update(cookieRoot).digest("hex")});
   // Finite body receipt, separate from the backend operation deadline.
   server.requestTimeout = 30_000;
   server.headersTimeout = 30_000;
@@ -341,7 +345,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
   server.close = ((callback?: (error?: Error) => void) => {
     shuttingDown = true;
     for (const controller of requests) controller.abort();
-    const stopped = Promise.all([indexRunner.stop?.(), live.close(), collaboration.close()]);
+    const stopped = Promise.all([indexRunner.stop?.(), live.close().then(() => drawings.close()), collaboration.close()]);
     if (!options.accessStore) access.close();
     // A disconnected socket can be closed while its async route still owns a
     // child/lock. Native close alone is not an application-work drain.

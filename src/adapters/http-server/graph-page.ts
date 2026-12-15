@@ -511,6 +511,19 @@ const drawingsUI = createDrawingsUI({
   // Rewritten mentions change notes: drop cached graph/search results like a created reference target.
   notesChanged: () => referenceTargetCreated(),
   icon: ${JSON.stringify(drawingIcon)},
+  // Drawings share the note editor's live connection (same /ws, credential and brain fencing).
+  createLiveSession: (options) => JumpyBrainBrowser.createDrawingLiveSession(options),
+  liveConnection: async () => {
+    const capabilities = await graphJson("/capabilities");
+    if (capabilities.protocol !== 2 || typeof capabilities.brainId !== "string") throw new Error("This backend requires a coordinated client upgrade.");
+    const endpoint = new URL(appUrl("/ws"), location.href);
+    endpoint.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+    return { url: endpoint.href, token: activeApiKey,
+      scope: location.origin + ":" + capabilities.brainId + ":" + (companionMode ? String(companionState?.activeId || "") : "hosted"),
+      expectedBrainId: capabilities.brainId,
+      connectionContext: () => companionMode ? {tabId: companionTabId, generation: companionState?.generation} : {} };
+  },
+  participantAppearance: (peer) => JumpyBrainBrowser.participantAppearance(peer),
   // Drawings reuse the pages list's time groups and age lane.
   recency: (updatedAt) => ({ group: JumpyBrainBrowser.sidebarPageGroup({ updatedAt }), age: JumpyBrainBrowser.sidebarPageAge({ updatedAt }) }),
 });

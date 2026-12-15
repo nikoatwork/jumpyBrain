@@ -25,8 +25,10 @@ interface ClientOptions {
   onState?: (state: CollaborationConnectionState, principal?: CollaborationPrincipal, error?: CollaborationError) => void;
   onSnapshot?: (snapshot: CollaborationSnapshot) => void;
   onStream?: (snapshot: CollaborationStreamSnapshot) => void;
+  /** Live drawing events (`drawing`, `drawing.presence`, …); the drawing session validates their fields. */
+  onDrawing?: (event: { event: string; name: string; [key: string]: unknown }) => void;
 }
-interface Listener { onState?: ClientOptions["onState"]; onSnapshot?: ClientOptions["onSnapshot"]; onStream?: ClientOptions["onStream"] }
+interface Listener { onState?: ClientOptions["onState"]; onSnapshot?: ClientOptions["onSnapshot"]; onStream?: ClientOptions["onStream"]; onDrawing?: ClientOptions["onDrawing"] }
 const supervisors = new Map<string, ReturnType<typeof createSupervisor>>();
 function createSupervisor(options: ClientOptions) {
   const listeners = new Set<Listener>();
@@ -80,6 +82,8 @@ function createSupervisor(options: ClientOptions) {
           for (const listener of listeners) listener.onSnapshot?.(message.snapshot);
         } else if (state === "ready" && message.event === "stream" && validStreamSnapshot(message)) {
           for (const listener of listeners) listener.onStream?.(message);
+        } else if (state === "ready" && typeof message.event === "string" && /^drawing(\.|$)/.test(message.event) && typeof message.name === "string") {
+          for (const listener of listeners) listener.onDrawing?.(message);
         }
       } catch { currentSocket.close(1002); }
     };
@@ -126,7 +130,7 @@ export function createCollaborationClient(options: ClientOptions) {
   const key = JSON.stringify([options.url, options.scope, options.token ?? "", options.expectedBrainId, context?.tabId, context?.generation]);
   let supervisor = supervisors.get(key);
   if (!supervisor) { supervisor = createSupervisor(options); supervisors.set(key, supervisor); }
-  const listener = { onState: options.onState, onSnapshot: options.onSnapshot, onStream: options.onStream }; supervisor.add(listener);
+  const listener = { onState: options.onState, onSnapshot: options.onSnapshot, onStream: options.onStream, onDrawing: options.onDrawing }; supervisor.add(listener);
   let disposed = false;
   return {
     connect: () => { if (!disposed) supervisor!.connect(); },

@@ -1,5 +1,6 @@
 import type { Principal } from "../access-control/index.js";
 import { canonicalPublicationEvidence, type CollaborationHub } from "../../app/collaboration/index.js";
+import type { DrawingHub } from "../../app/drawings/index.js";
 import { applyServerMemoryFileOperation } from "../../app/server-memory/folder-explorer-operations.js";
 import { listBoards, readBoard, saveBoard, deleteBoard, getBoardStatus, BoardError } from "../../app/server-memory/boards.js";
 import { listDrawings, readDrawing, createDrawing, saveDrawing, renameServerMemoryDrawing, deleteDrawing, DrawingError, DRAWING_MAX_BYTES } from "../../app/server-memory/drawings.js";
@@ -37,7 +38,7 @@ interface JsonError {
 
 export const RESPONSE_ERROR_CODE = Symbol("jumpybrain.responseErrorCode");
 
-export async function routeRequest(context: { principal?: Principal; collaboration?: CollaborationHub; request: IncomingMessage; response: ServerResponse; root: string; basePath?: string; apiKeys: string[]; enqueueWrite: <T>(operation: () => Promise<T>) => Promise<T>; indexRunner: RemoteIndexRunner; logger: FileLogger; signal?: AbortSignal; searchTimeoutMs?: number; feedback?: (request: IncomingMessage, response: ServerResponse) => Promise<void>; onMemoryWrite?: () => void; onMemoryActivity?: () => void; maintenance?: () => { enabled: boolean; indexing: boolean; failed: boolean } }): Promise<void> {
+export async function routeRequest(context: { principal?: Principal; collaboration?: CollaborationHub; drawings?: DrawingHub; request: IncomingMessage; response: ServerResponse; root: string; basePath?: string; apiKeys: string[]; enqueueWrite: <T>(operation: () => Promise<T>) => Promise<T>; indexRunner: RemoteIndexRunner; logger: FileLogger; signal?: AbortSignal; searchTimeoutMs?: number; feedback?: (request: IncomingMessage, response: ServerResponse) => Promise<void>; onMemoryWrite?: () => void; onMemoryActivity?: () => void; maintenance?: () => { enabled: boolean; indexing: boolean; failed: boolean } }): Promise<void> {
   const { request, response, root, apiKeys, enqueueWrite, indexRunner, logger, signal, searchTimeoutMs } = context;
   const url = new URL(request.url ?? "/", "http://localhost");
 
@@ -168,20 +169,24 @@ export async function routeRequest(context: { principal?: Principal; collaborati
         if (typeof ifMatch !== "string" || !/^sha256:[0-9a-f]{64}$/.test(ifMatch)) {
           writeJson(response, 428, errorResponse("precondition_required", "Use the prior drawing content hash in If-Match.")); return;
         }
-        if (request.method === "DELETE") result = await enqueueWrite(() => deleteDrawing(root, name, ifMatch));
+        // An open live room writes pending edits first and accepts any hash it recently wrote; it queues its own writes.
+        const live = context.drawings;
+        if (request.method === "DELETE") result = live ? await live.remove(name, ifMatch, hash => enqueueWrite(() => deleteDrawing(root, name, hash)))
+          : await enqueueWrite(() => deleteDrawing(root, name, ifMatch));
         else {
           const packet = await body(); if (!packet) return;
           const field = request.method === "PUT" ? "scene" : "name";
           if (Object.keys(packet).length !== 1 || !(field in packet)) throw new DrawingError("invalid_drawing", request.method === "PUT" ? "Use a scene." : "Use a new name.");
-          result = request.method === "PUT" ? await enqueueWrite(() => saveDrawing(root, name, packet.scene, ifMatch))
-            : await enqueueWrite(async () => {
-              // Mentions in notes follow the rename through the same live-editing guard as document writes.
-              const renamed = await renameServerMemoryDrawing({ root, name, nextName: packet.name as string, ifMatch,
-                beforeNoteWrite: async id => { await context.collaboration?.beforeLegacyWrite(id); },
-                afterNoteWrite: async id => { await context.collaboration?.notifyCanonicalWrite(id); } });
-              if (renamed.mentions.updated.length) context.onMemoryWrite?.();
-              return renamed;
-            });
+          const rename = (hash: string) => enqueueWrite(async () => {
+            // Mentions in notes follow the rename through the same live-editing guard as document writes.
+            const renamed = await renameServerMemoryDrawing({ root, name, nextName: packet.name as string, ifMatch: hash,
+              beforeNoteWrite: async id => { await context.collaboration?.beforeLegacyWrite(id); },
+              afterNoteWrite: async id => { await context.collaboration?.notifyCanonicalWrite(id); } });
+            if (renamed.mentions.updated.length) context.onMemoryWrite?.();
+            return renamed;
+          });
+          result = request.method === "PUT" ? await (live ? live.save(name, packet.scene, ifMatch, context.principal?.name) : enqueueWrite(() => saveDrawing(root, name, packet.scene, ifMatch)))
+            : await (live ? live.rename(name, packet.name as string, ifMatch, rename) : rename(ifMatch));
         }
       } else { writeJson(response, 405, errorResponse("method_not_allowed", "Unsupported drawing operation.")); return; }
       writeJson(response, 200, result); return;

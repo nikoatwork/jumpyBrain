@@ -1,10 +1,11 @@
 import { WebSocket, WebSocketServer } from '../../dist/adapters/websocket/index.js';
 import { upstreamUrl } from './connections.mjs';
 
-const reads = new Set(['open', 'close', 'ping', 'presence', 'stream.status', 'history.read', 'recovery.read']);
+// Drawing cursors are volatile presence, like note presence; drawing element and image changes are writes.
+const reads = new Set(['open', 'close', 'ping', 'presence', 'stream.status', 'history.read', 'recovery.read', 'drawing.open', 'drawing.close', 'drawing.files.get', 'drawing.pointer']);
 // resync can reset an unsafe session/epoch when the upstream credential writes.
 // A key whose server role cannot write must not reach it through this bridge.
-const writes = new Set(['edit', 'undo', 'redo', 'resync', 'title', 'stream.start', 'stream.chunk', 'stream.cancel', 'stream.finish']);
+const writes = new Set(['edit', 'undo', 'redo', 'resync', 'title', 'stream.start', 'stream.chunk', 'stream.cancel', 'stream.finish', 'drawing.update', 'drawing.files.put']);
 
 // Mutations pin the selected brain until acknowledgement. Reads only validate
 // scope: they stay on the captured upstream and cannot dirty a switch barrier.
