@@ -815,9 +815,31 @@ The CLI, the hosted browser dialog and the Mac app's Settings panel use these ro
 
 `DELETE /access/:id` also ends that key's browser sessions and unused invite links. The admin routes below serve the hosted dialog and the Mac app's Settings (the gateway allowlists the same paths); they need `manage_access` too:
 
-- `POST /access/:id/invites` returns **201** `{ "code", "expiresAt", "credential": { "id", "name", "role" } }` for an active issued key, or **404 `not_found`**. The `jbi_` code is single-use, valid for 7 days and tied to that one key; only its SHA-256 is stored. More than 1024 open invites returns **409 `invite_limit`**. Clients build the link as `<address>/#invite=<code>`: the fragment never reaches the server, proxy logs or `Referer`.
+- `POST /access/:id/invites` returns **201** `{ "code", "expiresAt", "credential": { "id", "name", "role" } }` for an active issued key, or **404 `not_found`**. The `jbi_` code is single-use, valid for 7 days and tied to that one key; only its SHA-256 is stored. Each person has at most one open link: a new one cancels the previous one. More than 1024 open invites returns **409 `invite_limit`**. Clients build the link as `<address>/invite#<code>` (the [landing page](#invite-landing-and-mac-app-handoff)); links issued before it as `<address>/#invite=<code>` keep working. The fragment never reaches the server, proxy logs or `Referer`.
+- `DELETE /access/:id/invites` cancels that key's open invites (`{ "cancelled": <count> }`); sessions already started from one stay.
 - `GET /access/sessions` returns `{ "sessions": [{ "id", "keyId", "role", "label", "createdAt", "lastSeenAt", "current"? }] }`, most recently used first. `id` is a public handle, never the secret; `label` is a short device description such as `Safari on iPhone`; `current` marks the session making the request.
 - `DELETE /access/sessions/:id` ends one session (`{ "ended": true|false }`). `DELETE /access/:id/sessions` signs a key out everywhere: every session and open invite for it (`{ "ended": <count> }`). The key itself keeps working.
+
+### Admin page routes: `GET /access/people`, `POST /access/people`, `PATCH /access/:id`, `POST /access/:id/key`
+
+The hosted admin page (`<address>/admin`) uses these; they need `manage_access` like every `/access` route. The Mac gateway does not forward them: from the app, Settings opens the admin page in the browser.
+
+- `GET /access/people` returns `{ "you", "operator", "people": [{ "id", "name", "role", "createdAt", "revokedAt"?, "lastUsedAt"?, "lastUsedApproximate"?, "invite"?: { "createdAt", "expiresAt" }, "devices": [<session>] }] }`. `you` is the caller's credential ID; `operator` is true when the caller is a configured bootstrap key (deployment-managed, not in the list). `devices` are the person's browser and Mac app sessions (`kind: "app"`). `lastUsedAt` is the last observed successful request from any client (hourly granularity, [last use](#last-use)); entries without one fall back to their latest session use, marked `lastUsedApproximate`. No secret or hash is returned.
+- `POST /access/people` accepts only `{ "name", "role"?, "requestId" }` (`reader` by default; `requestId` a client-generated UUID) and returns **201** `{ "person", "invite": { "code", "expiresAt" }, "token", "replayed": false }`. Repeating the same `requestId` after a lost response returns **200** with the same `person`, a fresh invite that cancels the lost one, no `token` and `"replayed": true`: no second entry is created. A `requestId` whose person was removed meanwhile returns **409** `request_used`. Other errors as for `POST /access`.
+- `PATCH /access/:id` accepts only `{ "role" }` and returns `{ "credential" }`. The change applies to every client at its next request or live revalidation (within a second); a downgrade to reader closes open live sockets. Changing your own entry returns **409 `cannot_change_current`**; an unknown or revoked ID **404 `not_found`**.
+- `POST /access/:id/key` replaces the key's secret and returns `{ "credential", "token" }`. The old secret stops working at once; ID, name, role, browser and Mac app sessions stay. Replacing the key that authorizes the request returns **409 `cannot_replace_current`**.
+
+### Invite landing and Mac app handoff
+
+`GET /invite` and `GET /admin` are public, content-free pages (`Referrer-Policy: no-referrer`, nonce CSP). The landing page reads the code from its fragment and offers **Open in Mac app** and **Continue in browser** (which hands the code to the shell's `#invite=` flow).
+
+- `POST /session/invite/handoff` with `{ "code" }` needs the exact browser Origin. It returns `{ "handoff", "expiresAt" }`: a `jbh_` code valid for 10 minutes (never longer than the invite), single-use, bound to that invite and stored as a hash. The invite itself stays unused, so opening the page or failing to launch the app spends nothing. Unknown, used or expired invites return **410 `invite_invalid`**; more than 256 waiting handoffs **503 `handoff_limit`**.
+- The page then opens `jumpybrain://invite?server=<address>&handoff=<code>`. The app confirms with the user, then calls `POST /session/app` with `{ "handoff" }` and no `Origin` header (a request with one gets **403 `untrusted_origin`**). It returns `{ "protocol": 2, "secret", "principal", "session" }`, spends the invite and every handoff for it, and starts an app session (`kind: "app"`, label `Mac app`) for the invite's key. A second redemption, or one after the invite was used, cancelled or revoked, returns **410**.
+- The app sends the `jbs_` secret as `Authorization: Bearer` (HTTP and live `hello`). It authorizes like a browser session: the key is re-read on every request, so role changes, **Sign out** and removal apply at once; ending the session closes only that client's sockets. It cannot start a browser cookie session.
+
+### Last use
+
+Private `.jumpybrain/activity.json` keeps `{ "version": 1, "lastUsed": { "<credential id>": "<ISO time>" } }`: the last successful authorization per credential from any client, written at most once an hour per credential and bounded to 2048 entries. It is advisory: a failure to record never fails a request, and a malformed file is reported to admins rather than repaired. Credentials used before this existed show no observed use until their next request.
 
 ### Browser sessions
 
@@ -878,7 +900,7 @@ Safety baseline:
 
 - Run the server on localhost or a private interface; put HTTPS, compression, rate limits, and request-size limits at the reverse proxy.
 - Keep API keys only in private host/provider secret storage; do not commit them, pass them in shell history/process arguments for production, or write them to memory Markdown.
-- Back up canonical Markdown, canonical boards/configuration, and private operational state. `.jumpybrain/access.json` contains individually revocable credential hashes; `.jumpybrain/sessions.json` holds browser session and invite hashes; `.jumpybrain/recovery/` contains unique retained versions. Both are durable data, not disposable index/cache. Include interrupted `.pending` recovery directories in backups.
+- Back up canonical Markdown, canonical boards/configuration, and private operational state. `.jumpybrain/access.json` contains individually revocable credential hashes; `.jumpybrain/sessions.json` holds browser and Mac app session, invite and handoff hashes; `.jumpybrain/activity.json` holds coarse last use; `.jumpybrain/recovery/` contains unique retained versions. Both are durable data, not disposable index/cache. Include interrupted `.pending` recovery directories in backups.
 - Rotate configured bootstrap/operator API keys through server env/config and restart. Named reader/writer credentials are individually revocable through the authenticated access commands; revocation is checked on each HTTP/WS operation and active WS sessions are revalidated, without restarting the server.
 - Run one server process against one local disk memory root for V1; do not horizontally scale this server yet.
 - Server auto-indexing is enabled by default and checks stale remote memory every 5 minutes. Manual `POST /memories/all/index` is still useful when operators want an immediate update.

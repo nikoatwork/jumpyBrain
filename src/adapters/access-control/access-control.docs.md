@@ -31,10 +31,22 @@ Threats and answers:
 - **Lost device.** An admin uses **Sign out** on that browser, **Sign out everywhere** for the key, or revokes the key.
 - **Revoked key.** Every HTTP request and live-socket revalidation re-reads the key, so its sessions and sockets end at once; revoke also deletes its sessions and open invites.
 
+## People, invites and the Mac app (admin page)
+
+One access entry per person: a credential with a name (or email) label and a role. Owner decisions 2026-12-15 for the hosted admin page:
+
+- `issueOnce({name, role, requestId})` makes invite creation retry-safe: a repeated client `requestId` (stored only on the credential, never listed) returns the existing entry without a token. A removed entry is never revived: its `requestId` throws `request_used`, so a retry after someone removed the person cannot quietly restore access; a new invite uses a new ID.
+- `setRole(id, role)` changes an active entry in place; `replaceToken(id)` swaps its secret (old one stops at once) while ID, role and sessions stay. Hosts refuse both on the caller's own entry or key.
+- One open invite per person: `createInvite(id, {replace: true})` cancels the earlier link in the same locked change; `cancelInvites(id)`; `listInvites()` returns open invites without codes.
+- Mac app handoff: `createHandoff(inviteCode)` mints a `jbh_` code (10 minutes, never past the invite, hash only, at most 256 waiting) without spending the invite. `redeemHandoff(code)` spends the invite and every handoff for it inside one locked change, re-checks the key and starts a session with `kind: "app"`. Concurrent redemption yields exactly one session. An app session secret is accepted as a bearer token by hosts; a browser session secret is not.
+- `activity.ts` (`ActivityStore`) records last successful use per credential in private `.jumpybrain/activity.json`: at most hourly per credential, bounded to 2048 entries, written on its own lock so recording use never triggers access-change observers. Recording never throws; `close()` stops recording and drains a write in progress at host shutdown. Entries used before this file existed have no observed use until their next request; the admin list falls back to session use and marks it approximate.
+
+Session and access files written by this version remain readable by older builds (extra fields are ignored; `handoffs` is an optional array). Older builds ignore `kind`, so an app session secret is not a bearer credential there.
+
 ## Non-responsibilities
 
 No HTTP routing, CLI parsing, per-note ACLs, canonical memory writes or verified author attribution. Local filesystem ownership remains more powerful than protocol roles. This operational state must survive index/cache rebuilds and upgrades.
 
 ## Management surfaces
 
-The same store is reached by `jumpybrain access --root` on the host, and by admin principals through the HTTP `/access` routes used by `access --target-url`, the hosted browser dialog and desktop Settings. Keys never expire and record no last use; browser sessions record last use (at most daily) for the admin session list.
+The same store is reached by `jumpybrain access --root` on the host, and by admin principals through the HTTP `/access` routes used by `access --target-url`, the hosted admin page (`/admin`), the hosted browser dialog and desktop Settings. Keys never expire. Last use is the activity store's (hourly, any client); browser sessions also record their own last use (at most daily).

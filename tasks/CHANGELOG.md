@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-15 — Hosted brain admin page built
+
+- Hosted brains now have a bookmarkable `/admin` page (invite in one copy, roles in place, sign out, remove, replace key, last use) and an invite landing page that opens the Mac app through a single-use handoff. The focused tests and the Chromium smoke at root and `/team` pass. Packaged Mac validation against an HTTPS VPS is still open. [Task list and record](todo/tasks-hosted-brain-admin.md)
+
 ## 2026-12-14 — Dream and standalone menu-bar mode removed
 
 - Removed the Dream feature and the retired standalone macOS menu-bar mode, as decided by the owner. Code lines are down from 93,924 to 88,920; the whole reduction since 2026-12-12 is 145,874 → 88,920 (−39%). Full `npm test` passes (1,277 tests, 0 failures), and the note-lifecycle and Electron smokes pass. [Code reduction record](done/2026-12-12_tasks-code-reduction.md)

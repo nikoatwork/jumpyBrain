@@ -36,6 +36,16 @@ Electron is pinned to 44.10.0, including the compromised-intermediate certificat
 
 The native companion sources serve internal hosting and legacy migration; the standalone menu-bar app and its installer are retired. Current packaging supports the private per-user installation; global/custom legacy locations require explicit migration.
 
+## Invites
+
+The packaged bundle registers the `jumpybrain:` URL scheme (`install.mjs` `protocols`; `application.mjs` also calls `setAsDefaultProtocolClient` when packaged). A hosted brain's [invite page](../../src/adapters/http-server/admin.docs.md#invite-page) opens `jumpybrain://invite?server=<address>&handoff=<jbh_ code>`; the URL never carries the invite code or a key. `application.mjs` listens for `open-url` before ready, starts the local host, and hands the URL to `invite-handoff.mjs`:
+
+- `parseInviteUrl` accepts exactly `server` and `handoff`; the server must be HTTPS (or HTTP on this Mac), with no credentials, query, fragment or dot segments, and an optional plain path prefix.
+- `acceptInvite` asks first with a native dialog: **Add brain** for a new address, or **Replace your access to “Name”?** when a remote connection to that address exists. Cancel spends nothing. Then `redeemHandoff` posts the handoff to `<server>/session/app` (no Origin, no redirects) and receives a Mac app session secret, which `activateRemoteBrain` saves and tests like a pasted key (shared `~/.config/jumpybrain/.env`) before switching to it.
+- An invite opened on a first run completes setup: the welcome window closes and the shared brain opens. Errors (used or expired link, unreachable or older server) appear as one system message in the editor.
+
+Not yet validated in a packaged app (task `hosted-brain-admin` 2.3/5.2): LaunchServices registration on an existing install versus a fresh install, and the end-to-end click from Safari/Chrome. `test/electron-invite-handoff.test.js` covers parsing, confirmation, replacement and a real redemption.
+
 ## System messages
 
 `system-messages.mjs` routes native host/window notices to the owned same-origin editor's shared `browser-system-messages.ts` component using the data-only `jumpybrain-system-message` event. Delivery checks the window, contents and gateway origin, escapes serialized data and bounds text; a missing/unavailable shell falls back through the injected native dialog presenter. Startup/onboarding/crashed-renderer failures therefore remain visible. `application.mjs` and `window.mjs` use this dispatcher for operational failures; `update-inline.mjs` emits the same event with app scope and operation revision, retaining its existing fixed action checks. Graph, session/connection and index notices use the same renderer component. No preload, generic IPC action, network endpoint or extra polling is introduced.

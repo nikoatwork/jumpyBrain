@@ -158,6 +158,10 @@ export function installAccessKeys(options: {
     const canChange = admin;
     // Key creation stays visible to every signed-in key; without admin access it explains itself.
     form.hidden = !served || !principal; list.hidden = !admin;
+    // From the Mac app, a remote brain's admin page opens in the browser (bookmarkable, same server checks).
+    const adminLink = element<HTMLAnchorElement>("access-keys-admin");
+    adminLink.hidden = !(admin && context.kind === "remote" && context.address);
+    if (!adminLink.hidden) adminLink.href = context.address.replace(/\/+$/, "") + "/admin";
     created.hidden = !issued;
     element("access-keys-copy-link").hidden = !issued?.id || sessions === null;
     if (issued) {

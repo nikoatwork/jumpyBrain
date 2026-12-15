@@ -13,6 +13,7 @@ import { setupComplete, finishSetup, desktopStartupMessage } from './setup.mjs';
 import { createDesktopUpdater, startUpdatePolling } from './updater.mjs';
 import { createUpdateWindow } from './update-window.mjs';
 import { serveDesktopUpdates } from './update-control.mjs';
+import { acceptInvite } from './invite-handoff.mjs';
 
 export function startDesktopApplication({ resourceDirectory, userData, background = process.argv.includes('--background'), updaterOptions = {} } = {}) {
 const resources = resourceDirectory ?? (app.isPackaged ? process.resourcesPath : fileURLToPath(new URL('../../.local-pack/desktop/jumpyBrain.app/Contents/Resources', import.meta.url)));
@@ -142,6 +143,36 @@ const quit = createQuitFlow({
   flush: async () => { diagnostics?.record({ operation: 'shutdown', severity: 'info', outcome: 'ok', code: 'none' }); await diagnostics?.flush(); },
   exit: () => { void closeUpdateControl?.(); clearInterval(healthTimer); stopUpdatePolling?.(); tray?.destroy(); quitReady = true; app.quit(); }, showError,
 });
+
+// Invite links: the landing page opens jumpybrain://invite?…; accept once the local host runs.
+// Registered before ready so a URL that launches the app is not lost.
+let inviteQueue = Promise.resolve();
+async function openInvite(url) {
+  try {
+    const { connection } = await ensureHost();
+    const ask = async (options) => (await dialog.showMessageBox(window && !window.isDestroyed() ? window : undefined, { defaultId: 0, cancelId: 1, ...options })).response === 0;
+    const state = await acceptInvite(url, { connection,
+      confirm: ({ message, detail, action }) => ask({ type: 'question', message, detail, buttons: [action, 'Cancel'] }),
+      retry: (error) => ask({ type: 'warning', message: 'Couldn’t open the brain yet', detail: error?.message || '', buttons: ['Try again', 'Cancel'] }) });
+    if (!state) return;
+    // A first-run invite is the setup: the welcome flow is skipped, the shared brain opens.
+    if (!await setupComplete(app.getPath('userData'))) {
+      await finishSetup(app.getPath('userData'));
+      const welcome = window;
+      // Let the welcome flow's own openEditor finish before opening the editor.
+      if (welcome && !welcome.isDestroyed()) await new Promise((done) => { welcome.once('closed', () => setTimeout(done, 0)); welcome.close(); });
+    }
+    await openEditor();
+  } catch (error) {
+    await openEditor();
+    await notify({ source: 'invite', severity: 'warning', text: error?.message || 'The invite could not be accepted. Open it again.' });
+  }
+}
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  inviteQueue = inviteQueue.then(() => app.whenReady()).then(() => openInvite(url)).catch(() => {});
+});
+if (app.isPackaged) app.setAsDefaultProtocolClient('jumpybrain');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

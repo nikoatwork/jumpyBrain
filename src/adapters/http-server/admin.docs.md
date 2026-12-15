@@ -1,0 +1,33 @@
+# Hosted admin and invite pages
+
+`admin-page.ts` renders two standalone pages for a hosted brain: `/admin` for admins and `/invite` for the people they invite. Both are public, content-free HTML (nonce CSP, `Referrer-Policy: no-referrer`) composed from the shared tokens and primitives, with one small inline script each and no editor bundle. The server authorizes every request; the pages only present. Routes and payloads: [protocol](../../../docs/shared-memory-protocol.md#admin-page-routes-get-accesspeople-post-accesspeople-patch-accessid-post-accessidkey).
+
+## Design rules
+
+Owner direction 2026-12-15: low on text, opinionated, visually aligned with the app.
+
+- One action per intent. **Invite** creates the person and copies the link; the link, expiry and a Copy button stay right below it. No setup instructions on the page.
+- Fixed vocabulary: **Can view** (`reader`), **Can edit** (`writer`), **Admin**. New invites start at Can view.
+- One row per person: name, state, role, a ⋯ menu. States: *Invited · expires …*, *Active today / 3 days ago* (`~` and a tooltip when only browser use is known), *Not used yet*, *Removed …* (collapsed under **Removed (n)**).
+- Every change confirms in one sentence that says the consequence; role changes and removal apply on every device at once.
+- No explanatory paragraphs. Tooltips carry the rare detail.
+
+## Admin page
+
+- `<address>/admin`, bookmarkable, root or path-prefixed. Names the brain (`host` + path prefix) and the signed-in admin. Signed out: a key field (the same `GET /session` exchange as Connect; the browser keeps a session, never the key). Reader or writer: **Admins only.** with a way back.
+- Invite: name or email (a label the admin recognizes), access, **Invite**. A retry after a lost response reuses the client `requestId`, so the server adds no second person. When the clipboard is blocked the result says **Copy this link** and selects the link in place.
+- ⋯ menu: **Copy invite link** (while this visit holds it), **Invite link** / **New invite link** (replaces the open one), **Cancel invite**, **Sign out n devices** (browsers and the Mac app; an API key keeps working), **Copy API key** (only while this visit holds the secret, e.g. right after inviting), **Replace API key** (old one stops now; devices stay signed in), **Remove access**.
+- Your own row: role fixed, no Remove. A bootstrap (setup) key shows a separate, non-editable **Setup key · Server config** row.
+- Invite links and API keys live only in page memory; nothing is stored in browser storage, and the list from the server carries no secrets.
+
+## Invite page
+
+- `<address>/invite#<code>`; the code stays in the fragment (never in a request URL, log or referrer) so the page can be reopened after installing the app. Names the brain. On a Mac: **Open in Mac app** first, **Continue in browser** second; elsewhere the order flips.
+- Open in Mac app asks the server for a 10-minute handoff code (the invite stays unused) and opens `jumpybrain://invite?server=…&handoff=…`. Below it: the install command, and that opening the same link again after installing resumes the invitation.
+- Continue in browser hands the code to the shell's existing `#invite=` flow, which keeps an already signed-in browser's identity and explains how to switch.
+- **CLI or agent** is a collapsed disclosure: ask the admin for an API key, then the one command.
+- A used, expired or cancelled link says so in one line with a way to the brain.
+
+## Checks
+
+`node --test test/hosted-admin.test.js` (stores, routes, pages) and `npx --package=playwright node scripts/hosted-admin-smoke.mjs` (Chromium, root and `/team` prefix; screenshots in `.local-pack/hosted-admin/`).

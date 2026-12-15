@@ -16,19 +16,26 @@ export const SESSION_INACTIVITY_MS = 400 * DAY_MS;
 /** Last use is recorded, and the cookie re-issued, at most this often. */
 export const SESSION_RENEW_MS = DAY_MS;
 export const INVITE_LIFETIME_MS = 7 * DAY_MS;
-const MAX_SESSIONS = 4096, MAX_SESSIONS_PER_KEY = 32, MAX_INVITES = 1024, MAX_STATE_BYTES = 4 * 1024 * 1024;
+/** A Mac app handoff code: minted from an invite on its landing page, redeemed by the app. */
+export const HANDOFF_LIFETIME_MS = 10 * 60 * 1000;
+const MAX_SESSIONS = 4096, MAX_SESSIONS_PER_KEY = 32, MAX_INVITES = 1024, MAX_HANDOFFS = 256, MAX_STATE_BYTES = 4 * 1024 * 1024;
 
-/** What lists show. `id` is a public handle for ending the session, never its secret. */
-export interface BrowserSession { id: string; keyId: string; role: AccessRole; label: string; createdAt: string; lastSeenAt: string; }
+/** What lists show. `id` is a public handle for ending the session, never its secret.
+ * `kind: "app"` marks a Mac app sign-in from an invite; its secret is sent as a bearer token, not a cookie. */
+export interface BrowserSession { id: string; keyId: string; role: AccessRole; label: string; createdAt: string; lastSeenAt: string; kind?: "app"; }
 interface StoredSession extends BrowserSession { secretHash: string; }
 interface StoredInvite { id: string; codeHash: string; keyId: string; createdAt: string; expiresAt: string; usedAt?: string; }
-interface SessionState { version: 1; sessions: StoredSession[]; invites: StoredInvite[]; }
+/** Bound to one invite by the invite code's hash; the invite is spent only when the app redeems it. */
+interface StoredHandoff { id: string; codeHash: string; inviteHash: string; expiresAt: string; }
+interface SessionState { version: 1; sessions: StoredSession[]; invites: StoredInvite[]; handoffs?: StoredHandoff[]; }
 export interface InviteGrant { code: string; keyId: string; expiresAt: string; }
+/** An open invite as admins see it: never its code. */
+export interface PendingInvite { id: string; keyId: string; createdAt: string; expiresAt: string; }
 export interface BrowserSessionStoreOptions { now?: () => number; }
 
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const secret = (prefix: string) => prefix + randomBytes(32).toString("base64url");
-const SECRET = /^jbs_[A-Za-z0-9_-]{43}$/, CODE = /^jbi_[A-Za-z0-9_-]{43}$/;
+const SECRET = /^jbs_[A-Za-z0-9_-]{43}$/, CODE = /^jbi_[A-Za-z0-9_-]{43}$/, HANDOFF = /^jbh_[A-Za-z0-9_-]{43}$/;
 const KEY_ID = /^(?:[0-9a-f-]{36}|bootstrap:[0-9a-f]{16}|local-owner:[A-Za-z0-9_.:-]{1,160})$/;
 const validRole = (role: unknown): role is AccessRole => role === "reader" || role === "writer" || role === "admin";
 const validTime = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
@@ -81,8 +88,16 @@ export class BrowserSessionStore {
       for (const item of state.sessions) {
         if (!item || typeof item.id !== "string" || !/^[0-9a-f-]{36}$/.test(item.id) || ids.has(item.id) || typeof item.secretHash !== "string"
           || !/^[0-9a-f]{64}$/.test(item.secretHash) || hashes.has(item.secretHash) || typeof item.keyId !== "string" || !KEY_ID.test(item.keyId)
-          || !validRole(item.role) || !validLabel(item.label) || !validTime(item.createdAt) || !validTime(item.lastSeenAt)) throw new Error();
+          || !validRole(item.role) || !validLabel(item.label) || !validTime(item.createdAt) || !validTime(item.lastSeenAt)
+          || (item.kind !== undefined && item.kind !== "app")) throw new Error();
         ids.add(item.id); hashes.add(item.secretHash);
+      }
+      if (state.handoffs !== undefined && (!Array.isArray(state.handoffs) || state.handoffs.length > MAX_HANDOFFS)) throw new Error();
+      for (const item of state.handoffs ?? []) {
+        if (!item || typeof item.id !== "string" || !/^[0-9a-f-]{36}$/.test(item.id) || ids.has(item.id) || typeof item.codeHash !== "string"
+          || !/^[0-9a-f]{64}$/.test(item.codeHash) || hashes.has(item.codeHash) || typeof item.inviteHash !== "string"
+          || !/^[0-9a-f]{64}$/.test(item.inviteHash) || !validTime(item.expiresAt)) throw new Error();
+        ids.add(item.id); hashes.add(item.codeHash);
       }
       for (const item of state.invites) {
         if (!item || typeof item.id !== "string" || !/^[0-9a-f-]{36}$/.test(item.id) || ids.has(item.id) || typeof item.codeHash !== "string"
@@ -105,14 +120,19 @@ export class BrowserSessionStore {
       // Prune what can never be used again: inactive sessions and expired invites.
       state.sessions = state.sessions.filter(item => this.active(item));
       state.invites = state.invites.filter(item => Date.parse(item.expiresAt) > now);
+      if (state.handoffs) {
+        const open = new Set(state.invites.map(item => item.codeHash));
+        state.handoffs = state.handoffs.filter(item => Date.parse(item.expiresAt) > now && open.has(item.inviteHash));
+        if (!state.handoffs.length) delete state.handoffs;
+      }
       // A change that changed nothing (a lost renewal race, a spent code) writes nothing.
       if (JSON.stringify(state) !== before) { await publishPrivateState(directory, "sessions", file, state); this.cache = undefined; }
       return result;
     });
   }
-  private async newSession(state: SessionState, input: { keyId: string; role: AccessRole; label: string; replacing?: string; keyActive?: (keyId: string) => Promise<boolean> }) {
+  private async newSession(state: SessionState, input: { keyId: string; role: AccessRole; label: string; replacing?: string; keyActive?: (keyId: string) => Promise<boolean>; kind?: "app" }) {
     const value = secret("jbs_"), time = new Date(this.now()).toISOString();
-    const session: StoredSession = { id: randomUUID(), keyId: input.keyId, role: input.role, label: validLabel(input.label) ? input.label : "Browser", createdAt: time, lastSeenAt: time, secretHash: digest(value) };
+    const session: StoredSession = { id: randomUUID(), keyId: input.keyId, role: input.role, label: validLabel(input.label) ? input.label : "Browser", createdAt: time, lastSeenAt: time, ...(input.kind ? { kind: input.kind } : {}), secretHash: digest(value) };
     // The browser's previous session ends in the same change that starts its successor.
     const replaced = typeof input.replacing === "string" && SECRET.test(input.replacing) ? digest(input.replacing) : undefined;
     state.sessions = state.sessions.filter(item => this.active(item) && item.secretHash !== replaced);
@@ -182,12 +202,25 @@ export class BrowserSessionStore {
     return (await this.load(true)).state.sessions.filter(item => this.active(item))
       .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt)).map(publicSession);
   }
-  /** A single-use invite code for one key, valid for seven days. Only its hash is kept. */
-  async createInvite(keyId: string): Promise<InviteGrant> {
+  /** Open invites, newest first. */
+  async listInvites(): Promise<PendingInvite[]> {
+    const now = this.now();
+    return (await this.load(true)).state.invites.filter(item => !item.usedAt && Date.parse(item.expiresAt) > now)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .map(({ id, keyId, createdAt, expiresAt }) => ({ id, keyId, createdAt, expiresAt }));
+  }
+  /** Cancel every open invite for a key; sessions already started from one stay. */
+  async cancelInvites(keyId: string): Promise<number> {
+    if (typeof keyId !== "string" || !KEY_ID.test(keyId)) return 0;
+    return this.mutate(state => { const before = state.invites.length; state.invites = state.invites.filter(item => item.keyId !== keyId); return before - state.invites.length; });
+  }
+  /** A single-use invite code for one key, valid for seven days. Only its hash is kept.
+   * `replace` cancels the key's earlier open invites in the same change: one live link per person. */
+  async createInvite(keyId: string, options: { replace?: boolean } = {}): Promise<InviteGrant> {
     if (typeof keyId !== "string" || !KEY_ID.test(keyId)) throw new AccessError("invalid_session", "A key ID is required.");
     const code = secret("jbi_"), now = this.now(), expiresAt = new Date(now + INVITE_LIFETIME_MS).toISOString();
     await this.mutate(state => {
-      state.invites = state.invites.filter(item => Date.parse(item.expiresAt) > now);
+      state.invites = state.invites.filter(item => Date.parse(item.expiresAt) > now && !(options.replace && item.keyId === keyId));
       if (state.invites.length >= MAX_INVITES) throw new AccessError("invite_limit", "Too many open invite links; wait for some to expire.");
       state.invites.push({ id: randomUUID(), codeHash: digest(code), keyId, createdAt: new Date(now).toISOString(), expiresAt });
     });
@@ -209,6 +242,43 @@ export class BrowserSessionStore {
       const principal = await input.principal(invite.keyId);
       if (!principal || principal.id !== invite.keyId) return undefined;
       return { ...await this.newSession(state, { keyId: principal.id, role: principal.role, label: input.label, replacing: input.replacing, keyActive: input.keyActive }), principal };
+    });
+  }
+  /** A short-lived, single-use code for the Mac app, bound to an open invite. The invite stays
+   * usable: opening the landing page or failing to launch the app spends nothing. */
+  async createHandoff(code: string): Promise<{ handoff: string; expiresAt: string } | undefined> {
+    if (typeof code !== "string" || !CODE.test(code)) return undefined;
+    const inviteHash = digest(code), now = this.now();
+    if (!(await this.load(true)).state.invites.some(item => item.codeHash === inviteHash && !item.usedAt && Date.parse(item.expiresAt) > now)) return undefined;
+    const handoff = secret("jbh_");
+    return this.mutate(state => {
+      const invite = state.invites.find(item => item.codeHash === inviteHash);
+      if (!invite || invite.usedAt || Date.parse(invite.expiresAt) <= now) return undefined;
+      const expiresAt = new Date(Math.min(now + HANDOFF_LIFETIME_MS, Date.parse(invite.expiresAt))).toISOString();
+      const handoffs = (state.handoffs ?? []).filter(item => Date.parse(item.expiresAt) > now);
+      if (handoffs.length >= MAX_HANDOFFS) throw new AccessError("handoff_limit", "Too many app sign-ins are waiting; try again in a few minutes.");
+      handoffs.push({ id: randomUUID(), codeHash: digest(handoff), inviteHash, expiresAt });
+      state.handoffs = handoffs;
+      return { handoff, expiresAt };
+    });
+  }
+  /** The Mac app exchanges a handoff for an app session. The invite and every handoff for it are spent;
+   * `principal` re-checks the key inside the same locked change. */
+  async redeemHandoff(handoff: string, input: { label: string; principal: (keyId: string) => Promise<Principal | undefined>; keyActive?: (keyId: string) => Promise<boolean> }):
+    Promise<{ secret: string; session: BrowserSession; principal: Principal } | undefined> {
+    if (typeof handoff !== "string" || !HANDOFF.test(handoff)) return undefined;
+    const hash = digest(handoff), now = this.now();
+    if (!(await this.load(true)).state.handoffs?.some(item => item.codeHash === hash && Date.parse(item.expiresAt) > now)) return undefined;
+    return this.mutate(async state => {
+      const grant = state.handoffs?.find(item => item.codeHash === hash);
+      if (!grant || Date.parse(grant.expiresAt) <= now) return undefined;
+      const invite = state.invites.find(item => item.codeHash === grant.inviteHash);
+      state.handoffs = (state.handoffs ?? []).filter(item => item.inviteHash !== grant.inviteHash);
+      if (!invite || invite.usedAt || Date.parse(invite.expiresAt) <= now) return undefined;
+      state.invites = state.invites.filter(item => item !== invite);
+      const principal = await input.principal(invite.keyId);
+      if (!principal || principal.id !== invite.keyId) return undefined;
+      return { ...await this.newSession(state, { keyId: principal.id, role: principal.role, label: input.label, keyActive: input.keyActive, kind: "app" }), principal };
     });
   }
 }
