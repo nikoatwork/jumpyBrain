@@ -2,7 +2,7 @@
 
 One row per reviewed email. Work and verification stay in the linked task; this index prevents repeat triage. [Check routine](../docs/check-feedback.md) · [Residual follow-ups (closed 2026-12-10)](done/2026-12-10_tasks-feedback-follow-ups.md).
 
-Last full live check **2026-12-12T13:19:06.783Z**. Received and non-spam, no date bounds, pagination complete. Scanned 85 messages and excluded two synthetic tests. Matched 82 indexed feedback IDs and reviewed and indexed one new message. Received dates span October 20–December 11, 2026. Spam, trash and blocked mail are outside scope.
+Last full live check **2026-12-15T09:57:20.130Z**. Received and non-spam, no date bounds, pagination complete. Scanned 85 messages and excluded two synthetic tests. All 83 feedback IDs matched the index; no new messages since the December 12 check. Received dates span October 20–December 11, 2026. Spam, trash and blocked mail are outside scope.
 
 - **open**: reviewed; investigation or reproduction remains.
 - **covered**: linked implementation/verification covers the report scope. This does **not** claim release, installation or proof of every historical event.
