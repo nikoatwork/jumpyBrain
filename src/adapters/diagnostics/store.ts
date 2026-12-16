@@ -2,15 +2,19 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, opendir, realpath, unlink } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { createDiagnosticBuffer, diagnosticId, normalizeDiagnosticSnapshot, unavailableDiagnosticSnapshot, sanitizeDiagnosticEvent, type DiagnosticComponent, type DiagnosticSnapshot } from "./events.js";
+import { DIAGNOSTIC_SEGMENT as SEGMENT, LOG_RETENTION_MS } from "../logging/retention.js";
+import { BACKGROUND_OPERATIONS, createDiagnosticBuffer, diagnosticId, normalizeDiagnosticSnapshot, unavailableDiagnosticSnapshot, sanitizeDiagnosticEvent, type DiagnosticComponent, type DiagnosticSnapshot } from "./events.js";
 
-const SEGMENT = /^events-(\d{13})-[a-f0-9]{8}\.jsonl$/;
+const SEGMENT_BYTES = 1024 * 1024, SEGMENT_SPAN_MS = 86_400_000;
+// Two hosts may briefly share a segment during an update; allow their last lines to overlap the cap.
+const SEGMENT_READ_BYTES = SEGMENT_BYTES + 65536;
+const missing = (error: NodeJS.ErrnoException): undefined => { if (error.code !== "ENOENT") throw error; };
 export function newDiagnosticId() { return "d_" + randomBytes(16).toString("hex"); }
 export function createDiagnosticStore(options: { directory: string; component: DiagnosticComponent; now?: () => number; segmentBytes?: number; maxSegments?: number; retentionMs?: number; metadata?: { version?: string; build?: string; runtimeVersion?: string }; append?: (line: string) => Promise<void>; persist?: boolean; createBelow?: string }) {
   const now = options.now ?? Date.now;
-  const segmentBytes = Math.max(2048, Math.min(1024 * 1024, options.segmentBytes ?? 1024 * 1024));
+  const segmentBytes = Math.max(2048, Math.min(SEGMENT_BYTES, options.segmentBytes ?? SEGMENT_BYTES));
   const maximum = Math.max(1, Math.min(10, options.maxSegments ?? 10));
-  const retention = Math.max(1, Math.min(7 * 86400000, options.retentionMs ?? 7 * 86400000));
+  const retention = Math.max(1, Math.min(LOG_RETENTION_MS, options.retentionMs ?? LOG_RETENTION_MS));
   let tail: Promise<void> = Promise.resolve(), queued = 0, failures = 0, dropped = 0, active: string | null = null;
   const session = newDiagnosticId();
   let coalesced = 0;
@@ -50,8 +54,9 @@ export function createDiagnosticStore(options: { directory: string; component: D
     names.sort();
     const files = [];
     for (const name of names) {
-      const info = await lstat(path.join(dir, name));
-      if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.uid !== process.getuid?.() || info.size > 1024 * 1024 || (info.mode & 0o077)) throw new Error("unsafe diagnostic segment");
+      const info = await lstat(path.join(dir, name)).catch(missing);
+      if (!info) continue; // Expired by the daily cleanup or another host meanwhile.
+      if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.uid !== process.getuid?.() || info.size > SEGMENT_READ_BYTES || (info.mode & 0o077)) throw new Error("unsafe diagnostic segment");
       files.push({ name, size: info.size, time: Number(SEGMENT.exec(name)![1]) });
     }
     return files;
@@ -59,11 +64,14 @@ export function createDiagnosticStore(options: { directory: string; component: D
   async function append(line: string) {
     const dir = await directory(); let files = await segments(dir);
     const expired = files.filter((f) => f.time < now() - retention);
-    for (const file of expired) { await unlink(path.join(dir, file.name)); if (active === file.name) active = null; }
+    for (const file of expired) { await unlink(path.join(dir, file.name)).catch(missing); if (active === file.name) active = null; }
     files = files.filter((f) => !expired.includes(f));
-    const current = files.find((f) => f.name === active);
-    if (!current || current.size + Buffer.byteLength(line) > segmentBytes) {
-      while (files.length >= maximum) { const file = files.shift()!; await unlink(path.join(dir, file.name)); }
+    // Continue the newest segment after a restart: a segment per launch would let a
+    // few restarts push out a week of history. A segment covers at most one day.
+    const current = active === null ? files.at(-1) : files.find((f) => f.name === active);
+    if (current) active = current.name;
+    if (!current || current.time > now() || now() - current.time >= SEGMENT_SPAN_MS || current.size + Buffer.byteLength(line) > segmentBytes) {
+      while (files.length >= maximum) { const file = files.shift()!; await unlink(path.join(dir, file.name)).catch(missing); }
       active = `events-${String(now()).padStart(13, "0")}-${randomBytes(4).toString("hex")}.jsonl`;
     }
     const file = await open(path.join(dir, active!), constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
@@ -89,7 +97,7 @@ export function createDiagnosticStore(options: { directory: string; component: D
       if (!event) { dropped++; return; }
       // Repeated healthy background reads should not consume the disk budget
       // ahead of failure evidence. Never sample failures or write outcomes.
-      if (event.severity === "info" && event.outcome === "ok" && ["poll", "document_read", "status"].includes(event.operation)) {
+      if (event.severity === "info" && event.outcome === "ok" && [...BACKGROUND_OPERATIONS, "document_read"].includes(event.operation)) {
         const key = event.operation + ":" + event.code + ":" + event.status, previous = recentSuccess.get(key), elapsed = now() - (previous ?? 0);
         if (previous !== undefined && elapsed >= 0 && elapsed < 30000) { coalesced++; return; }
         recentSuccess.set(key, now());
@@ -105,16 +113,16 @@ export function createDiagnosticStore(options: { directory: string; component: D
     flush,
     async snapshot(): Promise<DiagnosticSnapshot> {
       if (options.persist === false) return { ...memory.snapshot(), coalesced };
-      const settled = await flush(); const buffer = createDiagnosticBuffer(options.component);
+      const settled = await flush(), retained = memory.snapshot(); const buffer = createDiagnosticBuffer(options.component);
       let truncatedBytes = 0, readFailed = !settled;
       try {
         const dir = await directory(); const files = (await segments(dir)).filter((f) => f.time >= now() - retention).slice(-maximum);
-        for (const info of files) {
+        for (const [index, info] of files.entries()) {
           const file = await open(path.join(dir, info.name), constants.O_RDONLY | constants.O_NOFOLLOW);
           try {
             const stat = await file.stat();
-            if (!stat.isFile() || stat.nlink !== 1 || stat.size > 1024 * 1024 || stat.uid !== process.getuid?.() || (stat.mode & 0o077)) throw new Error("unsafe diagnostic read");
-            const size = Math.min(stat.size, 65536), offset = stat.size - size;
+            if (!stat.isFile() || stat.nlink !== 1 || stat.size > SEGMENT_READ_BYTES || stat.uid !== process.getuid?.() || (stat.mode & 0o077)) throw new Error("unsafe diagnostic read");
+            const size = Math.min(stat.size, index === files.length - 1 ? 262144 : 65536), offset = stat.size - size;
             const data = Buffer.alloc(size); const read = await file.read(data, 0, size, offset);
             let text = data.subarray(0, read.bytesRead).toString("utf8");
             if (offset) { const end = text.indexOf("\n"); text = end < 0 ? "" : text.slice(end + 1); truncatedBytes += offset; }
@@ -127,10 +135,10 @@ export function createDiagnosticStore(options: { directory: string; component: D
         }
       } catch { readFailed = true; }
       // Even a denied/full disk retains bounded evidence from the current process.
-      const stored = buffer.snapshot(), recent = memory.snapshot();
-      const identities = new Set(stored.events.map((e) => JSON.stringify(e)));
-      for (const event of recent.events) if (!identities.has(JSON.stringify(event))) buffer.record(event);
-      return { ...buffer.snapshot(), availability: readFailed || failures || dropped ? "degraded" : "available", failures: failures + Number(readFailed), dropped: dropped + recent.dropped + buffer.snapshot().dropped, truncatedBytes, coalesced };
+      const identities = new Set(buffer.events().map((e) => JSON.stringify(e)));
+      for (const event of memory.events()) if (!identities.has(JSON.stringify(event))) buffer.record(event);
+      const snapshot = buffer.snapshot();
+      return { ...snapshot, availability: readFailed || failures || dropped ? "degraded" : "available", failures: failures + Number(readFailed), dropped: dropped + retained.dropped + snapshot.dropped, truncatedBytes, coalesced };
     },
   };
 }
@@ -153,7 +161,7 @@ export async function readNativeDiagnosticSnapshot(filePath: string): Promise<Di
     // Schema normalization is shared; native freshness and degradation remain local.
     const { coalesced, ...snapshot } = normalizeDiagnosticSnapshot({ ...unavailable,
       events: packet.events, dropped: packet.dropped }, 64);
-    snapshot.events = snapshot.events.filter((event) => Date.parse(event.at) >= Date.now() - 7 * 86400000);
+    snapshot.events = snapshot.events.filter((event) => Date.parse(event.at) >= Date.now() - LOG_RETENTION_MS);
     snapshot.failures = Number(snapshot.events.length !== packet.events.length);
     snapshot.availability = snapshot.failures ? "degraded" : "available";
     return snapshot;

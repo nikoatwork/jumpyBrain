@@ -1,6 +1,7 @@
 import { constants } from "node:fs";
 import { mkdir, lstat, open, readdir, unlink, rename } from "node:fs/promises";
 import path from "node:path";
+import { LOG_RETENTION_MS } from "./retention.js";
 
 export type LogLevel = "info" | "warn" | "error";
 
@@ -85,6 +86,7 @@ function safeName(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9_.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "log";
 }
 
+const missing = (error: NodeJS.ErrnoException): undefined => { if (error.code !== "ENOENT") throw error; };
 async function appendLine(file: string, line: string): Promise<void> {
   const dir = path.dirname(file), parent = path.dirname(dir);
   // Never recreate a deleted memory root (`<root>/.jumpybrain/logs/x.log`).
@@ -97,10 +99,11 @@ async function appendLine(file: string, line: string): Promise<void> {
   const managed = (await readdir(dir)).filter((name) => name.startsWith(prefix) && /^\d{4}-\d{2}-\d{2}\.log(?:\.previous)?$/.test(name.slice(prefix.length))).sort();
   let total = 0;
   for (const name of managed.reverse()) {
-    const target = path.join(dir, name), info = await lstat(target);
+    const target = path.join(dir, name), info = await lstat(target).catch(missing);
+    if (!info) continue; // Expired by the daily cleanup meanwhile.
     if (!info.isFile() || info.nlink !== 1) throw new Error("unsafe log file");
     total += info.size;
-    if (name !== path.basename(file) && (total > 9 * 1024 * 1024 || Date.now() - info.mtimeMs > 7 * 86400000)) await unlink(target);
+    if (name !== path.basename(file) && (total > 9 * 1024 * 1024 || Date.now() - info.mtimeMs > LOG_RETENTION_MS)) await unlink(target).catch(missing);
   }
   try {
     const info = await lstat(file);

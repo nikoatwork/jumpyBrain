@@ -314,14 +314,38 @@ final class Companion: NSObject, NSApplicationDelegate {
     }
 
     private func prepareLog() {
-        let fd = Darwin.open(logURL.path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600)
+        let fd = Darwin.open(logURL.path, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { return }
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
               info.st_uid == getuid(), info.st_nlink == 1 else { Darwin.close(fd); return }
         _ = fchmod(fd, 0o600)
-        if info.st_size > 262144 { _ = ftruncate(fd, 0) }
+        let idle = Date().timeIntervalSince1970 - Double(info.st_mtimespec.tv_sec)
+        if info.st_size > 262144 || idle > 7 * 86400 { _ = ftruncate(fd, 0) } else { expireLogLines(fd) }
         output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    // This log is bounded by size, but short entries could otherwise stay for years.
+    // Keep everything from the first entry of the last seven days; lines without a
+    // date belong to the entry before them. Runs before the log has other writers.
+    private func expireLogLines(_ fd: Int32) {
+        var data = Data(count: 262144)
+        let size = data.withUnsafeMutableBytes { Darwin.pread(fd, $0.baseAddress, $0.count, 0) }
+        guard size > 0 else { return }
+        data = data.prefix(size)
+        let formatter = ISO8601DateFormatter(), cutoff = Date().addingTimeInterval(-7 * 86400)
+        var start = data.startIndex, expired = false
+        while start < data.endIndex {
+            let end = data[start...].firstIndex(of: 10) ?? data.endIndex
+            if let stamp = String(data: data[start..<min(end, start + 20)], encoding: .utf8), let date = formatter.date(from: stamp) {
+                if date >= cutoff { break }
+                expired = true
+            }
+            start = end < data.endIndex ? data.index(after: end) : data.endIndex
+        }
+        guard expired, ftruncate(fd, 0) == 0, start < data.endIndex else { return }
+        let kept = Data(data[start...])
+        _ = kept.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, kept.count) }
     }
 
     private func appendPrivateLog(_ data: Data) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chmod, lstat, mkdtemp, mkdir, readdir, readFile, writeFile, rm, realpath, stat } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, mkdir, readdir, readFile, writeFile, rm, realpath, stat, utimes } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -80,7 +80,7 @@ test('local support export correlates gateway/server failures, strips private da
   const exported = await (await f.native('/companion/diagnostics')).json();
   assert.equal(exported.schema, 1); assert.match(exported.runtime.build, /^[a-f0-9]{16}$/);
   const events = exported.sources.flatMap((s) => s.events);
-  assert.ok(events.some((e) => e.component === 'gateway' && e.request === request && e.code === 'conflict'));
+  assert.equal(events.filter((e) => e.component === 'gateway' && e.request === request && e.code === 'conflict').length, 1, 'a forwarded request is recorded once');
   assert.ok(events.some((e) => e.component === 'server' && e.request === request && e.code === 'conflict'));
   assert.ok(events.some((e) => e.component === 'native' && e.code === 'bridge_lost'));
   assert.ok(events.some((e) => e.component === 'electron' && e.code === 'crashed'));
@@ -321,6 +321,40 @@ test('gateway never follows redirects or exposes target credentials; a missing a
   assert.ok(!(await response.text()).includes('private-redirect-key'));
   f.keys.clear(); const missing = await f.memory('recent'); assert.equal(missing.status, 503);
   assert.equal((await missing.json()).error.code, 'credential_unavailable');
+});
+
+test('a quitting app closing its pipe is not a lost bridge; a gateway left running without one is', async () => {
+  for (const [quits, expected] of [[true, []], [false, ['bridge_lost']]]) {
+    const input = new PassThrough(), reported = [];
+    const native = nativeCredentials(input, new PassThrough(), { lostAfterMs: 30 });
+    native.setDiagnosticReporter((event) => reported.push(event.code));
+    input.end(); await pause(5);
+    await assert.rejects(native.selectFolder(), { code: 'credential_unavailable' });
+    if (quits) native.expectClose();
+    await pause(60); assert.deepEqual(reported, expected); native.close();
+  }
+  const input = new PassThrough(), reported = [], native = nativeCredentials(input, new PassThrough());
+  native.setDiagnosticReporter((event) => reported.push(event.code));
+  input.write('not json\n'); await pause(5); assert.deepEqual(reported, ['bridge_lost'], 'a broken pipe is reported at once'); native.close();
+});
+
+test('the app expires logs of every known local brain and keeps Electron history out of its own folder', async (t) => {
+  const old = new Date(Date.now() - 8 * 86400000), stale = async (root) => {
+    const file = path.join(root, '.jumpybrain', 'logs', 'server-2026-07-10.log');
+    await mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); await writeFile(file, 'x', { mode: 0o600 }); await utimes(file, old, old); return file;
+  };
+  const f = await fixture(t);
+  await f.save({ name: 'Never opened', kind: 'local', root: f.roots[1] });
+  const unopened = await stale(f.roots[1]);
+  const second = await startCompanionGateway({ runtimeRoot, directory: f.directory, initialRoot: f.roots[0], port: 0, controlKey, credentials: f.credentials, identityFile: path.join(f.temporary, 'identity.json') });
+  try { for (let i = 0; i < 200 && await readFile(unopened).then(() => true, () => false); i++) await pause(10); await assert.rejects(readFile(unopened), { code: 'ENOENT' }); }
+  finally { await second.close(); }
+  await f.native('/companion/diagnostics', { events: [{ at: new Date().toISOString(), component: 'electron', operation: 'startup', severity: 'info', outcome: 'ok', code: 'none' }] });
+  // Electron sends its whole history each time: a group that grew replaces its earlier count.
+  for (const count of [121, 122]) await f.native('/companion/diagnostics', { events: [{ at: new Date().toISOString(), component: 'electron', operation: 'renderer', severity: 'warn', outcome: 'failed', code: 'load_failed', count }] });
+  const sources = (await (await f.native('/companion/diagnostics')).json()).sources;
+  assert.deepEqual(sources.find((s) => s.component === 'electron').events.map((e) => e.count), [122]);
+  await assert.rejects(readFile(path.join(f.directory, 'diagnostics', 'electron')), { code: 'ENOENT' });
 });
 
 test('native pipe RPC only selects folders, correlates responses and fails closed on unknown frames', async () => {

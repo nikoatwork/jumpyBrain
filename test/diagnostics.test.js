@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import path from 'node:path';
 import os from 'node:os';
-import { mkdtemp, realpath, mkdir, readFile, writeFile, readdir, stat, symlink, link, chmod, rm } from 'node:fs/promises';
-import { sanitizeDiagnosticEvent, createDiagnosticBuffer, supportReport, diagnosticCode } from '../dist/adapters/diagnostics/events.js';
+import { mkdtemp, realpath, mkdir, readFile, writeFile, readdir, stat, symlink, link, chmod, rm, utimes } from 'node:fs/promises';
+import { sanitizeDiagnosticEvent, createDiagnosticBuffer, groupDiagnosticEvents, supportReport, diagnosticCode, diagnosticOperation, liveDiagnosticOperation, responseDiagnosticCode } from '../dist/adapters/diagnostics/events.js';
 import { createDiagnosticStore, readNativeDiagnosticSnapshot, newDiagnosticId } from '../dist/adapters/diagnostics/store.js';
 import { collectSupportDiagnostics } from '../dist/app/diagnostics/index.js';
 import { createFeedbackDiagnostics, feedbackEmailDraft, MAX_FEEDBACK_BYTES } from '../dist/adapters/http-server/feedback.js';
 import { createFileLogger, formatLogLine } from '../dist/adapters/logging/index.js';
-import { diagnosticServerLogger, diagnosticRequestContext } from '../dist/adapters/diagnostics/server-logging.js';
+import { expireAppLogs, expireMemoryLogs, startLogRetention } from '../dist/adapters/logging/retention.js';
+import { diagnosticServerLogger, diagnosticRequestContext, logLiveFailure } from '../dist/adapters/diagnostics/server-logging.js';
 
 const at = '2026-10-16T12:00:00.000Z';
 const event = (fields = {}) => ({ schema: 1, at, component: 'browser', operation: 'document_write', severity: 'warn', outcome: 'failed', code: 'conflict', ...fields });
@@ -46,6 +47,7 @@ test('failure evidence survives successful polling storms and report references 
   const buffer = createDiagnosticBuffer('browser', 10), request = newDiagnosticId();
   buffer.record(event({ request }));
   for (let i = 0; i < 100; i++) buffer.record(event({ operation: 'poll', severity: 'info', outcome: 'ok', code: 'none' }));
+  for (let i = 0; i < 20; i++) buffer.record(event({ operation: 'search', severity: 'info', outcome: 'ok', code: 'none' }));
   const snapshot = buffer.snapshot();
   assert.equal(snapshot.events.length, 10); assert.ok(snapshot.dropped > 0);
   assert.ok(snapshot.events.some((e) => e.code === 'conflict'));
@@ -207,4 +209,134 @@ test('root-anchored diagnostics and text logs never recreate a deleted memory ro
   logger.info('after_delete'); await logger.flush?.();
   await new Promise(resolve => setTimeout(resolve, 50));
   await assert.rejects(stat(root), { code: 'ENOENT' });
+});
+
+const DAY = 86400000;
+const later = (ms) => new Date(Date.parse(at) + ms).toISOString();
+
+test('an old outage cannot push out the minutes before a report', () => {
+  // The December 11 report: long connection loss, then a normal quarter of an hour, then the problem.
+  const gateway = createDiagnosticBuffer('gateway'), offline = { component: 'gateway', operation: 'status', code: 'offline' };
+  for (let i = 0; i < 2000; i++) gateway.record(event({ ...offline, at: later(i * 3000), durationMs: i === 7 ? 4001 : 3 }));
+  const end = 2000 * 3000 + 900000;
+  const actions = ['drawing_list', 'drawing_open', 'drawing_rename', 'document_read', 'search', 'drawing_read'];
+  for (let i = 0; i < 60; i++) gateway.record(event({ component: 'gateway', operation: actions[i % actions.length], severity: 'info', outcome: 'ok', code: 'none', status: 200, at: later(end - 60000 + i * 1000) }));
+  const report = supportReport([gateway.snapshot()], 21000);
+  assert.ok(Buffer.byteLength(JSON.stringify(report)) <= 21000);
+  assert.equal(report.events.filter((e) => e.at >= later(end - 60000)).length, 60, 'every action of the last minute is kept');
+  const outage = report.events.filter((e) => e.code === 'offline');
+  assert.equal(outage.length, 1, 'one outage is one entry'); assert.ok(outage[0].count > 600); assert.ok(outage[0].since < outage[0].at);
+  assert.equal(outage[0].request, undefined);
+});
+
+test('distinct failures fill the rest of a report without using the share reserved for recent events', () => {
+  const codes = ['conflict', 'timeout', 'offline', 'not_found', 'forbidden'], buffer = createDiagnosticBuffer('browser');
+  // Too far apart to group, so each stays a separate entry.
+  for (let i = 0; i < 400; i++) buffer.record(event({ code: codes[i % codes.length], at: later(i * 60000) }));
+  const end = 400 * 60000 + 3600000;
+  for (let i = 0; i < 30; i++) buffer.record(event({ operation: 'drawing_open', severity: 'info', outcome: 'ok', code: 'none', at: later(end + i) }));
+  const report = supportReport([buffer.snapshot()], 21000);
+  assert.equal(report.events.filter((e) => e.operation === 'drawing_open').length, 30);
+  assert.ok(report.events.filter((e) => e.outcome === 'failed').length > 20);
+  assert.ok(report.sources[0].dropped > 0);
+});
+
+test('a flood of one failure costs its own oldest entries, and merging groups keeps the earliest start', () => {
+  const buffer = createDiagnosticBuffer('browser');
+  buffer.record(event({ operation: 'drawing_open', code: 'drawing_missing' }));
+  for (let i = 0; i < 2000; i++) buffer.record(event({ operation: 'status', code: 'offline' }));
+  assert.ok(buffer.snapshot().events.some((e) => e.code === 'drawing_missing'));
+  const time = (minute) => `2026-10-16T12:0${minute}:00.000Z`;
+  const [group] = groupDiagnosticEvents([event({ at: time(4), since: time(3), count: 2 }), event({ at: time(5), since: time(1), count: 3 })]);
+  assert.deepEqual([group.since, group.at, group.count], [time(1), time(5), 5]);
+});
+
+test('repeats group only within one session and two minutes, and never merge single actions', () => {
+  const session = newDiagnosticId(), other = newDiagnosticId();
+  const inputs = [event({ session }), event({ session, at: later(1000) }), event({ session: other, at: later(1500) }), event({ session, at: later(400000) }),
+    ...[0, 1].map((i) => event({ session, operation: 'create', severity: 'info', outcome: 'ok', code: 'saved', at: later(2000 + i) }))];
+  const report = supportReport([{ component: 'browser', availability: 'available', events: inputs, dropped: 0, failures: 0, truncatedBytes: 0 }]);
+  assert.deepEqual(report.events.filter((e) => e.code === 'conflict').map((e) => e.count ?? 1).sort(), [1, 1, 2]);
+  assert.equal(report.events.filter((e) => e.code === 'saved').length, 2);
+  assert.equal(sanitizeDiagnosticEvent(event({ count: 'private', since: 'private' })).count, undefined);
+});
+
+test('drawing and live requests are named by purpose, with their static error code and never their content', () => {
+  const operation = (method, url) => diagnosticOperation(url, method);
+  assert.equal(operation('GET', '/memories/all/drawings'), 'drawing_list'); assert.equal(operation('POST', '/memories/all/drawings'), 'drawing_create');
+  assert.equal(operation('GET', '/memories/all/drawings/private'), 'drawing_read'); assert.equal(operation('PUT', '/memories/all/drawings/private'), 'drawing_write');
+  assert.equal(operation('PATCH', '/memories/all/drawings/private'), 'drawing_rename'); assert.equal(operation('DELETE', '/memories/all/drawings/private'), 'drawing_delete');
+  assert.equal(liveDiagnosticOperation('drawing.open'), 'drawing_open'); assert.equal(liveDiagnosticOperation('private method'), 'live_session'); assert.equal(liveDiagnosticOperation('constructor'), 'live_session');
+  assert.equal(responseDiagnosticCode(409, '{"error":{"code":"drawing_conflict","message":"private"}}'), 'drawing_conflict');
+  assert.equal(responseDiagnosticCode(400, '{"error":{"code":"private"}}'), 'rejected'); assert.equal(responseDiagnosticCode(503, 'private'), 'unavailable'); assert.equal(responseDiagnosticCode(200, '{}'), 'none');
+  const log = createFeedbackDiagnostics(() => new Date(at));
+  log.live({ method: 'drawing.open', code: 'invalid_request', durationMs: 4 }); log.live({ method: 'drawing.open', durationMs: 40 });
+  log.live({ method: 'drawing.update', durationMs: 4 }); log.live({ method: 'drawing.pointer', code: 'drawing_not_open' }); log.live({ method: 'edit', code: 'private note text' });
+  const events = JSON.parse(log.snapshot({ view: 'drawing', connection: 'connected', companion: true }, '')).events;
+  assert.ok(events.some((e) => e.operation === 'drawing_open' && e.code === 'invalid_request')); assert.ok(events.some((e) => e.operation === 'drawing_open' && e.outcome === 'ok'));
+  assert.equal(events.length, 3); assert.doesNotMatch(JSON.stringify(events), /private/);
+});
+
+test('restarts continue the current segment, so a few launches cannot push out a week of history', async (t) => {
+  const root = await fixture(t), directory = path.join(root, 'store'); let time = Date.now();
+  const start = async (code = 'none') => {
+    const store = createDiagnosticStore({ directory, component: 'gateway', now: () => time });
+    store.record({ operation: 'startup', severity: code === 'none' ? 'info' : 'warn', outcome: code === 'none' ? 'ok' : 'failed', code }); await store.flush(2000); return store;
+  };
+  await start('native_start_failed');
+  for (let i = 0; i < 25; i++) { time += 1000; await start(); }
+  assert.equal((await readdir(directory)).length, 1);
+  for (let day = 0; day < 5; day++) { time += DAY; await start(); }
+  assert.equal((await readdir(directory)).length, 6, 'a segment covers at most a day');
+  const snapshot = await (await start()).snapshot();
+  assert.ok(snapshot.events.some((e) => e.code === 'native_start_failed')); assert.equal(snapshot.availability, 'available');
+  time += 3 * DAY; const store = await start();
+  assert.ok(!(await store.snapshot()).events.some((e) => e.code === 'native_start_failed'), 'the oldest day expired');
+});
+
+test('expired logs are deleted even when their writer never runs again; everything else stays', async (t) => {
+  const base = await fixture(t), root = path.join(base, 'brain'), logs = path.join(root, '.jumpybrain', 'logs');
+  const old = new Date(Date.now() - 8 * DAY), put = async (file, stale = true) => { await mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); await writeFile(file, 'x', { mode: 0o600 }); if (stale) await utimes(file, old, old); };
+  const segment = (component) => path.join(component, 'events-1792152000000-aaaaaaaa.jsonl');
+  const gone = [path.join(logs, 'server-2026-07-10.log'), path.join(logs, 'server-2026-07-10.log.previous'), segment(path.join(logs, 'diagnostics'))], backend = path.join(root, '.jumpybrain', 'backend', 'backend.log');
+  const kept = [path.join(logs, 'notes.log'), path.join(logs, 'mine-2026-07-10.log'), path.join(logs, 'server-2026-07-10.md'), path.join(root, 'notes', 'server-2026-07-10.log'), path.join(root, '.jumpybrain', 'index.json')];
+  for (const file of [...gone, ...kept]) await put(file);
+  await put(path.join(logs, 'server-2026-12-16.log'), false); await put(backend);
+  await put(path.join(base, 'outside.log')); await symlink(path.join(base, 'outside.log'), path.join(logs, 'server-2026-07-11.log')); await link(path.join(base, 'outside.log'), path.join(logs, 'server-2026-07-12.log'));
+  assert.equal(await expireMemoryLogs(root), 4); assert.equal((await stat(backend)).size, 0, 'a running backend keeps its open log file');
+  for (const file of gone) await assert.rejects(stat(file), { code: 'ENOENT' });
+  for (const file of [...kept, path.join(logs, 'server-2026-12-16.log'), path.join(logs, 'server-2026-07-11.log'), path.join(logs, 'server-2026-07-12.log')]) await stat(file);
+  // A linked log folder is never followed, and a missing brain is never created.
+  await mkdir(path.join(base, 'linked', '.jumpybrain'), { recursive: true }); await put(path.join(base, 'elsewhere', 'server-2026-07-10.log'));
+  await symlink(path.join(base, 'elsewhere'), path.join(base, 'linked', '.jumpybrain', 'logs'));
+  assert.equal(await expireMemoryLogs(path.join(base, 'linked')), 0); await stat(path.join(base, 'elsewhere', 'server-2026-07-10.log'));
+  assert.equal(await expireMemoryLogs(path.join(base, 'absent')), 0); await assert.rejects(stat(path.join(base, 'absent')), { code: 'ENOENT' });
+
+  const app = path.join(base, 'app'), update = path.join(app, 'update-51F0E424-85B9-4E0B-9636-7F0A25AD9BA8'), busy = path.join(app, 'update-6E17F20F-61C5-4224-AB75-9CA09026B011');
+  for (const file of [segment(path.join(app, 'diagnostics', 'gateway')), segment(path.join(app, 'diagnostics', 'electron')), path.join(app, 'companion.log'), path.join(app, 'connections.json'), path.join(update, 'update.log'), path.join(update, 'launcher.log'), path.join(update, 'result.json'), path.join(busy, 'update.log'), path.join(busy, 'keep.bin')]) await put(file);
+  assert.equal(await expireAppLogs(app), 6);
+  assert.deepEqual((await readdir(app)).sort(), ['connections.json', 'diagnostics', path.basename(update), path.basename(busy)].sort());
+  assert.deepEqual(await readdir(update), ['result.json']); assert.deepEqual(await readdir(busy), ['keep.bin']);
+});
+
+test('log retention repeats while the host runs, survives failures and stops with it', async () => {
+  let runs = 0; const retention = startLogRetention(async () => { runs++; throw new Error('private'); }, 5);
+  await new Promise((resolve) => setTimeout(resolve, 60)); await retention.stop();
+  const stopped = runs; assert.ok(stopped > 1); await new Promise((resolve) => setTimeout(resolve, 20)); assert.equal(runs, stopped);
+});
+
+test('the text log keeps one healthy status line a minute, every failure, and live failures by purpose only', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(at) });
+  const lines = [], write = (level) => (name, details) => lines.push({ level, name, ...details });
+  const base = { log() {}, info: write('info'), warn: write('warn'), error: write('error') };
+  const store = createDiagnosticStore({ directory: '/unused', component: 'server', persist: false });
+  const logger = diagnosticServerLogger(base, store), status = (code = 200) => logger.info('http_request', { method: 'GET', path: '/memories/all/status', status: code });
+  for (let i = 0; i < 20; i++) status(); status(503);
+  logger.info('http_request', { method: 'GET', path: '/memories/all/documents/a', status: 200 });
+  assert.deepEqual(lines.map((line) => line.status), [200, 503, 200]);
+  t.mock.timers.tick(60000); status(); assert.equal(lines.at(-1).repeats, 19);
+  logLiveFailure(base, store, { method: 'drawing.open', code: 'drawing_missing', durationMs: 3 });
+  logLiveFailure(base, store, { method: 'private method', code: 'private code', durationMs: 3 });
+  logLiveFailure(base, store, { method: 'drawing.pointer', code: 'drawing_not_open', durationMs: 3 });
+  assert.deepEqual(lines.slice(-2).map((line) => [line.name, line.operation, line.error_code]), [['live_request', 'drawing_open', 'drawing_missing'], ['live_request', 'live_session', 'unknown']]);
 });

@@ -68,6 +68,11 @@ test('a reader key reads history/recovery through the bridge while every write a
   const recovery=current.recovery,read=await f.rpc('recovery.read',{recoveryId:recovery.recoveryId,expectedBaseHash:recovery.baseContentHash,expectedExternalHash:recovery.externalContentHash,format:'editable'});assert.equal(read.ok,true);assert.equal(read.result.base.body,'base\n');assert.equal(read.result.external.body,'external replacement\n');
   for(const method of ['redo','resync','edit','title','undo','stream.start','stream.chunk','stream.finish','stream.cancel'])assert.equal((await f.rpc(method,{epoch:current.epoch,baseRevision:current.revision,operationId:'denied'})).error.code,'read_only',method);
   assert.equal((await f.rpc('admin.read-everything')).error.code,'unknown_method');
+  assert.equal((await f.rpc('drawing.open',{name:'Missing'})).error.code,'drawing_missing');
+  // Refused by the gateway or by the brain, a live failure reaches the gateway's support log without the method text.
+  const failures=(await f.gateway.diagnostics.snapshot()).events.filter(event=>event.outcome==='failed').map(event=>event.operation+':'+event.code);
+  for(const expected of ['live_edit:read_only','live_stream:read_only','live_session:unknown_method','drawing_open:drawing_missing'])assert.ok(failures.includes(expected),expected);
+  assert.doesNotMatch(JSON.stringify(failures),/admin|Missing/);
   assert.equal((await f.rpc('history.read',{clientId:'different-tab',epoch:base.epoch,fromRevision:0})).error.code,'document_not_open');
   assert.equal(f.gateway.coordinator.inFlight,0);
   assert.equal(await readFile(f.file,'utf8'),content('external replacement\n'),'the reader changed nothing');
@@ -123,14 +128,14 @@ test('a revoked key loses its live session; a replaced key restarts tabs under t
   await until(async()=>(await readFile(f.file,'utf8')).endsWith('\nPAbase\n'));
   assert.equal(f.gateway.coordinator.inFlight,0);
 });
-async function controlled(t,{holdHello=false,failDestination=false,principal={id:'fixture',role:'writer'}}={}){
+async function controlled(t,{holdHello=false,failDestination=false,principal={id:'fixture',role:'writer'},report}={}){
   const upstream=createServer((_req,res)=>res.end()),wss=new WebSocketServer({server:upstream}),received=[];
   wss.on('connection',ws=>ws.on('message',raw=>{const packet=JSON.parse(raw.toString());received.push({ws,packet});if(packet.method==='hello'&&!holdHello)ws.send(JSON.stringify({id:packet.id,ok:true,result:{protocol:2,...(principal?{principal}:{})}}));}));
   upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
   const coordinator=new SwitchCoordinator({timeoutMs:200}),generation=coordinator.generation;coordinator.register('tab',generation);
   const server=createServer((_req,res)=>res.end());let origin, current=true;
   const dest={url:`http://127.0.0.1:${upstream.address().port}`,key:randomBytes(16).toString('hex')};
-  const bridge=attachCompanionLive({server,authenticate:request=>{if(request.headers['x-test-session']!=='authorized')throw new Error('Denied');},coordinator,active:()=>({id:'fixture',kind:'remote'}),roleCapabilities,destination:async()=>{if(failDestination)throw new Error('Injected destination failure');return dest;},destinationCurrent:()=>current,origin:()=>origin});
+  const bridge=attachCompanionLive({server,authenticate:request=>{if(request.headers['x-test-session']!=='authorized')throw new Error('Denied');},coordinator,active:()=>({id:'fixture',kind:'remote'}),roleCapabilities,destination:async()=>{if(failDestination)throw new Error('Injected destination failure');return dest;},destinationCurrent:()=>current,origin:()=>origin,report});
   server.listen(0,'127.0.0.1');await once(server,'listening');origin=`http://127.0.0.1:${server.address().port}`;
   const client=await socket(origin.replace(/^http/,'ws')+'/ws',{origin,headers:{'x-test-session':'authorized'}});
   const hello=()=>client.rpc('hello',{protocol:2,token:'companion-session',generation,tabId:'tab'});
@@ -142,6 +147,14 @@ test('a dispatched write stays in the switch barrier until its acknowledgement',
   const f=await controlled(t);assert.equal((await f.hello()).ok,true);const writing=f.client.rpc('redo',{documentId,clientId:'editor',epoch:'fixture',operationId:'redo'});await until(()=>f.received.some(entry=>entry.packet.method==='redo'));assert.equal(f.coordinator.inFlight,1);
   let activated=false;const switching=f.coordinator.switch('next',async()=>{activated=true;});f.coordinator.acknowledge('tab',f.coordinator.pending.id,true);await new Promise(resolve=>setTimeout(resolve,20));assert.equal(activated,false);
   const held=f.received.find(entry=>entry.packet.method==='redo');held.ws.send(JSON.stringify({id:held.packet.id,ok:true,result:{saved:true}}));assert.equal((await writing).ok,true);await switching;assert.equal(activated,true);assert.equal(f.coordinator.inFlight,0);
+});
+
+test('a brain lost during a write is reported with the change whose result is unknown',async t=>{
+  const reports=[],f=await controlled(t,{report:({method,code})=>reports.push(method+':'+code)});assert.equal((await f.hello()).ok,true);
+  const writing=f.client.rpc('redo',{documentId,clientId:'editor',epoch:'fixture',operationId:'lost'});writing.catch(()=>{});
+  await until(()=>f.received.some(entry=>entry.packet.method==='redo'));
+  f.received.find(entry=>entry.packet.method==='redo').ws.terminate();
+  await assert.rejects(writing);assert.deepEqual(reports,['hello:offline','redo:unconfirmed']);
 });
 
 test('a bridge built without the role table refuses every write',async t=>{

@@ -11,6 +11,7 @@ import http, { type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { HTTP_MEMORY_ROUTES } from "../http-protocol.js";
 import { createFileLogger, type FileLogger } from "../logging/index.js";
+import { expireMemoryLogs, startLogRetention } from "../logging/retention.js";
 import { createRemoteIndexRunner, startRemoteAutoIndexer, type RemoteAutoIndexer, type RemoteIndexRunner } from "../../app/server-memory/auto-index.js";
 import { prewarmSmartSearch, retainWarmSmartSearch } from "../../app/server-memory/index.js";
 import { isDrawingStaticPath } from "./drawing-assets.js";
@@ -19,7 +20,7 @@ import { RESPONSE_ERROR_CODE, errorResponse, routeRequest, writeJson, parseJsonB
 import path from "node:path";
 import { createDiagnosticStore, newDiagnosticId, type DiagnosticStore } from "../diagnostics/store.js";
 import { diagnosticId } from "../diagnostics/events.js";
-import { diagnosticRequestContext, diagnosticServerLogger } from "../diagnostics/server-logging.js";
+import { diagnosticRequestContext, diagnosticServerLogger, logLiveFailure } from "../diagnostics/server-logging.js";
 import { readDiagnosticBuildInfo } from "../diagnostics/build-info.js";
 import { createFeedbackForwarder, createFeedbackHandler, type FeedbackSender } from "./feedback-delivery.js";
 
@@ -75,7 +76,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
   if (basePath && !/^(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+$/.test(basePath)) throw new Error("Server base path must be plain segments such as /sherpa.");
 
   const diagnostics = options.diagnostics ?? createDiagnosticStore({ directory: path.join(root, ".jumpybrain", "logs", "diagnostics"), createBelow: root, component: "server", persist: options.logger === undefined, metadata: readDiagnosticBuildInfo() });
-  const logger = diagnosticServerLogger(options.logger ?? createFileLogger({ root, name: "server" }), diagnostics);
+  const textLogger = options.logger ?? createFileLogger({ root, name: "server" });
+  const logger = diagnosticServerLogger(textLogger, diagnostics);
   diagnostics.record({ operation: "startup", severity: "info", outcome: "ok", code: "none" });
   const indexRunner = options.indexRunner ?? createRemoteIndexRunner({
     root,
@@ -91,7 +93,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
 
   const access = options.accessStore ?? new AccessStore(root, { bootstrapKeys: apiKeys, ...(options.localOwnerToken && options.backendControl ? {bootstrapOwner: {token: options.localOwnerToken, id: "local-owner:" + options.backendControl.rootId}} : {}) });
   const collaboration = createCollaborationHub({root, enqueueWrite, onWrite: options.onMemoryWrite});
-  const drawings = createDrawingHub({root, enqueueWrite});
+  const drawings = createDrawingHub({root, enqueueWrite, onSaveFailure: (code, durationMs) => logLiveFailure(textLogger, diagnostics, {method: "drawing.saved", code, durationMs})});
   const sessions = new BrowserSessionStore(root, {now: options.now});
   const activity = new ActivityStore(root, {now: options.now});
   // A Mac app signed in from an invite holds an app session secret (jbs_) and sends it as its bearer token.
@@ -431,7 +433,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
       }
     }
   }));
-  const live = createLiveServer({server, hub: collaboration, drawings, authenticate, sessionToken: browserCredential, authenticateSession: authenticateBrowser, principalActive: keyActive, brainId: createHash("sha256").update(cookieRoot).digest("hex")});
+  const live = createLiveServer({server, hub: collaboration, drawings, authenticate, sessionToken: browserCredential, authenticateSession: authenticateBrowser, principalActive: keyActive, brainId: createHash("sha256").update(cookieRoot).digest("hex"),
+    onFailure: failure => logLiveFailure(textLogger, diagnostics, failure)});
   // Finite body receipt, separate from the backend operation deadline.
   server.requestTimeout = 30_000;
   server.headersTimeout = 30_000;
@@ -463,6 +466,8 @@ export async function startJumpyBrainHttpServer(options: JumpyBrainHttpServerOpt
   const logger = options.logger ?? createFileLogger({ root, name: "server" });
   const diagnostics = options.diagnostics ?? createDiagnosticStore({ directory: path.join(root, ".jumpybrain", "logs", "diagnostics"), createBelow: root, component: "server", persist: options.logger === undefined, metadata: readDiagnosticBuildInfo() });
   const indexLogger = diagnosticServerLogger(logger, diagnostics);
+  // Only a server that writes its own log files expires them; embedders own theirs.
+  const retention = options.logger === undefined ? startLogRetention(() => expireMemoryLogs(root)) : undefined;
   const indexRunner = options.indexRunner ?? createRemoteIndexRunner({
     root,
     timeoutMs: options.indexTimeoutMs,
@@ -494,7 +499,7 @@ export async function startJumpyBrainHttpServer(options: JumpyBrainHttpServerOpt
   let releaseWarm: (() => Promise<void>) | undefined;
   const closeServer = server.close.bind(server);
   server.close = ((callback?: (error?: Error) => void) => {
-    autoIndex?.stop();
+    autoIndex?.stop(); void retention?.stop();
     // After in-flight work drains, stop warm search workers this host owns.
     return closeServer(error => { const release = releaseWarm; releaseWarm = undefined; void (release?.() ?? Promise.resolve()).then(() => callback?.(error), () => callback?.(error)); });
   }) as typeof server.close;
@@ -506,7 +511,7 @@ export async function startJumpyBrainHttpServer(options: JumpyBrainHttpServerOpt
       resolve();
     });
   }); } catch (error) {
-    autoIndex?.stop();
+    autoIndex?.stop(); void retention?.stop();
     await indexRunner.stop?.();
     throw error;
   }

@@ -23,6 +23,8 @@ export interface DrawingHubOptions {
   flushMaxMs?: number;
   /** How often an open room looks for external edits of its file; 0 disables. */
   observeIntervalMs?: number;
+  /** A failed write back to the file, also when nobody has the drawing open any more: static code only. */
+  onSaveFailure?: (code: string, durationMs: number) => void;
 }
 /** A stamp no file has: after our own write, the next check reads the file once (null would mean missing). */
 const UNOBSERVED = 'unobserved';
@@ -162,6 +164,7 @@ export function createDrawingHub(options: DrawingHubOptions) {
     return serial(room, async () => {
       clearTimeout(room.quiet); clearTimeout(room.max); room.quiet = room.max = undefined;
       if (room.gone || !room.dirty) return null;
+      const started = performance.now();
       for (let attempt = 0; ; attempt++) {
         const next = scene(room), seq = room.seq;
         room.dirty = false;
@@ -177,6 +180,7 @@ export function createDrawingHub(options: DrawingHubOptions) {
           room.dirty = true; room.failure = error as Error;
           const code = (error as DrawingError).code;
           if (code === 'drawing_conflict' && attempt === 0 && await absorb(room)) continue;
+          if (!room.gone) options.onSaveFailure?.(code ?? 'drawing_failed', performance.now() - started);
           if (code === 'drawing_missing') { vanish(room); return null; }
           broadcast(room, { event: 'drawing.saved', epoch: room.epoch, seq: room.savedSeq, error: {
             code: code === 'invalid_drawing' ? 'drawing_too_large' : code ?? 'drawing_failed',
@@ -193,7 +197,11 @@ export function createDrawingHub(options: DrawingHubOptions) {
     let record: DrawingRecord;
     const stamp = await drawingFileStamp(root, room.name).catch(() => null);
     try { record = await readDrawingFile(root, room.name); }
-    catch (error) { if ((error as DrawingError).code === 'drawing_missing') { vanish(room); return false; } throw error; }
+    catch (error) {
+      if ((error as DrawingError).code !== 'drawing_missing') throw error;
+      if (room.dirty && !room.gone) options.onSaveFailure?.('drawing_missing', 0); // Deleted elsewhere before our changes were written.
+      vanish(room); return false;
+    }
     room.stamp = stamp;
     if (record.contentHash === room.writtenHash || room.gone) return true;
     const base = room.bases.get(room.writtenHash) ?? { elements: new Map() };

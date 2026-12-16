@@ -219,6 +219,7 @@ for (const element of document.querySelectorAll("[data-app-version]")) element.t
 const state = { view: "home", graph: null, graphToken: 0, selected: null, pan: { x: 0, y: 0 }, scale: 1, dragging: null, noteToken: 0, layoutTimer: null, editor: null };
 const companionMode = ${companion};
 const feedbackDiagnostics = JumpyBrainBrowser.createFeedbackDiagnostics();
+JumpyBrainBrowser.observeLiveRequests(feedbackDiagnostics.live);
 const feedback = JumpyBrainBrowser.installFeedback({ document, window, diagnostics: feedbackDiagnostics,
   context: () => ({ view: state.view, connection: connectionStatus, companion: companionMode }),
   onOpen: () => cancelReferenceInteraction(),
@@ -507,6 +508,8 @@ const drawingsUI = createDrawingsUI({
   theme: () => document.documentElement.dataset.theme === "dark" ? "dark" : "light",
   message: (text, error) => toast.dispatch({ source: "drawings", text, severity: error ? "error" : "success", duration: 6_000 }),
   copyLink: copyAppLink,
+  // Failures that never become a request: the canvas did not load, or a title waited on unsynced edits.
+  failed: (operation, code) => feedbackDiagnostics.event(operation, { severity: "warn", outcome: "failed", code }),
   ready: (ready) => { window.__jumpyBrainDrawingReady = ready; },
   // Rewritten mentions change notes: drop cached graph/search results like a created reference target.
   notesChanged: () => referenceTargetCreated(),

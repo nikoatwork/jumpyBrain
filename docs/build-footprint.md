@@ -4,6 +4,23 @@ Keep the local CLI/runtime distribution small. `npm test` checks the actual npm
 manifest and byte budgets after building; `npm run cli:pack` applies the same
 checks to its real tarball before recording successful package metadata.
 
+## 2026-12-16 live failure diagnostics and log expiry
+
+Recording live editing failures, grouping repeats and expiring logs
+([task](../tasks/done/2026-12-16_tasks-diagnostics-and-log-expiry.md)) adds one
+JavaScript/declaration pair (`logging/retention`) and code in the browser,
+server and diagnostics modules. `master` at `93228d86` measured
+3,310,978 B packed, 9,180,304 B unpacked, 7,579,960 B under `dist/` and 780
+files. With this change, after a clean `npm run build`, `npm pack --dry-run --json` measured
+3,321,175 B packed, 9,208,077 B unpacked, 7,603,488 B under `dist/` and 782
+files on macOS arm64: about 23 KB more under `dist/`. Raise the runtime ceiling
+from 7,600,000 B to 7,650,000 B; the other package ceilings stay unchanged.
+
+The shared editor grows from 187,293 to 188,673 B gzip, because the browser
+groups and reports its own failures. Raise its ceiling in
+`test/lexical-bundle.test.js` from 187,750 B to 189,500 B. No runtime dependency
+is added.
+
 ## 2026-11-28 QMD 2.9.0 engine
 
 The engine moves to `@tobilu/qmd@2.9.0`

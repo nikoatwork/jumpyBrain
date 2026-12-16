@@ -10,6 +10,7 @@ import { createDrawing, readDrawing } from "../dist/app/drawings/index.js";
 import { createDrawingHub, mergeDrawingElements, diffDrawingScene, normalizeDrawingElements, orderDrawingElements, incomingWins } from "../dist/app/drawings/index.js";
 import { drawingBase, isOrderKey, nextOrderKey } from "../dist/core/drawings/merge.js";
 import { createDrawingLiveSession } from "../dist/adapters/http-server/drawing-live-session.js";
+import { createCollaborationClient, observeLiveRequests } from "../dist/adapters/http-server/collaboration-client.js";
 import { startJumpyBrainHttpServer } from "../dist/adapters/http-server/index.js";
 
 const rect = (id, version, extra = {}) => ({ id, type: "rectangle", x: 0, y: 0, width: 10, height: 10, version, versionNonce: 100, index: "a0", isDeleted: false, ...extra });
@@ -399,10 +400,59 @@ test("a server without live drawings is named as the reason a drawing cannot ope
     session.close();
     return error;
   };
+  // The December 15 failure left no trace in the support log; now it names the request and the code.
+  const outcomes = [];
+  observeLiveRequests(outcome => outcomes.push(outcome));
+  t.after(() => observeLiveRequests(undefined));
   for (const name of ["old", "unsupported"]) {
     const error = await open(name);
     assert.equal(error.code, "server_outdated");
     assert.match(error.message, /server runs an older jumpyBrain version\. Update the server/);
   }
   assert.deepEqual(await open("explained"), refusals.explained);
+  assert.deepEqual(outcomes.filter(({ method }) => method === "drawing.open").map(({ code }) => code), ["invalid_request", "unknown_method", "invalid_request"]);
+  assert.ok(outcomes.filter(({ method }) => method === "hello").every(({ code }) => code === undefined));
+  assert.doesNotMatch(JSON.stringify(outcomes), /client ID is in use/);
+  // An accepted hello this page cannot use is a failure too, not a healthy connection.
+  const url = `ws://127.0.0.1:${server.address().port}`;
+  await new Promise(resolve => {
+    const client = createCollaborationClient({ url, scope: "other", expectedBrainId: "another-brain", onState: state => { if (state === "blocked") { client.dispose(); resolve(); } } });
+    client.connect();
+  });
+  assert.deepEqual([outcomes.at(-1).method, outcomes.at(-1).code], ["hello", "root_changed"]);
+  // A connection lost during an edit names the edit as well as the outage.
+  server.removeAllListeners("connection");
+  server.on("connection", socket => socket.on("message", raw => {
+    const { id, method } = JSON.parse(raw);
+    if (method === "hello") socket.send(JSON.stringify({ id, ok: true, result: { protocol: 2, principal: { id: "w", role: "writer" } } })); else socket.terminate();
+  }));
+  outcomes.length = 0;
+  const lost = await new Promise(resolve => {
+    const client = createCollaborationClient({ url, scope: "lost", onState: state => { if (state === "ready") client.request("drawing.update", {}).catch(error => { client.dispose(); resolve(error); }); } });
+    client.connect();
+  });
+  assert.equal(lost.code, "unconfirmed");
+  assert.deepEqual(outcomes.filter(({ code }) => code).map(({ method, code }) => `${method}:${code}`), ["hello:offline", "drawing.update:unconfirmed"]);
+});
+
+test("a save that fails after everybody left is still reported to the host", async t => {
+  const directory = await root(t), failures = [];
+  await createDrawing(directory, "Plan");
+  const { hub, writer, join } = hubWith(directory, { enqueueWrite: async () => { throw Object.assign(new Error("private path"), { code: "drawing_failed" }); }, onSaveFailure: code => failures.push(code) });
+  const a = await join(writer, "a");
+  hub.update({ name: "Plan", clientId: "a", epoch: a.snapshot.epoch, elements: [rect("one", 1, { index: "a1" })] }, writer);
+  a.dispose(); await hub.flushAll();
+  assert.ok(failures.length); assert.ok(failures.every(code => code === "drawing_failed"));
+  // Edits are also lost when the file disappears before they are written, whether the save or the file check notices first.
+  for (const observeIntervalMs of [0, 20]) {
+    failures.length = 0;
+    await createDrawing(directory, "Gone");
+    const other = createDrawingHub({ root: directory, flushQuietMs: 10_000, flushMaxMs: 10_000, observeIntervalMs, onSaveFailure: code => failures.push(code) });
+    const b = await other.open("Gone", writer, "b", () => {});
+    other.update({ name: "Gone", clientId: "b", epoch: b.snapshot.epoch, elements: [rect("one", 1, { index: "a1" })] }, writer);
+    await rm(path.join(directory, "drawings", "Gone.excalidraw"));
+    if (observeIntervalMs) await settle(200);
+    await other.flushAll(); await other.close();
+    assert.deepEqual(failures, ["drawing_missing"]);
+  }
 });

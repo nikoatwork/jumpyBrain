@@ -2,7 +2,7 @@
 // the isolated Excalidraw frame owns elements and reconciliation. Changed
 // elements are coalesced by id and sent one batch at a time; nothing is stored
 // locally, so a hosted drawing is online-only.
-import { createCollaborationClient, CollaborationError, type CollaborationConnectionState } from "./collaboration-client.js";
+import { createCollaborationClient, reportLiveOutcome, CollaborationError, type CollaborationConnectionState } from "./collaboration-client.js";
 
 export type DrawingElementWire = { id: string; version: number; versionNonce: number; isDeleted?: boolean; [key: string]: unknown };
 export type DrawingFileWire = { id: string; mimeType: string; dataURL: string; created?: number };
@@ -78,6 +78,7 @@ export function createDrawingLiveSession(options: DrawingLiveOptions) {
     try {
       const snapshot = await request("drawing.open", {});
       if (closed || serial !== openSerial) return;
+      if (!validDrawingSnapshot(snapshot)) reportLiveOutcome({ method: "drawing.open", code: "protocol" });
       if (!validDrawingSnapshot(snapshot)) throw new CollaborationError("protocol", "The server sent an unreadable drawing.");
       epoch = snapshot.epoch; ackedSeq = snapshot.seq; savedSeq = snapshot.savedSeq; opened = true;
       // The server may name the drawing as its file does (case).
@@ -211,6 +212,7 @@ export function createDrawingLiveSession(options: DrawingLiveOptions) {
       if (event.error && typeof event.error === "object") {
         const failure = event.error as { code?: unknown; message?: unknown };
         error = { code: String(failure.code ?? "drawing_failed"), message: String(failure.message ?? "The drawing could not be saved on the server.") };
+        reportLiveOutcome({ method: "drawing.saved", code: error.code });
         options.onError(error);
       } else if (Number.isSafeInteger(event.seq)) {
         savedSeq = Math.max(savedSeq, event.seq as number);

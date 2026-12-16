@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-16 — Live failures in support logs, and log expiry
+
+- Feedback logs now record why live editing and drawings fail, group repeats and keep the last two minutes before a report. All logs expire after seven days in every install. The December 11 title report got a corrected likely cause. [Outcome and verification](done/2026-12-16_tasks-diagnostics-and-log-expiry.md)
+
 ## 2026-12-15 — Admin page inside the Mac app
 
 - Settings → Access keys → Manage access now opens a remote brain's admin page in the app window with the saved access, instead of the browser. [Outcome and verification](done/2026-12-15_tasks-mac-app-admin.md)

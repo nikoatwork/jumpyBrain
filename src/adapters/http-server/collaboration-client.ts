@@ -29,15 +29,31 @@ interface ClientOptions {
   onDrawing?: (event: { event: string; name: string; [key: string]: unknown }) => void;
 }
 interface Listener { onState?: ClientOptions["onState"]; onSnapshot?: ClientOptions["onSnapshot"]; onStream?: ClientOptions["onStream"]; onDrawing?: ClientOptions["onDrawing"] }
+/** Every live request outcome and lost connection in this page, for diagnostics: method and code only. */
+export type LiveOutcome = { method: string; code?: string; durationMs?: number };
+let observer: ((outcome: LiveOutcome) => void) | undefined;
+export function observeLiveRequests(next: typeof observer) { observer = next; }
+export function reportLiveOutcome(outcome: LiveOutcome) { try { observer?.(outcome); } catch { /* Diagnostics never affect editing. */ } }
 const supervisors = new Map<string, ReturnType<typeof createSupervisor>>();
 function createSupervisor(options: ClientOptions) {
   const listeners = new Set<Listener>();
   const pending = new Map<string, { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   let socket: WebSocket | undefined, generation = 0, state: CollaborationConnectionState = "offline", principal: CollaborationPrincipal | undefined;
-  let retry: ReturnType<typeof setTimeout> | undefined, attempts = 0, closed = false;
+  let retry: ReturnType<typeof setTimeout> | undefined, attempts = 0, closed = false, lostGeneration = 0, unreachable = false;
   function transition(next: CollaborationConnectionState, error?: CollaborationError) { state = next; for (const listener of listeners) listener.onState?.(state, principal, error); }
   function rejectPending(error: Error) { for (const item of pending.values()) { clearTimeout(item.timer); item.reject(error); } pending.clear(); }
   function rawRequest(method: string, params: Record<string, unknown>): Promise<any> {
+    const started = performance.now(), connection = generation;
+    const result = sendRequest(method, params);
+    result.then(() => reportLiveOutcome({ method, durationMs: performance.now() - started }), (error) => {
+      const code = error instanceof CollaborationError ? error.code : "request_failed";
+      // Closing a page is not a failure. A lost connection is reported once by itself, and
+      // here each request it interrupted.
+      if (code !== "closed" && !(method === "hello" && connection === lostGeneration)) reportLiveOutcome({ method, code, durationMs: performance.now() - started });
+    });
+    return result;
+  }
+  function sendRequest(method: string, params: Record<string, unknown>): Promise<any> {
     return new Promise((resolve, reject) => {
       if (!socket || socket.readyState !== WebSocket.OPEN) return reject(new CollaborationError("offline", "The backend is disconnected."));
       if (pending.size >= 64 || socket.bufferedAmount > 6 * 1024 * 1024) return reject(new CollaborationError("backpressure", "The connection is busy; the local draft is retained."));
@@ -55,14 +71,17 @@ function createSupervisor(options: ClientOptions) {
     const currentSocket = socket;
     currentSocket.onopen = async () => {
       if (current !== generation) return;
+      const started = performance.now();
       try {
         const hello = await rawRequest("hello", { token: options.token ?? "", protocol: 2, ...(options.expectedBrainId ? { expectedBrainId: options.expectedBrainId } : {}), ...options.connectionContext?.() });
         if (current !== generation) return;
         if (hello.protocol !== 2 || !hello.principal?.id) throw new CollaborationError("protocol", "The backend requires a coordinated client upgrade.");
         if (options.expectedBrainId && hello.brainId !== options.expectedBrainId) throw new CollaborationError("root_changed", "The backend brain changed. Reopen the intended brain before recovering or publishing this draft.");
-        principal = hello.principal; attempts = 0; transition("ready");
+        principal = hello.principal; attempts = 0; unreachable = false; transition("ready");
       } catch (error) {
         if (current !== generation) return;
+        // The server accepted this connection, but this page cannot use it.
+        if (error instanceof CollaborationError && ["protocol", "root_changed"].includes(error.code)) reportLiveOutcome({ method: "hello", code: error.code, durationMs: performance.now() - started });
         const failure = error instanceof CollaborationError ? error : new CollaborationError("connection", "Authentication failed.");
         if (["unauthorized", "forbidden", "auth", "protocol", "invalid_protocol", "revoked", "root_changed"].includes(failure.code)) { transition("blocked", failure); currentSocket.close(); }
         else currentSocket.close();
@@ -87,7 +106,11 @@ function createSupervisor(options: ClientOptions) {
         }
       } catch { currentSocket.close(1002); }
     };
-    currentSocket.onclose = (event) => { if (current !== generation || closed) return; if (event.code === 1008) transition("blocked", new CollaborationError("revoked", "Access is unavailable or was revoked. The local draft is retained.")); else if (event.code === 1009) transition("blocked", new CollaborationError("document_limit", "This document exceeds the live connection limit. The local draft is retained.")); rejectPending(new CollaborationError("unconfirmed", "The connection closed before confirmation. The local draft is retained.")); if (state !== "blocked") { transition("offline"); schedule(); } };
+    currentSocket.onclose = (event) => { if (current !== generation || closed) return;
+      // One entry per outage, not one per retry.
+      if (!unreachable && state !== "blocked") { unreachable = true; reportLiveOutcome({ method: "hello", code: event.reason === "Brain session changed" ? "stale_generation" : event.code === 1008 ? "revoked" : event.code === 1009 ? "document_limit" : "offline" }); }
+      lostGeneration = current;
+      if (event.code === 1008) transition("blocked", new CollaborationError("revoked", "Access is unavailable or was revoked. The local draft is retained.")); else if (event.code === 1009) transition("blocked", new CollaborationError("document_limit", "This document exceeds the live connection limit. The local draft is retained.")); rejectPending(new CollaborationError("unconfirmed", "The connection closed before confirmation. The local draft is retained.")); if (state !== "blocked") { transition("offline"); schedule(); } };
     currentSocket.onerror = () => { /* onclose owns reconnect. */ };
   }
   function schedule() { if (!closed && state !== "blocked" && listeners.size) retry = setTimeout(connect, Math.min(10_000, 250 * 2 ** Math.min(attempts++, 6)) + Math.random() * 200); }

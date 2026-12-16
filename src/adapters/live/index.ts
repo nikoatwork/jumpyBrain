@@ -30,6 +30,8 @@ export interface LiveServerOptions {
   revalidateIntervalMs?: number;
   authenticationTimeoutMs?: number;
   authenticationCheckTimeoutMs?: number;
+  /** A refused or failed request: never its content. `method` is unchecked client input. */
+  onFailure?: (failure: { method: unknown; code: string; durationMs: number }) => void;
 }
 interface Subscription {
   dispose: () => void;
@@ -257,7 +259,8 @@ export function createLiveServer(options: LiveServerOptions) {
     revocationTimer.unref?.();
     const process = async (data: RawData, isBinary: boolean) => {
       if (finished) return;
-      let id: unknown = null;
+      const started = performance.now();
+      let id: unknown = null, requested: unknown;
       try {
         if (isBinary)
           throw rpcError("invalid_request", "Only JSON text frames are accepted.");
@@ -279,6 +282,7 @@ export function createLiveServer(options: LiveServerOptions) {
         )
           throw rpcError();
         const method = request.method;
+        requested = method;
         if (
           typeof method !== "string" ||
           !request.params ||
@@ -304,7 +308,7 @@ export function createLiveServer(options: LiveServerOptions) {
             token = key;
             check = options.authenticateSession ?? options.authenticate;
           } else token = params.token;
-          if (!(await authenticate())) return;
+          if (!(await authenticate())) { options.onFailure?.({ method, code: "unauthorized", durationMs: performance.now() - started }); return; }
           clearTimeout(authenticationTimer);
           return reply(id, {
             protocol: 2,
@@ -411,7 +415,9 @@ export function createLiveServer(options: LiveServerOptions) {
           throw rpcError("unknown_method");
         reply(id, await options.hub.dispatch(method, params, current));
       } catch (error) {
-        send({ id, ok: false, error: publicError(error) });
+        const failure = publicError(error);
+        send({ id, ok: false, error: failure });
+        options.onFailure?.({ method: requested, code: failure.code, durationMs: performance.now() - started });
       }
     };
     socket.on("message", (data: RawData, isBinary: boolean) => {

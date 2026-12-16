@@ -58,13 +58,31 @@ extension Companion {
         let logInfo = try! FileManager.default.attributesOfItem(atPath: logURL.path)
         check((logInfo[.size] as! NSNumber).intValue <= 262144, "continuous stderr bound")
         output = nil
+        let entry = { (days: Double, text: String) in Date().addingTimeInterval(-days * 86400).ISO8601Format() + " companion: " + text + "\n" }
+        try! Data((entry(40, "old") + "undated old detail\n" + entry(8, "older") + entry(2, "recent") + "undated recent detail\n").utf8).write(to: logURL)
+        prepareLog(); appendPrivateLog(Data("new\n".utf8))
+        let keptLog = try! String(contentsOf: logURL, encoding: .utf8)
+        check(!keptLog.contains("old") && keptLog.contains("recent\nundated recent detail\nnew\n"), "log entries expire after seven days")
+        output = nil
+        try! Data((entry(8, "old") + "undated").utf8).write(to: logURL)
+        prepareLog()
+        check(try! Data(contentsOf: logURL).isEmpty, "a wholly expired log is cleared")
+        output = nil
+        try! Data("undated only\n".utf8).write(to: logURL)
+        prepareLog()
+        check(try! String(contentsOf: logURL, encoding: .utf8) == "undated only\n", "recent undated output stays")
+        output = nil
+        try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-8 * 86400)], ofItemAtPath: logURL.path)
+        prepareLog()
+        check(try! Data(contentsOf: logURL).isEmpty, "undated output expires seven days after the last write")
+        output = nil
         try! FileManager.default.removeItem(at: logURL)
         let foreign = directory + "/foreign-log"
         try! Data("preserved".utf8).write(to: URL(fileURLWithPath: foreign))
         try! FileManager.default.createSymbolicLink(atPath: logURL.path, withDestinationPath: foreign)
         prepareLog(); appendPrivateLog(Data("must not write".utf8))
         check(String(data: try! Data(contentsOf: URL(fileURLWithPath: foreign)), encoding: .utf8) == "preserved", "linked log never changed")
-        print("PASS runtime hygiene: expected/failing native shutdown, continuous 256 KiB log ceiling, foreign symlink preserved")
+        print("PASS runtime hygiene: expected/failing native shutdown, continuous 256 KiB log ceiling, seven-day entry expiry, foreign symlink preserved")
     }
 }
 

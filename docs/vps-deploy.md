@@ -261,7 +261,7 @@ Server logs are written under the memory root at `.jumpybrain/logs/server-YYYY-M
 sudo tail -n 200 /srv/jumpybrain/memory/.jumpybrain/logs/server-$(date +%F).log
 ```
 
-V1 intentionally does not expose a developer logs HTTP endpoint; keep log access on the host side.
+V1 intentionally does not expose a developer logs HTTP endpoint; keep log access on the host side. The server deletes its own log files seven days after their last write; copy anything you need to keep longer.
 
 ## 9. Backups and upgrades
 

@@ -82,12 +82,20 @@ export async function fetchIndexTarget(url, options = {}) {
 }
 
 // stdout/stdin are anonymous private pipes to Swift, not a local network capability.
-export function nativeCredentials(input = process.stdin, output = process.stdout, { timeoutMs = 15000 } = {}) {
+export function nativeCredentials(input = process.stdin, output = process.stdout, { timeoutMs = 15000, lostAfterMs = 5000 } = {}) {
+  let lostTimer;
   let buffer = Buffer.alloc(0), sequence = 0, closed = false;
   let diagnosticReporter = null;
   const pending = new Map();
+  const reportLost = () => diagnosticReporter?.({ operation: 'bridge', severity: 'error', outcome: 'failed', code: 'bridge_lost' });
+  // A quitting app closes this pipe moments before it stops the gateway. Only a gateway
+  // that is still running afterwards really lost its native host.
+  const ended = () => {
+    if (closed) return;
+    close(false); lostTimer = setTimeout(reportLost, lostAfterMs); lostTimer.unref?.();
+  };
   const close = (report = true) => {
-    if (!closed && report) diagnosticReporter?.({ operation: 'bridge', severity: 'error', outcome: 'failed', code: 'bridge_lost' });
+    if (!closed && report) reportLost();
     closed = true;
     for (const request of pending.values()) { clearTimeout(request.timer); request.reject(new ControlError('credential_unavailable', 'Native capability unavailable.', 503)); }
     pending.clear();
@@ -107,7 +115,7 @@ export function nativeCredentials(input = process.stdin, output = process.stdout
       else entry.resolve(packet.result);
     }
   };
-  input.on('data', consume); input.on('end', close); input.on('error', close); output.on('error', close);
+  input.on('data', consume); input.on('end', ended); input.on('error', close); output.on('error', close);
   const call = (operation, fields = {}) => new Promise((resolve, reject) => {
     if (closed || pending.size >= 16) { reject(new ControlError('credential_unavailable', 'Native capability unavailable.', 503)); return; }
     const id = String(++sequence);
@@ -115,7 +123,7 @@ export function nativeCredentials(input = process.stdin, output = process.stdout
     pending.set(id, { resolve, reject, timer });
     output.write(JSON.stringify({ id, operation, ...fields }) + '\n');
   });
-  return { setDiagnosticReporter(reporter) { diagnosticReporter = reporter; }, selectFolder: () => call('select-folder'), close: () => { close(false); input.off('data', consume); input.pause(); } };
+  return { setDiagnosticReporter(reporter) { diagnosticReporter = reporter; }, selectFolder: () => call('select-folder'), expectClose: () => { clearTimeout(lostTimer); diagnosticReporter = null; }, close: () => { clearTimeout(lostTimer); close(false); input.off('data', consume); input.pause(); } };
 }
 
 // Access keys live in the shared owner-only .env file (see
@@ -123,7 +131,7 @@ export function nativeCredentials(input = process.stdin, output = process.stdout
 export async function appCredentials(runtimeRoot, native, options = {}) {
   const { createEnvFileCredentials } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/credentials/env-file.js')).href);
   const file = createEnvFileCredentials(options);
-  return { setDiagnosticReporter: (reporter) => native.setDiagnosticReporter?.(reporter), get: file.get, set: file.set, delete: file.delete, selectFolder: () => native.selectFolder(), close: () => native.close() };
+  return { setDiagnosticReporter: (reporter) => native.setDiagnosticReporter?.(reporter), get: file.get, set: file.set, delete: file.delete, selectFolder: () => native.selectFolder(), expectClose: () => native.expectClose?.(), close: () => native.close() };
 }
 
 // `write` marks a mutation. `capability` (default: write for mutations, none for reads)
@@ -180,17 +188,19 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
   let displayIdentity = await readIdentity(identityFile).catch(() => ({ name: "", unavailable: true }));
   const feedback = createFeedbackHandler(feedbackSender ?? createFeedbackForwarder());
   const { createDiagnosticStore, newDiagnosticId, readNativeDiagnosticSnapshot } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/diagnostics/store.js')).href);
-  const { diagnosticId, diagnosticOperation, diagnosticCode, statusCode, sanitizeDiagnosticEvent } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/diagnostics/events.js')).href);
+  const { diagnosticId, diagnosticOperation, diagnosticCode, statusCode, responseDiagnosticCode, liveDiagnosticOperation, liveDiagnosticVolatile, sanitizeDiagnosticEvent } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/diagnostics/events.js')).href);
   const { validRetryAfterHeader } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/http-client/admission.js')).href);
   const { collectSupportDiagnostics } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/app/diagnostics/index.js')).href);
   const { readDiagnosticBuildInfo } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/diagnostics/build-info.js')).href);
   const runtimeInfo = readDiagnosticBuildInfo();
   const diagnostics = createDiagnosticStore({ directory: path.join(directory, 'diagnostics', 'gateway'), component: 'gateway', metadata: runtimeInfo });
-  const electronDiagnostics = createDiagnosticStore({ directory: path.join(directory, 'diagnostics', 'electron'), component: 'electron' });
+  // Electron keeps its own history and sends all of it each time, so the newest packet replaces the last.
+  const electronEvents = () => createDiagnosticStore({ directory: path.join(directory, 'diagnostics', 'electron'), component: 'electron', persist: false });
+  let electronDiagnostics = electronEvents();
+  const { expireAppLogs, expireMemoryLogs, startLogRetention } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/logging/retention.js')).href);
   diagnostics.record({ operation: 'startup', severity: 'info', outcome: 'ok', code: 'none' });
   credentials.setDiagnosticReporter?.((event) => diagnostics.record(event));
   let supportPending = null, supportAt = 0, supportCache = null, supportScope = null;
-  const importedEvents = new Set();
   const { ACCESS_CAPABILITIES, roleCapabilities } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/access-control/index.js')).href);
   const { ensureRootBackend } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/app/backend-host/index.js')).href);
   const { readBackendDescriptor, readBackendLease, processAlive } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/backend-host/index.js')).href);
@@ -297,14 +307,16 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
       if (!destinationCurrent(dest)) failure('backend_replaced', 'The backend changed during this request. Retry after reviewing any unconfirmed write.', 409);
       // Do not send upstream cookies, authentication challenges, or redirects to the shell.
       // Only a validated Retry-After hint is carried beyond status, body and content type.
-      diagnostics.record({ operation: diagnosticOperation(route, options.method), request: diagnosticRequest, status: response.status, durationMs: performance.now() - started,
-        severity: response.ok ? 'info' : 'warn', outcome: response.ok ? 'ok' : 'failed', code: statusCode(response.status) });
+      // A forwarded page request is recorded once, when it is answered; only the gateway's own requests are recorded here.
+      const errorCode = response.ok ? 'none' : responseDiagnosticCode(response.status, body.length <= 65536 ? body.toString('utf8') : '');
+      if (!diagnosticRequest) diagnostics.record({ operation: diagnosticOperation(route, options.method), status: response.status, durationMs: performance.now() - started,
+        severity: response.ok ? 'info' : 'warn', outcome: response.ok ? 'ok' : 'failed', code: errorCode });
       const retryAfter = response.ok ? undefined : validRetryAfterHeader(response.headers.get('retry-after'));
-      return { status: response.status, body, contentType: response.headers.get('content-type') || 'application/json', ...(retryAfter ? { retryAfter } : {}) };
+      return { status: response.status, body, errorCode, contentType: response.headers.get('content-type') || 'application/json', ...(retryAfter ? { retryAfter } : {}) };
     } catch (error) {
       // Never replay a request with an ambiguous outcome, including mutations.
       if (!(error instanceof ControlError) && !controller.signal.aborted) invalidateDestination(dest);
-      diagnostics.record({ operation: diagnosticOperation(route, options.method), request: diagnosticRequest, durationMs: performance.now() - started,
+      if (!diagnosticRequest) diagnostics.record({ operation: diagnosticOperation(route, options.method), durationMs: performance.now() - started,
         severity: 'warn', outcome: 'failed', code: error instanceof ControlError ? diagnosticCode(error.code) : controller.signal.aborted ? 'target_timeout' : 'offline' });
       if (options.signal?.aborted) failure('extension_cancelled', 'Extension operation was cancelled.', 409);
       if (error instanceof ControlError) throw error;
@@ -562,14 +574,12 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
           case '/companion/diagnostics':
             if (!auth.native) failure('unauthorized', 'Native diagnostics capability required.', 403);
             if (!exact(body, ['events']) || !Array.isArray(body.events) || body.events.length > 64) failure('invalid_request', 'Invalid diagnostic packet.');
+            electronDiagnostics = electronEvents();
             for (const input of body.events) {
               // The event store sanitizes before persistence. Only authenticated
               // native wrappers may submit; never accept filenames or raw logs.
               const event = sanitizeDiagnosticEvent(input);
-              if (!event || event.component !== 'electron') continue;
-              const identity = JSON.stringify(event);
-              if (!importedEvents.has(identity)) { electronDiagnostics.record(event); importedEvents.add(identity); }
-              if (importedEvents.size > 512) importedEvents.delete(importedEvents.values().next().value);
+              if (event?.component === 'electron') electronDiagnostics.record(event);
             }
             supportCache = null;
             json(response, 200, { ok: true }); return;
@@ -645,6 +655,7 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
         for (const name of ['content-type','if-match','idempotency-key']) if (request.headers[name]) headers[name] = request.headers[name];
         headers['X-JumpyBrain-Request'] = requestId;
         const packet = await targetFetch(profile, url.pathname + url.search, { method: request.method, headers, body }, url.pathname.endsWith('/index') ? indexTransportDeadline : targetTimeoutMs);
+        errorCode = packet.errorCode;
         // Response payloads preserve existing protocol; only static gateway failures are generated here.
         response.writeHead(packet.status, { 'Content-Type': packet.contentType.startsWith('application/json') ? 'application/json; charset=utf-8' : 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(packet.retryAfter ? { 'Retry-After': packet.retryAfter } : {}) });
         response.end(packet.body);
@@ -675,7 +686,13 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
     const operation = handler(request, response).catch(() => { response.destroy(); });
     requests.add(operation); void operation.finally(() => requests.delete(operation));
   });
-  live = attachCompanionLive({server, authenticate, coordinator, active, destination: resolveDestination, destinationCurrent, invalidateDestination, origin: () => origin, roleCapabilities});
+  live = attachCompanionLive({server, authenticate, coordinator, active, destination: resolveDestination, destinationCurrent, invalidateDestination, origin: () => origin, roleCapabilities,
+    report: ({ method, code, durationMs }) => { if (!liveDiagnosticVolatile(method)) diagnostics.record({ operation: liveDiagnosticOperation(method), code: diagnosticCode(code), durationMs, severity: 'warn', outcome: 'failed' }); }});
+  // Every known local brain, not only the open one: a brain nobody opens has no server to expire its logs.
+  const retention = readinessOnly ? null : startLogRetention(async () => {
+    await expireAppLogs(directory);
+    for (const profile of store.snapshot().profiles) if (profile.kind === 'local') await expireMemoryLogs(profile.root);
+  });
   server.requestTimeout = 30000; server.headersTimeout = 15000;
   try {
     await new Promise((resolve, reject) => {
@@ -706,11 +723,11 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
       server.closeAllConnections(); // Also abort incomplete request-body receipt before draining handlers.
       await Promise.allSettled([...requests]);
       await extensions.dispose();
-      await healthPending; await targetTail; await stopLocal();
+      await healthPending; await targetTail; await stopLocal(); await retention?.stop();
       server.closeAllConnections(); await closed;
       try { if (await readFile(controlFile, 'utf8') === controlPacket) await unlink(controlFile); } catch {}
       diagnostics.record({ operation: 'shutdown', severity: 'info', outcome: 'ok', code: 'none' });
-      await Promise.all([diagnostics.flush(), electronDiagnostics.flush()]);
+      await diagnostics.flush();
     } };
 }
 
@@ -723,7 +740,7 @@ if (entryPath && import.meta.url === pathToFileURL(entryPath).href) {
   const parentPID = process.ppid;
   let gateway;
   const stop = async () => {
-    clearInterval(watchdog);
+    clearInterval(watchdog); credentials.expectClose();
     await gateway?.close(); credentials.close(); process.exit(0);
   };
   const watchdog = setInterval(() => { if (parentPID <= 1 || process.ppid !== parentPID) void stop(); }, 1000);

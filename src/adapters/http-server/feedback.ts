@@ -1,6 +1,6 @@
 // Browser support evidence: schema construction, never arbitrary console/log capture.
 import { browserIcons } from "./browser-icons.js";
-import { createDiagnosticBuffer, diagnosticOperation, diagnosticCode, diagnosticId, statusCode, diagnosticErrorKind, supportReport, type DiagnosticSnapshot } from "../diagnostics/events.js";
+import { createDiagnosticBuffer, diagnosticOperation, diagnosticCode, diagnosticId, statusCode, diagnosticErrorKind, supportReport, liveDiagnosticOperation, liveDiagnosticVolatile, type DiagnosticSnapshot } from "../diagnostics/events.js";
 declare const __JUMPYBRAIN_VERSION__: string;
 declare const __JUMPYBRAIN_BUILD__: string;
 export const FEEDBACK_EMAIL = "jumpybrain@agentmail.to";
@@ -36,6 +36,14 @@ export function createFeedbackDiagnostics(now = () => new Date()) {
         severity: !response.ok || indexing === "failed" ? "warn" : "info",
         code: !response.ok ? code === "unknown" ? statusCode(response.status) : code : indexing === "failed" ? "index_failed" : indexing === "pending" ? "pending" : "saved",
       });
+    },
+    /** Requests on the live connection never pass the HTTP probes above. */
+    live(outcome: { method: string; code?: string; durationMs?: number }) {
+      if (liveDiagnosticVolatile(outcome.method)) return;
+      const operation = liveDiagnosticOperation(outcome.method);
+      // Successes matter as a timeline of what was opened; individual edits do not.
+      if (outcome.code === undefined && !["live_connection", "live_open", "drawing_open"].includes(operation)) return;
+      event(operation, { durationMs: outcome.durationMs, ...(outcome.code === undefined ? {} : { severity: "warn", outcome: "failed", code: diagnosticCode(outcome.code) }) });
     },
     record(url: string, method: string, outcome: number | "failed" | "aborted") {
       event(diagnosticOperation(url, method), { status: typeof outcome === "number" ? outcome : undefined, outcome: typeof outcome === "number" ? outcome < 400 ? "ok" : "failed" : outcome,

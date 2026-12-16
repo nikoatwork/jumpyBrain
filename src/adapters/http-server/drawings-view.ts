@@ -250,7 +250,7 @@ function createDrawingsUI(host) {
       }, { once: true });
       frame.addEventListener("error", () => reject(new Error("The drawing editor did not load.")), { once: true });
     });
-    frameReady.catch(() => {});
+    frameReady.catch(() => { if (host.failed) host.failed("drawing_open", "load_failed"); });
     stage.append(frame);
     return frameReady;
   }
@@ -510,6 +510,7 @@ function createDrawingsUI(host) {
       } catch (error) {
         if (current !== session) return;
         session.titleFailed = true;
+        if (error.code === "unsaved" && host.failed) host.failed("drawing_rename", "unsaved");
         host.message(error.code === "drawing_conflict" ? "A drawing with this name already exists, or this one changed. Try another name."
           : error.code === "unsaved" ? "Wait until this drawing is synced, then rename it." : "Could not rename this drawing.", true);
       } finally {

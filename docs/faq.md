@@ -16,6 +16,8 @@ Local storage and search stay local. These are the separate ways network service
 - **Feedback you send:** choosing Send shares your message and, when **Include logs** is checked, a sanitized diagnostic attachment with the jumpyBrain support service. The information icon explains the logs; uncheck the box to exclude them. Opening the dialog does not send a report. Do not put private notes into the message unless you intend to share them.
 - **Services you choose for your files:** iCloud Drive, Dropbox, Git remotes, backups, or other tools may upload a brain stored in their folders or explicitly shared through them.
 
+Log files are deleted seven days after they were last written to. The local server and the Mac app do this when they start and once a day while running. Your notes are never part of this.
+
 For local-only memory use, choose a local folder outside cloud sync and keep the app/CLI pointed at it. For an entirely local AI workflow as well, use an assistant/model that runs locally. There is no need to set up a shared memory server.
 
 ## Does the app's “server” mean my notes are online?
