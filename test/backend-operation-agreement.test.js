@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { startJumpyBrainHttpServer } from '../dist/adapters/http-server/index.js';
+import { AccessStore } from '../dist/adapters/access-control/index.js';
 import { initializeMemoryRoot } from '../dist/runtime/index.js';
 import { ensureRootBackend, stopRootBackend } from '../dist/app/backend-host/index.js';
 import { callBackend } from '../dist/app/backend-rpc.js';
@@ -120,7 +121,7 @@ test('private guarded publications settle and notify an open live document befor
   const { root, file } = await fixture(t);
   const token = 'private-operation-fixture';
   let writes = 0;
-  const server = await startJumpyBrainHttpServer({ root, apiKeys: [token], port: 0, autoIndex: false, onMemoryWrite: () => writes++ });
+  const server = await startJumpyBrainHttpServer({ root, apiKeys: [], accessStore: new AccessStore(root, { bootstrapKeys: [token], bootstrapOwner: { token, id: 'local-owner:test' } }), port: 0, autoIndex: false, onMemoryWrite: () => writes++ });
   const ws = new WebSocket(server.url.replace(/^http/, 'ws') + '/ws');
   const events = [], pending = new Map();
   let serial = 0;

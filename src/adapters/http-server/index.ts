@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { AccessError, AccessStore, ActivityStore, BrowserSessionStore, ROLE_CAPABILITIES, SESSION_COOKIE_MAX_AGE_SECONDS, browserDeviceLabel, hasCapability, roleCapabilities, type AccessRole, type Principal } from "../access-control/index.js";
+import { AccessError, AccessStore, ActivityStore, BrowserSessionStore, LOCAL_OWNER_PREFIX, ROLE_CAPABILITIES, SESSION_COOKIE_MAX_AGE_SECONDS, browserDeviceLabel, hasCapability, isLocalOwner, roleCapabilities, type AccessRole, type Principal } from "../access-control/index.js";
 import { canonicalPublicationEvidence, createCollaborationHub } from "../../app/collaboration/index.js";
 import { createLiveServer } from "../live/index.js";
 import { createDrawingHub } from "../../app/drawings/index.js";
@@ -91,7 +91,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
     return current;
   };
 
-  const access = options.accessStore ?? new AccessStore(root, { bootstrapKeys: apiKeys, ...(options.localOwnerToken && options.backendControl ? {bootstrapOwner: {token: options.localOwnerToken, id: "local-owner:" + options.backendControl.rootId}} : {}) });
+  const access = options.accessStore ?? new AccessStore(root, { bootstrapKeys: apiKeys, ...(options.localOwnerToken && options.backendControl ? {bootstrapOwner: {token: options.localOwnerToken, id: LOCAL_OWNER_PREFIX + options.backendControl.rootId}} : {}) });
   const collaboration = createCollaborationHub({root, enqueueWrite, onWrite: options.onMemoryWrite});
   const drawings = createDrawingHub({root, enqueueWrite, onSaveFailure: (code, durationMs) => logLiveFailure(textLogger, diagnostics, {method: "drawing.saved", code, durationMs})});
   const sessions = new BrowserSessionStore(root, {now: options.now});
@@ -250,8 +250,10 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         if (url.pathname.startsWith("/access") && !hasCapability(principal, "manage_access")) {
           writeJson(response, 403, errorResponse("admin_required", "Managing access keys requires an admin key.")); return;
         }
-        if (url.pathname.startsWith("/_backend/") && principal.role !== "admin") {
-          writeJson(response, 403, errorResponse("admin_required", "Backend administration requires operator access.")); return;
+        // These routes choose executables, read server paths and stop the process: only the CLI/app on
+        // this machine, holding the private owner token, may use them. No issued or configured key can.
+        if (url.pathname.startsWith("/_backend/") && !isLocalOwner(principal)) {
+          writeJson(response, 403, errorResponse("local_owner_required", "Backend operations are only available on the server's own machine.")); return;
         }
       }
       response.setHeader("cache-control", "no-store");

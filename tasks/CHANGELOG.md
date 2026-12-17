@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-17 — Hosted server security fixes
+
+- `ws` updated to 8.23.3 for a high-severity memory exhaustion advisory, and `/_backend/*` limited to the machine's own owner token. Release checks now include a dependency audit. [Outcome and verification](done/2026-12-17_tasks-hosted-security-fixes.md)
+
 ## 2026-12-16 — Live failures in support logs, and log expiry
 
 - Feedback logs now record why live editing and drawings fail, group repeats and keep the last two minutes before a report. All logs expire after seven days in every install. The December 11 title report got a corrected likely cause. [Outcome and verification](done/2026-12-16_tasks-diagnostics-and-log-expiry.md)

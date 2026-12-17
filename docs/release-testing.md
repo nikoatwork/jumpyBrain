@@ -16,12 +16,15 @@ Use the [local candidate workflow](local-dogfooding.md) for normal use on the ow
 ## Routine beta gate
 
 ```sh
+npm audit --omit=dev
 npm run build
 npm run desktop:pack
 npx --package=playwright node scripts/note-lifecycle-smoke.mjs
 npm run release -- --dry-run
 npm run release
 ```
+
+`npm audit` must report no high or critical advisory in production dependencies; update the dependency first, or record why it does not apply.
 
 The full release command already runs **`npm test` and `npm run cli:pack`** against aligned CLI/app versions. Do not run separate full-suite/CLI-pack passes beforehand merely to repeat those same gates. A prior passing implementation suite can support preparation; the release-owned full suite remains mandatory. The script still builds more than once internally; no undocumented lean/thorough flag exists.
 

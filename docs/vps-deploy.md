@@ -188,6 +188,9 @@ server {
 
   client_max_body_size 1m;
 
+  # Private to the CLI on the server itself. Versions up to 0.3.35 accept any admin key here.
+  location ~ /_backend(/|$) { return 404; }
+
   location / {
     limit_req zone=jumpybrain burst=20 nodelay;
     limit_req_status 429;

@@ -28,7 +28,7 @@ test("bundled editor code ships license notices without production editor depend
   assert.match(notices, /node_modules\/lexical/);
   assert.match(notices, /Permission is hereby granted/);
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-  assert.deepEqual(pkg.dependencies, { esbuild: "0.28.2", ws: "8.22.1" }, "production dependencies are the lazy extension compiler and vendored server transport");
+  assert.deepEqual(pkg.dependencies, { esbuild: "0.28.2", ws: "8.23.3" }, "production dependencies are the lazy extension compiler and vendored server transport");
   assert.doesNotMatch(bundle, /node_modules\/esbuild|JumpyBrainExtensionBrowser/, "ordinary editor does not embed the extension compiler or renderer");
   for (const [name, version] of Object.entries(pkg.devDependencies)) {
     if (name === "lexical" || name.startsWith("@lexical/")) assert.equal(version, pkg.devDependencies.lexical);

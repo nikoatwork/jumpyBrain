@@ -12,7 +12,7 @@ Roles are three fixed, named capability sets; there are no custom roles and no p
 | `writer` | `read`, `write` |
 | `admin` | `read`, `write`, `manage_access` |
 
-`ROLE_CAPABILITIES`, `roleCapabilities(role)` and `hasCapability(principal, capability)` are the single definition, used by the HTTP server for enforcement and published in `GET /capabilities`. An unknown or missing role has no capabilities. `read` covers every observational route; `write` every mutation of notes, boards, drawings, files, attention and the index; `manage_access` listing, issuing and revoking keys. Private `/_backend/` operation still requires the `admin` role itself.
+`ROLE_CAPABILITIES`, `roleCapabilities(role)` and `hasCapability(principal, capability)` are the single definition, used by the HTTP server for enforcement and published in `GET /capabilities`. An unknown or missing role has no capabilities. `read` covers every observational route; `write` every mutation of notes, boards, drawings, files, attention and the index; `manage_access` listing, issuing and revoking keys. Private `/_backend/` operation is outside the roles: it needs the local-owner token (`isLocalOwner`), so no admin key can use it remotely.
 
 Serialize cooperating mutations and atomically publish fsynced private state. Malformed, unsupported, public-permission, symlinked or oversized state fails closed. A nonpersistent change observer lets hosts invalidate idle sessions; every operation still authenticates current state.
 

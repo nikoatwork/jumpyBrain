@@ -15,6 +15,9 @@ export const ROLE_CAPABILITIES: Readonly<Record<AccessRole, readonly AccessCapab
   admin: Object.freeze(["read", "write", "manage_access"] as const),
 });
 export interface Principal { id: string; name: string; role: AccessRole; }
+/** The private per-process owner token of this machine. Stored keys have UUID ids and configured keys `bootstrap:` ids, so neither can match. */
+export const LOCAL_OWNER_PREFIX = "local-owner:";
+export const isLocalOwner = (principal: Principal | undefined): boolean => principal?.id.startsWith(LOCAL_OWNER_PREFIX) ?? false;
 export interface AccessCredential extends Principal { createdAt: string; revokedAt?: string; }
 /** `requestId` makes a retried invite (a lost response) reuse its person instead of adding another. */
 interface StoredCredential extends AccessCredential { tokenHash: string; requestId?: string; }

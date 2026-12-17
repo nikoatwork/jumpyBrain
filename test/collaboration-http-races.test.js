@@ -5,6 +5,7 @@ import { mkdtemp, writeFile, rm, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { WebSocket } from "ws";
+import { AccessStore } from "../dist/adapters/access-control/index.js";
 import { initializeMemoryRoot } from "../dist/index.js";
 import { startJumpyBrainHttpServer } from "../dist/adapters/http-server/index.js";
 const id = "mem_12345678-1234-1234-1234-123456789abc",
@@ -21,7 +22,8 @@ async function fixture(t) {
   );
   const server = await startJumpyBrainHttpServer({
     root,
-    apiKeys: [token],
+    apiKeys: [],
+    accessStore: new AccessStore(root, { bootstrapKeys: [token], bootstrapOwner: { token, id: "local-owner:test" } }),
     port: 0,
     autoIndex: false,
   });

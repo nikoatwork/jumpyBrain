@@ -4,3 +4,5 @@
 - Log files are now deleted seven days after they were last written to, in every install: the Mac app, local brains (also ones you have not opened for a while) and hosted servers.
 - Feedback with **Include logs** now shows why live editing or a drawing failed, and keeps what happened just before you sent it. It still never includes note or drawing content.
 - The Mac app now shows a hosted brain's admin page in its own window: Settings → Access keys → Manage access. No browser or second sign-in needed.
+- Security, hosted brains: updated the WebSocket library to fix a flaw that could let someone without a key exhaust the server's memory (GHSA-37g9-w4hg-h9qr). Please update hosted servers.
+- Security, hosted brains: internal `/_backend/` routes now only answer the jumpyBrain CLI on the server itself. Admin keys can no longer reach them remotely.

@@ -73,7 +73,7 @@ Authenticated `/memories/all/boards` and per-ID/status routes delegate to `app/s
 | Live `resync` | Mutation command path | App/principal rules | Writer-only: sent upstream only when the role in this connection's upstream hello can write |
 | Access-key list/issue/revoke | Configured read-only target denies issue/revoke | `manage_access` capability (admin) | Refused early unless the confirmed role is admin; the server authorizes again |
 | Unknown live method | No supported command | Rejected | Rejected, never treated as a permissive read |
-| `/_backend/call` | Private root-owner transport only | Operator capability, never public writer privilege | Not in browser route allowlist |
+| `/_backend/call` | Private root-owner transport only | Private local-owner token only; every issued or configured key, admin included, gets 403 | Not in browser route allowlist |
 
 The policy owners stay separate. Existing `remote-access-policy`,
 `collaboration-live`, `companion-live-gateway`, `macos-companion-gateway` and
@@ -85,7 +85,7 @@ The host composes the collaboration hub and protocol-2 `/ws` adapter using the
 same canonical publication queue as HTTP document writes. Guarded PUT/PATCH/DELETE
 notify live sessions; derived QMD work retains separate admission so inference
 does not hold the typing queue. Reader/writer/admin authorization applies to
-every protected route. Operator-only `/_backend` readiness, cancellation,
+every protected route. Local-owner-only `/_backend` readiness, cancellation,
 local RPC, stop and sanitized diagnostics support the private owner descriptor.
 These administrative endpoints never pass through the desktop browser allowlist.
 Private owner calls use `../backend-protocol.ts` for canonical admission and

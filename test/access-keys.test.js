@@ -113,6 +113,32 @@ test("roles are fixed named capability sets; anything else has none", () => {
     assert.deepEqual(effectiveCapabilities(packet), [], JSON.stringify(packet));
 });
 
+test("backend routes serve only this machine's owner token; no configured or issued admin key reaches them", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jb-backend-owner-"));
+  await initializeMemoryRoot(root);
+  let stops = 0;
+  const server = await startJumpyBrainHttpServer({ root, apiKeys: [OPERATOR, "owner-token"], localOwnerToken: "owner-token", port: 0, autoIndex: false,
+    backendControl: { instanceId: "instance", rootId: "root", executable: "node", stop: () => { stops++; } } });
+  t.after(async () => { await server.close(); await rm(root, { recursive: true, force: true }); });
+  const send = async (key, method, route, body) => {
+    const response = await fetch(server.url + route, { method, headers: { Authorization: "Bearer " + key, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: response.status, body: await response.json() };
+  };
+  const issued = (await send(OPERATOR, "POST", "/access", { name: "Second admin", role: "admin" })).body.token;
+  const writer = (await send(OPERATOR, "POST", "/access", { name: "Writer", role: "writer" })).body.token;
+  const status = { method: "memoryRootStatus", args: [] };
+  for (const key of [OPERATOR, issued, writer])
+    for (const [method, route, body] of [["POST", "/_backend/call", { ...status, qmdBinary: "/usr/bin/true" }], ["POST", "/_backend/stop"], ["POST", "/_backend/activate"], ["POST", "/_backend/cancel", { id: "00000000-0000-4000-8000-000000000000" }], ["GET", "/_backend/ready"], ["GET", "/_backend/diagnostics"]]) {
+      const denied = await send(key, method, route, body);
+      assert.equal(denied.status, 403, method + " " + route); assert.equal(denied.body.error.code, "local_owner_required", method + " " + route);
+    }
+  assert.equal(stops, 0);
+  assert.equal((await send("owner-token", "POST", "/_backend/call", status)).status, 200);
+  assert.equal((await send("owner-token", "GET", "/_backend/ready")).status, 200);
+  assert.equal((await send("owner-token", "POST", "/_backend/stop")).status, 200);
+  await new Promise(resolve => setImmediate(resolve)); assert.equal(stops, 1);
+});
+
 test("/capabilities names each key's set; readers change nothing, writers edit but cannot manage access, admins do both", async t => {
   const { call, server } = await hosted(t);
   const keys = { admin: OPERATOR };
@@ -136,7 +162,7 @@ test("/capabilities names each key's set; readers change nothing, writers edit b
   assert.equal((await call(keys.reader, "GET", "/memories/all/status")).status, 200);
   // Writer: edits, but no key management of any kind.
   assert.equal((await note(keys.writer, "2026-04-01")).status, 200);
-  for (const [method, route, body] of [["GET", "/access"], ["POST", "/access", { name: "Mine", role: "admin" }], ["DELETE", "/access/00000000-0000-4000-8000-000000000000"], ["POST", "/_backend/call", { method: "status", args: [] }]]) {
+  for (const [method, route, body] of [["GET", "/access"], ["POST", "/access", { name: "Mine", role: "admin" }], ["DELETE", "/access/00000000-0000-4000-8000-000000000000"]]) {
     const denied = await call(keys.writer, method, route, body);
     assert.equal(denied.status, 403, method + " " + route); assert.equal(denied.body.error.code, "admin_required", method + " " + route);
   }
