@@ -117,6 +117,7 @@ let companionRegistered = false;
 let companionFrozen = true;
 let companionSessionFailed = false;
 let companionNoteLoading = 0;
+let companionRefused = false; // This tab refused the current save barrier.
 const companionTabId = crypto.randomUUID(); // Deliberately not persisted or shared with other tabs.
 let companionResolveReady;
 const companionReady = new Promise((resolve) => { companionResolveReady = resolve; });
@@ -423,7 +424,9 @@ function companionApplyState(next) {
     }
   } else {
     companionLock(companionSessionFailed);
-    if (wasPreparing) companionMessage("The change did not complete. Your current brain and any draft are retained.", true);
+    // A tab that refused keeps its own reason on screen; others learn nothing changed.
+    if (wasPreparing && !companionRefused) companionMessage("The change did not complete. Your current brain and any draft are retained.", true);
+    companionRefused = false;
   }
   renderCompanionSettings();
   if (!companionRendered && next.phase === "idle" && companionRegistered && !companionSessionFailed) companionInitialRoute();
@@ -438,29 +441,66 @@ function companionInitialRoute() {
   showPage(url);
   if (mismatch) companionMessage("This note link is not scoped to the active brain. Choose a note from this brain instead.", true);
 }
+// Why this tab cannot confirm the barrier, as a fixed code (never note content).
+// The first applicable blocker is reported, with the open note's identity for the app's dialog.
+function companionBarrierBlocker(drawingSaved) {
+  if (!drawingSaved) return "drawing_unsaved";
+  if (typeof boardsUI !== "undefined" && boardsUI.pending()) return "board_pending";
+  if (documentActions.isBusy()) return "action_busy";
+  if (creatingNote || noteCapture.hasPending()) return "note_creating";
+  if (companionNoteLoading) return "note_loading";
+  if (navigation.isBusy()) return "navigation_busy";
+  if (referenceCreation.hasRequestInFlight()) return "reference_pending";
+  return "";
+}
+function companionBarrierNote() {
+  const editor = state.editor;
+  if (!editor?.state.loaded) return {};
+  const title = String(editor.state.title || editor.state.savedTitle || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 120);
+  return { ...(title ? { title } : {}), ...(isValidMemoryDocumentId(editor.state.documentId) ? { documentId: editor.state.documentId } : {}) };
+}
 async function companionBarrier(switchId) {
   // An already-started create/navigation/load must settle first. Never abandon
   // its result or acknowledge a lost-response idempotent capture.
   const deadline = Date.now() + 10000;
-  while ((typeof boardsUI !== "undefined" && boardsUI.pending()) || documentActions.isBusy() || creatingNote || navigation.isBusy() || companionNoteLoading || noteCapture.isInFlight()) {
+  while ((typeof boardsUI !== "undefined" && boardsUI.pending()) || documentActions.isBusy() || creatingNote || navigation.isBusy() || companionNoteLoading || noteCapture.isInFlight() || referenceCreation.hasRequestInFlight()) {
     if (companionState?.switchId !== switchId || companionState.phase !== "preparing") return;
     if (Date.now() >= deadline) break;
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   // Flush an open drawing against the old brain; an unconfirmed save refuses the switch.
   const drawingSaved = typeof drawingsUI === "undefined" || await drawingsUI.flush();
-  let ok = drawingSaved && !(typeof boardsUI !== "undefined" && boardsUI.pending()) && !documentActions.isBusy() && !creatingNote && !navigation.isBusy() && !companionNoteLoading && !noteCapture.hasPending();
-  if (ok && state.editor) {
+  let reason = companionBarrierBlocker(drawingSaved);
+  if (!reason && state.editor) {
     const editor = state.editor;
     editor.setNavigationPending(true);
-    try { ok = await editor.flush(); } catch { ok = false; }
-    ok = ok && state.editor === editor && !editor.hasPending();
-    if (ok) ok = await referenceCreation.saved(editor.state.savedBody, editor.state.draft);
+    let saved;
+    try { saved = await editor.flush(); } catch { saved = false; }
+    if (!saved || state.editor !== editor || editor.hasPending()) reason = "unsaved";
+    // Newly linked pages get one more chance against the old brain. A refused or
+    // failed creation is not unsaved work: the saved note keeps its link.
+    else await referenceCreation.saved(editor.state.savedBody, editor.state.draft);
+    if (!reason && referenceCreation.hasRequestInFlight()) reason = "reference_pending";
   }
   if (companionState?.switchId !== switchId || companionState.phase !== "preparing") return;
-  if (!ok) companionMessage("Switch blocked: this tab has a failed save, pending navigation, or unconfirmed note creation. Your draft is retained.", true);
-  await companionControl("ack", { tabId: companionTabId, switchId, ok });
+  const ok = !reason;
+  companionRefused = !ok;
+  if (!ok) {
+    feedbackDiagnostics.event("ack", { severity: "warn", outcome: "failed", code: reason });
+    companionMessage(reason === "unsaved" ? "This note has changes that are not saved yet. Your draft is retained."
+      : reason === "drawing_unsaved" ? "The open drawing is not saved yet. Your drawing is retained."
+      : "This tab is still finishing an action. Your draft is retained.", true);
+  }
+  await companionControl("ack", { tabId: companionTabId, switchId, ok, ...(ok ? {} : { blocker: { reason, ...companionBarrierNote() } }) });
   // Keep frozen after either acknowledgement until authoritative idle state.
+}
+// Unsaved note text for the app's "Quit anyway": called by the native host only when
+// the save barrier could not confirm this tab. Read-only; it changes nothing.
+function companionUnsavedDrafts() {
+  const editor = state.editor;
+  if (!editor?.state.loaded || !(editor.hasPending() || editor.state.saveStatus === "failed")) return [];
+  return [{ ...companionBarrierNote(), title: String(editor.state.title || ""), savedTitle: String(editor.state.savedTitle || ""),
+    body: String(editor.state.draft || ""), brain: String(companionState?.active?.name || "") }];
 }
 async function companionPoll() {
   if (companionStopped || companionPolling || !companionRegistered) return;
@@ -499,7 +539,7 @@ async function startCompanion(automatic = false) {
     }
     const snapshot = await companionControl("state");
     if (companionState && snapshot.generation !== companionState.generation) {
-      if (state.editor?.hasPending() || noteCapture.hasPending() || referenceCreation.hasPending()) {
+      if (state.editor?.hasPending() || noteCapture.hasPending() || referenceCreation.hasRequestInFlight()) {
         throw new Error("The companion restarted while this tab held an unsaved draft. Copy your draft before reopening; it cannot be moved to the newly selected brain.");
       }
       // Reload a clean old page BEFORE registering in the new generation.

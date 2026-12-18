@@ -13,6 +13,8 @@
 - Stores coalesce matching healthy poll/status/document-read events within thirty seconds and expose the process-local count; failures, unconfirmed outcomes and writes are never sampled. The fixture-volume check retains every failure/write while reducing 100 identical healthy reads to one event per sampling interval. Ten MiB is an aggregate ceiling, not a promise of seven days under every workload.
 - A server supplied with a custom logger defaults to memory-only diagnostics, preserving observational/no-filesystem embedding contracts. An explicit `diagnostics` store can opt into persistence separately. Default served/companion servers persist events.
 
+Save-barrier refusals carry the blocking reason as a code (`unsaved`, `navigation_busy`, `note_creating`, `reference_pending`, `tab_unresponsive` and the rest listed in the [gateway docs](../../../integrations/macos-companion/gateway.docs.md)) on the browser `ack`, the gateway `switch`/`shutdown` and the Electron `shutdown` events. Quit anyway records `forced` and `drafts_preserved` or `drafts_unavailable`. Titles and note IDs never enter these events.
+
 Local editor proof failures, missing causal history, backend epoch changes and unsafe canonical source changes retain finite distinct codes. No source operations, offsets, note IDs or error messages enter these events; unknown codes still normalize to unknown.
 
 ## Non-responsibilities

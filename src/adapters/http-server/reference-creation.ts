@@ -138,6 +138,10 @@ export function createReferenceCreation(options: {
       notify(); return drain();
     },
     hasPending() { return entries.size > 0 || controller !== null; },
+    // Only an admitted ensure-title request must settle before leaving, switching or
+    // quitting. A queued, refused or failed creation never holds the saved source note:
+    // its link stays in the Markdown and opening it later resolves or creates the page.
+    hasRequestInFlight() { return controller !== null; },
     reset,
     destroy() { destroyed = true; reset(); },
   };

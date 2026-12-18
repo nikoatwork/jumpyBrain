@@ -460,7 +460,7 @@ export const notesViews = String.raw`
         <button id="note-find-close" type="button" class="icon-button" aria-label="Close find" title="Close find (Esc)">${browserIcons.close}</button>
       </div>
       <div id="reference-creation-status" class="callout callout--error" hidden>
-        <p role="status" aria-live="polite">A linked page could not be created. Your source note is retained. Retry page creation before leaving this note.</p>
+        <p role="status" aria-live="polite">A linked page could not be created. Your note is saved, and the link stays in it.</p>
         <button id="reference-creation-retry" class="quiet-button">Retry page creation</button>
       </div>
       <p id="note-message" class="status-text" role="status" hidden></p>
@@ -821,7 +821,7 @@ const referenceCreation = JumpyBrainBrowser.createReferenceCreation({
   onCreated: () => referenceTargetCreated(),
   onChange: (creation) => {
     $("reference-creation-status").hidden = creation.errors.length === 0;
-    if (creation.errors.length) $("reference-creation-status").querySelector("p").textContent = creation.errors[0].message + " Your source note is retained. Retry page creation or edit the reference before leaving this note.";
+    if (creation.errors.length) $("reference-creation-status").querySelector("p").textContent = creation.errors[0].message + " Your note is saved, and the link stays in it.";
     $("reference-creation-retry").disabled = creation.busy || (companionMode && companionReadOnly());
   },
 });
@@ -939,7 +939,7 @@ async function activatePageReference(title) {
       stagedReferenceNote = { id: result.id, payload, revision };
       return "/?note=" + encodeURIComponent(result.id);
     });
-    if (!opened && current()) referenceMessage("Save failed or navigation is busy. Retry saving your current note, then open the reference again.", true);
+    if (!opened && current()) referenceMessage(navigationRefusedText("reference"), true);
   } catch (error) {
     if (!current()) return;
     referenceMessage(Number(error.status) === 401 || Number(error.status) === 403
@@ -1004,7 +1004,7 @@ async function activateNoteLink(destination) {
       return "/?note=" + encodeURIComponent(result.id);
     });
     if (opened && current()) referenceMessage("");
-    else if (!opened && current()) referenceMessage("Save failed or navigation is busy. Retry saving your current note, then open the link again.", true);
+    else if (!opened && current()) referenceMessage(navigationRefusedText("link"), true);
   } catch (error) {
     if (!current()) return;
     referenceMessage(Number(error.status) === 401 || Number(error.status) === 403

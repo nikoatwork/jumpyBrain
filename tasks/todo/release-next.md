@@ -11,3 +11,4 @@
 - Typing `[[Name]]` when several pages share that name no longer stops you from saving or leaving the note.
 - Pages that share a name can be merged into one, keeping all their text: the app asks when you open such a reference or settle on a name that is taken (Cancel keeps the old name), and `jumpybrain merge-pages` lists and merges them. Links follow the kept page; merged-away files are kept in the brain's `.trash/merged-pages` folder.
 - Agents that save a page under an existing name now add to that page instead of creating a second one.
+- Mac app: a linked page that can't be created no longer keeps you in the note or blocks Quit; the link stays in your note. When Quit can't confirm every save, the app names the note and offers **Quit anyway**, which first keeps a copy of unsaved text in Recovered drafts and offers it again on the next launch.

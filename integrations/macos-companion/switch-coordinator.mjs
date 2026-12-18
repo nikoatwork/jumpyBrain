@@ -5,6 +5,23 @@ export class ControlError extends Error {
 }
 const fail = (code, message, status) => { throw new ControlError(code, message, status); };
 const validTab = (id) => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id);
+// Why a tab could not confirm the save barrier. Fixed codes only; they are safe for
+// diagnostics. A note title travels only to the native caller's dialog, never to logs.
+export const BARRIER_REASONS = ['unsaved', 'drawing_unsaved', 'board_pending', 'action_busy', 'note_creating', 'note_loading', 'navigation_busy', 'reference_pending'];
+export function barrierBlocker(input) {
+  const value = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+  const reason = BARRIER_REASONS.includes(value.reason) ? value.reason : 'unsaved';
+  const title = typeof value.title === 'string' ? value.title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 120) : '';
+  const documentId = typeof value.documentId === 'string' && /^mem_[0-9a-f-]{36}$/.test(value.documentId) ? value.documentId : '';
+  return { reason, ...(title ? { title } : {}), ...(documentId ? { documentId } : {}) };
+}
+// A refusal names every tab that held the barrier, so the app can say where to look.
+function refusal(code, message, tabs) {
+  const error = new ControlError(code, message);
+  error.packet = { error: { code, message, details: { reason: tabs[0]?.reason ?? 'unsaved', tabs } } };
+  error.details = error.packet.error.details;
+  return error;
+}
 
 // One authority, no optimistic tab expiry. Anonymous request scopes pin their target.
 export class SwitchCoordinator {
@@ -17,7 +34,18 @@ export class SwitchCoordinator {
   transitionListeners = new Set();
   onTransition(listener) { this.transitionListeners.add(listener); return () => this.transitionListeners.delete(listener); }
   notifyTransition() { for (const listener of this.transitionListeners) listener(); }
-  constructor({ timeoutMs = 15000 } = {}) { this.timeoutMs = timeoutMs; }
+  constructor({ timeoutMs = 15000, onRefusal } = {}) { this.timeoutMs = timeoutMs; this.onRefusal = onRefusal; }
+  // Reject a pending barrier once, reporting its reason (never content) to diagnostics.
+  refuse(pending, error) {
+    if (pending.refused) return;
+    pending.refused = true;
+    try { this.onRefusal?.({ shutdown: Boolean(pending.shutdown), reason: error.details?.reason ?? error.code }); } catch { /* Diagnostics never block the barrier. */ }
+    pending.reject(error);
+  }
+  unresponsive(pending, message) {
+    const waiting = [...this.tabs.values()].filter((tab) => tab.acknowledged !== pending.id);
+    return refusal('save_timeout', message, (waiting.length ? waiting : [{}]).map(() => ({ reason: 'tab_unresponsive' })));
+  }
   state() { return { generation: this.generation, phase: this.pending ? 'preparing' : 'idle', switchId: this.pending?.id ?? null }; }
   fence(generation) {
     if (generation !== this.generation || this.closing) fail('stale_generation', 'This tab belongs to an old brain session. Reopen from the companion menu.');
@@ -42,16 +70,16 @@ export class SwitchCoordinator {
     this.fence(generation);
     const tab = this.tabs.get(id);
     if (!tab) return;
-    if (this.pending && tab.acknowledged !== this.pending.id) this.pending.reject(new ControlError('tab_left', 'A tab closed before confirming its save. Retry switching.'));
+    if (this.pending && tab.acknowledged !== this.pending.id) this.refuse(this.pending, refusal('tab_left', 'A tab closed before confirming its save. Retry.', [{ reason: 'tab_left' }]));
     this.tabs.delete(id);
     this.check();
   }
-  acknowledge(id, switchId, ok) {
+  acknowledge(id, switchId, ok, blocker) {
     const pending = this.pending;
     if (!pending || pending.id !== switchId || pending.committing) fail('switch_expired', 'The switch is no longer waiting for saves.');
     const tab = this.tabs.get(id);
     if (!tab || typeof ok !== 'boolean') fail('invalid_ack', 'Invalid save acknowledgement.', 400);
-    if (!ok) { pending.reject(new ControlError('save_blocked', 'A tab has unsaved or unconfirmed work. Resolve it before switching.')); return; }
+    if (!ok) { this.refuse(pending, refusal('save_blocked', 'A tab has unsaved or unconfirmed work.', [barrierBlocker(blocker)])); return; }
     tab.acknowledged = switchId;
     this.check();
   }
@@ -80,7 +108,7 @@ export class SwitchCoordinator {
     const barrier = new Promise((resolve, reject) => { pending.resolve = resolve; pending.reject = reject; });
     this.pending = pending;
     this.notifyTransition();
-    const timer = setTimeout(() => pending.reject(new ControlError('save_timeout', 'A tab did not confirm its save. Wake or close unused tabs, then retry.')), this.timeoutMs);
+    const timer = setTimeout(() => this.refuse(pending, this.unresponsive(pending, 'A tab did not confirm its save. Wake or close unused tabs, then retry.')), this.timeoutMs);
     try {
       this.check();
       await barrier;
@@ -103,7 +131,7 @@ export class SwitchCoordinator {
     const barrier = new Promise((resolve, reject) => { pending.resolve = resolve; pending.reject = reject; });
     this.pending = pending;
     this.notifyTransition();
-    const timer = setTimeout(() => pending.reject(new ControlError('save_timeout', 'An editor did not confirm its save. Reopen its tab and resolve pending work before quitting.')), this.timeoutMs);
+    const timer = setTimeout(() => this.refuse(pending, this.unresponsive(pending, 'An editor did not confirm its save.')), this.timeoutMs);
     try {
       this.check();
       await barrier;
@@ -114,6 +142,17 @@ export class SwitchCoordinator {
       if (this.pending === pending) this.pending = null;
       throw error;
     } finally { clearTimeout(timer); }
+  }
+  // "Quit anyway": the owner already preserved what it could. Close admission without a
+  // barrier; an in-flight switch or shutdown preparation is refused, never committed.
+  forceShutdown() {
+    const pending = this.pending;
+    this.closing = true;
+    this.notifyTransition();
+    if (!pending) return;
+    clearTimeout(pending.lease);
+    if (!pending.committing) pending.reject(new ControlError('shutting_down', 'The app is quitting.', 503));
+    if (pending.shutdown) this.pending = null;
   }
   cancelShutdown(id) {
     if (!this.pending?.shutdown || this.pending.id !== id) return;

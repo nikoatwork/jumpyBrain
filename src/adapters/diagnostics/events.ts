@@ -9,7 +9,9 @@ export const DIAGNOSTIC_CODES: readonly string[] = ["none", "unknown", "unproven
   "rejected", "invalid_request", "unknown_method", "precondition_required", "read_only", "admin_required", "access_unconfirmed", "unsaved",
   "drawing_missing", "drawing_conflict", "drawing_busy", "drawing_unsafe", "drawing_failed", "drawing_too_large", "drawing_epoch", "drawing_not_open", "invalid_drawing",
   "protocol", "invalid_protocol", "revoked", "root_changed", "backpressure", "document_limit", "document_not_open", "client_identity_changed", "subscription_limit",
-  "epoch_changed", "source_conflict", "source_unavailable", "invalid_recovery", "unsafe_recovery", "backend_stopping"];
+  "epoch_changed", "source_conflict", "source_unavailable", "invalid_recovery", "unsafe_recovery", "backend_stopping",
+  // Why a tab could not confirm the switch/quit save barrier, and what the app did about it.
+  "drawing_unsaved", "board_pending", "action_busy", "note_creating", "note_loading", "navigation_busy", "reference_pending", "tab_unresponsive", "forced", "drafts_preserved", "drafts_unavailable"];
 export type DiagnosticEvent = {
   schema: 1; at: string; component: DiagnosticComponent; operation: DiagnosticOperation;
   severity: "info" | "warn" | "error"; code: string; outcome: "ok" | "failed" | "aborted" | "pending" | "unconfirmed";

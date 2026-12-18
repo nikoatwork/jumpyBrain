@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
 import net from 'node:net';
-import { mkdtemp, realpath, mkdir, cp, readFile, writeFile, symlink, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, mkdir, cp, readFile, readdir, writeFile, symlink, chmod, rm } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { spawn, execFileSync } from 'node:child_process';
@@ -29,6 +29,10 @@ try {
   const { installExtension } = await import(pathToFileURL(path.join(built, 'runtime/dist/app/extensions/index.js')).href);
   for (const name of ['ember-plum', 'related-notes']) await installExtension({ directory: path.join(support, 'extensions'), source: path.join(repo, 'examples/extensions', name) });
   const root = path.join(temporary, 'memory'); await createServerMemoryRuntime({ root }).initializeMemoryRoot();
+  // A note whose save will fail (its folder turns read-only) before "Quit anyway".
+  const noteId = 'mem_d0000000-0000-4000-8000-000000000001';
+  const note = path.join(root, 'notes/quit-fixture.md');
+  await writeFile(note, `---\nid: ${noteId}\ntype: note\ntitle: Quit fixture\n---\n\nSaved text.\n`);
   await writeFile(path.join(support, 'api-key'), randomBytes(32).toString('hex'), { mode: 0o600 });
   const socket = net.createServer(); await new Promise((resolve) => socket.listen(0, '127.0.0.1', resolve));
   const port = socket.address().port; await new Promise((resolve) => socket.close(resolve));
@@ -51,7 +55,7 @@ try {
   const screenshot = path.join(repo, '.local-pack/update-startup/startup-update.png');
   await mkdir(path.dirname(screenshot), { recursive: true });
   for (const mode of ['normal', 'crash', 'recovery']) {
-    await writeFile(configFile, JSON.stringify({ resources, userData, result, mode, home: temporary, installedVersion, release, screenshot }));
+    await writeFile(configFile, JSON.stringify({ resources, userData, result, mode, home: temporary, installedVersion, release, screenshot, noteId, notes: path.join(root, 'notes') }));
     const env = { ...process.env, JUMPYBRAIN_UNIFIED_SMOKE: configFile }; delete env.ELECTRON_RUN_AS_NODE;
     child = spawn(electron, [entry], { env, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.on('data', (chunk) => process.stdout.write(chunk));
@@ -62,6 +66,17 @@ try {
     const report = JSON.parse(await readFile(result, 'utf8'));
     assert.equal(report.ok, true, report.error); assert.equal(report.mode, mode);
     if (mode !== 'crash') assert.equal(code, 0);
+    if (mode === 'normal') {
+      // Quit anyway kept the unsaved words outside the brain; the note itself is unchanged.
+      await chmod(path.join(root, 'notes'), 0o755);
+      const recovered = path.join(support, 'Recovered drafts');
+      const files = (await readdir(recovered)).filter((file) => file.endsWith('.md'));
+      assert.equal(files.length, 1, 'one recovered draft');
+      const text = await readFile(path.join(recovered, files[0]), 'utf8');
+      assert.match(text, /Unsaved words before quitting/); assert.match(text, /Note ID: mem_d0000000-0000-4000-8000-000000000001/);
+      assert.doesNotMatch(await readFile(note, 'utf8'), /Unsaved words/);
+      console.log('Unified desktop normal: Quit anyway kept ' + files[0]);
+    }
     const deadline = Date.now() + 16000;
     let stopped = false;
     while (Date.now() < deadline) {
@@ -74,6 +89,7 @@ try {
     console.log(`Unified desktop ${mode}: PASS`);
   }
 } finally {
+  await chmod(path.join(temporary, 'memory/notes'), 0o755).catch(() => {});
   if (child && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
   await pause(1500);
   await rm(temporary, { recursive: true, force: true });

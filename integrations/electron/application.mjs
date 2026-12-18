@@ -4,7 +4,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { bundledHost, startDesktopHost, desktopControl } from './desktop-host.mjs';
-import { createQuitFlow } from './lifecycle.mjs';
+import { createQuitFlow, describeBlockedQuit, writeRecoveredDrafts, takeRecoveredDrafts } from './lifecycle.mjs';
 import { loginEnabled, setLoginEnabled } from './login.mjs';
 import { createEditorWindow, setApplicationMenu } from './window.mjs';
 import { startElectronDiagnostics } from './diagnostics.mjs';
@@ -92,6 +92,7 @@ async function openEditor(settings = false) {
     window.on('closed', () => { if (window === editor.window) window = null; });
     await editor.loaded;
     if (welcome) { await finishSetup(app.getPath('userData')); welcome.window.close(); }
+    if (!recoveryOffered) { recoveryOffered = true; void offerRecoveredDrafts().catch(() => {}); }
     if (settings) await window.webContents.executeJavaScript('document.getElementById("open-connection")?.click()');
     if (!editor.window.isDestroyed()) await diagnostics?.checkRenderer(editor.window.webContents);
   } catch (error) {
@@ -126,6 +127,51 @@ const showError = async (error) => {
   return notify({ source: 'desktop-operation', severity: 'warning', text: 'jumpyBrain is still running. ' + detail });
 };
 
+// Unsaved draft copies from "Quit anyway" live in app support, never in the brain.
+const recoveryDirectory = () => config?.supportDirectory ? path.join(config.supportDirectory, 'Recovered drafts') : path.join(app.getPath('userData'), 'Recovered drafts');
+const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+async function resolveBlocked(error) {
+  const lines = describeBlockedQuit(error);
+  const named = Array.isArray(error.details?.tabs) && error.details.tabs.some((tab) => tab?.title);
+  diagnostics?.record({ operation: 'shutdown', severity: 'warn', outcome: 'failed', code: error.details?.reason ?? error.code ?? 'unknown' });
+  const parent = window && !window.isDestroyed() ? window : undefined;
+  const { response } = await dialog.showMessageBox(parent, {
+    type: 'warning', title: 'Quit jumpyBrain', message: 'Some work is not saved yet',
+    detail: lines.join('\n') + '\n\nQuit anyway first keeps a copy of any unsaved text in Recovered drafts, and the note offers it again as Recover draft.',
+    buttons: [named ? 'Show note' : 'Show window', 'Quit anyway', 'Cancel'], defaultId: 0, cancelId: 2, noLink: true,
+  });
+  return ['show', 'quit', 'cancel'][response] ?? 'cancel';
+}
+async function preserveDrafts() {
+  const drafts = [];
+  const windows = BrowserWindow.getAllWindows().filter((item) => !item.isDestroyed());
+  for (const item of windows) {
+    // Read-only and bounded: an unresponsive renderer keeps only its stored draft.
+    try {
+      const list = await withTimeout(item.webContents.executeJavaScript('typeof companionUnsavedDrafts === "function" ? companionUnsavedDrafts() : []'), 3000);
+      if (Array.isArray(list)) drafts.push(...list.slice(0, 16));
+    } catch { /* The editor's own stored draft remains. */ }
+  }
+  let written = [];
+  try { written = await writeRecoveredDrafts(recoveryDirectory(), drafts); } catch { diagnostics?.record({ operation: 'shutdown', severity: 'error', outcome: 'failed', code: 'drafts_unavailable' }); }
+  if (written.length) diagnostics?.record({ operation: 'shutdown', severity: 'info', outcome: 'ok', code: 'drafts_preserved' });
+  // Write the editor's stored drafts to disk before the renderers go away.
+  await Promise.all(windows.map((item) => withTimeout(item.webContents.session.flushStorageData(), 3000).catch(() => {})));
+}
+async function offerRecoveredDrafts() {
+  const directory = recoveryDirectory();
+  const files = await takeRecoveredDrafts(directory).catch(() => []);
+  if (!files.length) return;
+  const parent = window && !window.isDestroyed() ? window : undefined;
+  const { response } = await dialog.showMessageBox(parent, {
+    type: 'info', title: 'Recovered drafts', message: files.length === 1 ? 'jumpyBrain kept unsaved text from one note when it last quit.' : `jumpyBrain kept unsaved text from ${files.length} notes when it last quit.`,
+    detail: 'Opening the note offers it as Recover draft. A plain copy is in Recovered drafts.',
+    buttons: ['Show recovered drafts', 'Later'], defaultId: 0, cancelId: 1, noLink: true,
+  });
+  if (response === 0) shell.showItemInFolder(path.join(directory, files[0]));
+}
+let recoveryOffered = false;
+
 const quit = createQuitFlow({
   getHost: () => host, control: desktopControl,
   closeWindows: async () => {
@@ -140,7 +186,17 @@ const quit = createQuitFlow({
   },
   cancelClose: async () => { try { await updater.cancelRestart(); } finally { quitting = false; void refreshTray(); } },
   beforeStop: () => updater.beforeStop(),
-  flush: async () => { diagnostics?.record({ operation: 'shutdown', severity: 'info', outcome: 'ok', code: 'none' }); await diagnostics?.flush(); },
+  resolveBlocked,
+  onBlocked: async (error, choice) => {
+    await updater.reportRestartFailure('jumpyBrain is still running. ' + describeBlockedQuit(error).join(' '));
+    if (choice === 'show') await openEditor();
+  },
+  preserveDrafts,
+  // "Quit anyway" skips each window's draft prompt: its text was preserved above.
+  forceCloseWindows: async () => { for (const item of BrowserWindow.getAllWindows()) if (!item.isDestroyed()) item.destroy(); },
+  // A relaunch to apply an update never installs over work the barrier could not confirm.
+  beforeForcedStop: () => updater.cancelRestart(),
+  flush: async (forced) => { diagnostics?.record({ operation: 'shutdown', severity: forced ? 'warn' : 'info', outcome: 'ok', code: forced ? 'forced' : 'none' }); await diagnostics?.flush(); },
   exit: () => { void closeUpdateControl?.(); clearInterval(healthTimer); stopUpdatePolling?.(); tray?.destroy(); quitReady = true; app.quit(); }, showError,
 });
 

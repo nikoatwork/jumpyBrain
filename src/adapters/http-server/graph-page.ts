@@ -341,7 +341,7 @@ window.addEventListener("beforeunload", protectPendingEditorUnload);
 
 function protectPendingEditorUnload(event) {
   if (typeof drawingsUI !== "undefined" && drawingsUI.hasPending()) { event.preventDefault(); event.returnValue = ""; return; }
-  if ((!state.editor || !state.editor.hasPending()) && !(companionMode && (noteCapture.hasPending() || referenceCreation.hasPending()))) return;
+  if ((!state.editor || !state.editor.hasPending()) && !(companionMode && (noteCapture.hasPending() || referenceCreation.hasRequestInFlight()))) return;
   event.preventDefault();
   event.returnValue = "";
 }
@@ -462,29 +462,58 @@ async function selectNode(node) {
   if (await navigation.navigate("/?note=" + encodeURIComponent(node.documentId))) state.selected = node.id;
 }
 
+// Why the last leave request was refused, so a refused open can say what to do.
+let navigationRefusal = "";
+function refuseNavigation(reason) { navigationRefusal = reason; return false; }
 async function requestEditorNavigation(action) {
-  if ((typeof noteTitleComposing !== "undefined" && noteTitleComposing) || (typeof richEditor !== "undefined" && richEditor.isComposing?.())) return false;
-  if (documentActions.isBusy()) return false;
-  if (companionMode && companionFrozen) return false;
+  navigationRefusal = "";
+  if ((typeof noteTitleComposing !== "undefined" && noteTitleComposing) || (typeof richEditor !== "undefined" && richEditor.isComposing?.())) return refuseNavigation("composing");
+  if (documentActions.isBusy()) return refuseNavigation("action");
+  if (companionMode && companionFrozen) return refuseNavigation("frozen");
   referenceAutocomplete.dismiss();
   // An open drawing saves, or keeps the user here, before any destination applies.
-  if (typeof drawingsUI !== "undefined" && !await drawingsUI.flush()) return false;
+  if (typeof drawingsUI !== "undefined" && !await drawingsUI.flush()) return refuseNavigation("drawing");
   const editor = state.editor;
   if (!editor) {
     await action();
     return true;
   }
-  if (editor.state.navigationPending) return false;
+  if (editor.state.navigationPending) return refuseNavigation("pending");
   editor.setNavigationPending(true);
   const saved = await editor.flush();
   if (state.editor !== editor) return false;
-  if (!saved || (companionMode && !await referenceCreation.saved(editor.state.savedBody, editor.state.draft))) {
+  if (!saved) {
     editor.setNavigationPending(false);
-    return false;
+    return refuseNavigation("unsaved");
+  }
+  if (companionMode) {
+    // Give newly linked pages one more chance, but a refused or failed creation never
+    // keeps the user on a saved note: the link stays in the Markdown and opening it
+    // later resolves or creates the page.
+    await referenceCreation.saved(editor.state.savedBody, editor.state.draft);
+    if (state.editor !== editor) return false;
+    const failed = referenceCreation.state.errors[0];
+    if (failed) {
+      feedbackDiagnostics.event("create", { severity: "warn", outcome: "failed", code: "creation_replay_failed" });
+      toast.dispatch({ source: "reference-creation", severity: "warning", duration: 10_000,
+        text: "The page “" + failed.title + "” was not created. The link stays in your note; open it there to create or choose the page." });
+    }
   }
   await action();
   // Keep the editor read-only until the approved route is applied, including history replay.
   return true;
+}
+// Text for an open that navigation refused. Reads and clears the recorded reason.
+function navigationRefusedText(target) {
+  const reason = navigation.isBusy() ? "busy" : companionMode && companionFrozen ? "frozen" : navigationRefusal;
+  navigationRefusal = "";
+  const again = "then open the " + target + " again.";
+  return reason === "unsaved" ? "This note is not saved yet. Check its save status at the top of the note, " + again + " Your draft is retained."
+    : reason === "drawing" ? "The open drawing is not saved yet. Let it save, " + again
+    : reason === "composing" ? "Finish typing, " + again
+    : reason === "action" ? "Finish or close the open action, " + again
+    : reason === "frozen" ? "The app is saving all tabs. Wait a moment, " + again
+    : "Another page is still opening. Wait a moment, " + again;
 }
 
 function isValidMemoryDocumentId(value) {
