@@ -4,7 +4,7 @@ import { stringArg, type ParsedCliArgs } from "./args.js";
 import type { LocalMemoryTransport } from "./local-transport.js";
 import type { CommandMemoryTarget } from "./memory-target.js";
 import { readStdin } from "./stdin.js";
-import { exactMarkdownBody } from "../core/frontmatter.js";
+import { exactMarkdownBody, withExistingFrontmatter } from "../core/frontmatter.js";
 
 export async function showMemoryDocumentFromArgs(
   target: CommandMemoryTarget,
@@ -36,8 +36,16 @@ export async function updateMemoryDocumentFromArgs(
   }
 
   const actor = await actorFromArgs(args);
-  const content = readStdin();
+  let content = readStdin();
   try {
+    if (exactMarkdownBody(content) === content) {
+      // Body-only stdin edits the body and keeps the note's frontmatter (title,
+      // tags...). Sending that frontmatter keeps older daemons and servers, which
+      // rebuild metadata from the submission, from dropping the title.
+      const current = target.kind === "remote" ? await target.memory.readMemoryDocument(id) : await localMemory.readMemoryDocument(target.root, id);
+      if (current.contentHash !== ifMatch) throw Object.assign(new Error("Document content hash is stale."), { code: "precondition_failed" });
+      content = withExistingFrontmatter(current.content, content);
+    }
     const result = target.kind === "remote"
       ? await target.memory.updateMemoryDocument(id, content, { ifMatch, ...(actor ? { actor } : {}) })
       : await localMemory.updateMemoryDocument(target.root, id, content, { ifMatch, ...(actor ? { actor } : {}) });

@@ -12,16 +12,22 @@ import { generateMemoryDocumentId, isValidMemoryDocumentId, MEMORY_CONFIDENCE } 
 import { writeUniqueMarkdownFile } from "../writing/filesystem.js";
 import { updateMemoryDocument } from "../local-memory/index.js";
 import { ensureMemoryIds } from "./ensure-ids.js";
+import { ensureMemoryTitles } from "./ensure-titles.js";
 import { distinctiveTokens, headingTitle, isPrimarySource, sourceExcerpt, topicMatches, type SourceDocument } from "./evidence.js";
 import { lintDocuments, renderLintReport } from "./lint.js";
 
-const PROCESS_MODES = ["lint", "synthesize", "ensure-ids"] as const satisfies readonly ProcessMode[];
+const PROCESS_MODES = ["lint", "synthesize", "ensure-ids", "ensure-titles"] as const satisfies readonly ProcessMode[];
 export async function processMemory(rootArg: string, options: ProcessMemoryOptions): Promise<ProcessMemoryResult> {
   const root = await resolveMemoryRoot(rootArg);
   await assertCompatibleMemoryRoot(root);
   const mode = normalizeProcessMode(options.mode);
+  // Title repair previews unless --apply is given.
+  if (mode === "ensure-titles") {
+    if (options.preview && options.apply === true) throw new Error("--preview cannot combine with --apply.");
+    return ensureMemoryTitles(root, { apply: options.apply === true });
+  }
   if (options.preview) {
-    if (mode !== "lint" || options.apply === true) throw new Error("--preview requires --mode lint and cannot combine with --apply.");
+    if (mode !== "lint" || options.apply === true) throw new Error("--preview requires --mode lint or ensure-titles and cannot combine with --apply.");
     return lintMemory(root, options);
   }
   if (options.apply !== true) throw new Error("jumpybrain process mutates memory/support state. Re-run with --apply to continue.");

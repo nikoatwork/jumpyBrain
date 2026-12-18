@@ -173,6 +173,13 @@ export async function runMemoryCommand(
 
   if (command === "remember") {
     const result = await rememberFromStdin(target, localMemory, args);
+    if (!stringArg(args, "title", false).trim()) {
+      const named = typeof result.title === "string" && result.title ? `titled it "${result.title}" from its text` : "the target gave it a default title";
+      const warning = `No --title given, so ${named}. Always pass --title "<name>" to remember; rename with show and update.`;
+      // JSON output stays one object on stdout; plain output warns on stderr.
+      if (args.json) result.warning = warning;
+      else console.error(`Warning: ${warning}`);
+    }
     if (args.json) console.log(JSON.stringify(result, null, 2));
     else {
       console.log(result.addedToExisting

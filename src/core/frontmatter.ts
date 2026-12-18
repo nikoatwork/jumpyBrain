@@ -27,6 +27,19 @@ export function exactMarkdownBody(content: string): string {
   return content;
 }
 
+/** The exact leading frontmatter block (delimiters and line endings included), or "" without one. */
+export function markdownFrontmatterPrefix(content: string): string {
+  return content.slice(0, content.length - exactMarkdownBody(content).length);
+}
+
+/**
+ * A submission without its own frontmatter block edits the body only: it takes
+ * the existing file's exact frontmatter, so equal text is an exact no-op.
+ */
+export function withExistingFrontmatter(existingContent: string, submittedContent: string): string {
+  return exactMarkdownBody(submittedContent) === submittedContent ? markdownFrontmatterPrefix(existingContent) + submittedContent : submittedContent;
+}
+
 export function parseFrontmatter(content: string): ParsedFrontmatter {
   const lineEnding = content.includes("\r\n") ? "\r\n" : "\n";
   const lines = content.split(/\r?\n/);

@@ -37,6 +37,7 @@ export {
   type CanonicalCopyResult,
   resolveMemoryRoot,
   resolveCanonicalMemoryDocumentByTitle,
+  canonicalDocumentTitleKeys,
   type CanonicalMemoryTitleResolution,
   type CanonicalMemoryDocumentLocation,
   type ReadCanonicalMemoryDocumentOptions,

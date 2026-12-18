@@ -7,6 +7,7 @@ import type { MemoryNoteDraft, MemoryNoteType, MemoryWriteResult, WrapupWriteRes
 import { pendingCreationIndex } from "./creation-outcome.js";
 import { writeUniqueMarkdownFile } from "./filesystem.js";
 import { addToSameTitlePage, type BeforeDocumentWrite } from "../page-merge/index.js";
+import { resolveDraftTitle } from "./draft-title.js";
 
 export type { WrapupWriteResult } from "../../types.js";
 
@@ -23,17 +24,18 @@ export async function rememberMemory(rootArg: string, options: MemoryNoteDraft, 
   const root = await resolveMemoryRoot(rootArg);
   await assertCompatibleMemoryRoot(root);
   const type = normalizeType(options.type);
-  const title = options.title?.trim() || "Untitled memory";
   const body = options.body.trim();
   if (!body) throw new Error("Memory body is empty. Pipe Markdown content on stdin.");
   normalizeEvidenceDate(options.date);
+  const now = new Date().toISOString();
+  const { title, derived } = await resolveDraftTitle(root, options.title, body, type, now);
   // One title, one page: a page draft for an existing title extends that page.
-  if (type === "page" && options.title?.trim()) {
+  // A derived title is already distinct and never merges.
+  if (type === "page" && !derived) {
     const existing = await addToSameTitlePage(root, { title, body, tags: options.tags, actor: options.actor }, { beforeDocumentWrite: typeof host?.beforeDocumentWrite === "function" ? host.beforeDocumentWrite : undefined });
-    if (existing) return { ...existing, ...pendingCreationIndex() };
+    if (existing) return { ...existing, title, ...pendingCreationIndex() };
   }
   const id = generateMemoryDocumentId();
-  const now = new Date().toISOString();
   const dir = path.join(root, directoryForType(type));
   const markdown = stampMemoryActor(renderMarkdownDocument([
     ["id", id],
@@ -48,7 +50,7 @@ export async function rememberMemory(rootArg: string, options: MemoryNoteDraft, 
   ], bodyWithoutTitleHeading(title, body)), options.actor, true);
 
   const writtenAbsolute = await writeUniqueMarkdownFile(dir, `${now.slice(0, 10)}-${slug(title, "untitled")}`, markdown);
-  return { id, file: normalizeRelative(root, writtenAbsolute), ...pendingCreationIndex() };
+  return { id, file: normalizeRelative(root, writtenAbsolute), title, ...(derived ? { titleDerived: true as const } : {}), ...pendingCreationIndex() };
 }
 
 export async function writeSessionWrapup(rootArg: string, draft: WrapupDraft): Promise<WrapupWriteResult> {

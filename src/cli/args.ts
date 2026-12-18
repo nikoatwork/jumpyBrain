@@ -144,7 +144,7 @@ function parseCommandFlags(argv: string[], operation: string): ParsedCliArgs | u
   }
   if (operation === "status" && argv[0] === "run" && (args.all || args.directory !== undefined)) throw new Error("--all is not a recipe flag; use jumpybrain status --all.");
   if (operation === "status" && args.directory !== undefined && !args.all) throw new Error("--directory applies only to status --all.");
-  if (operation === "process" && args.preview && (args.mode !== "lint" || args.apply !== undefined)) throw new Error("--preview requires --mode lint and cannot combine with --apply.");
+  if (operation === "process" && args.preview && ((args.mode !== "lint" && args.mode !== "ensure-titles") || args.apply !== undefined)) throw new Error("--preview requires --mode lint or ensure-titles and cannot combine with --apply.");
   if (operation === "connections") {
     const action = argv[1];
     if (!["list", "add", "remove", "select", "test"].includes(action ?? "")) throw new Error("Use jumpybrain connections list|add|remove|select|test --help.");

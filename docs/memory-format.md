@@ -51,6 +51,18 @@ Durable memory text here.
 
 The frontmatter `title` is the document title; the editor shows it as the page heading. Writers do not add a `# <title>` H1 to new bodies, and drop one an agent repeats at the top of its body. Older files that still start with a title H1 stay as they are.
 
+### Titles
+
+Every document jumpyBrain writes has a non-blank `title`, and no supported write removes one: the live editor refuses a blank title, and a [document update](#document-edit-contract) without a usable title keeps the current one. Plain Markdown files without frontmatter (imports, hand-made files) are allowed and stay as they are; documents with frontmatter but no title can be given one with [`process --mode ensure-titles`](cli-commands.md#documents-without-a-title).
+
+When a new document is written without a title (agents should always pass `--title`), the writer derives one from the body:
+
+1. The opening heading, when the body's first text line is a heading (any level).
+2. Otherwise the first words of the opening text: up to the end of its first sentence, at most eight words. List markers, task boxes and quote markers are dropped; code blocks, rules and comments are skipped.
+3. Otherwise `Untitled <type> <YYYY-MM-DD>`.
+
+Links keep their text, emphasis and code marks are dropped, the characters `[ ] | # \ /` and control characters become spaces, spaces collapse, the result is at most 60 characters (cut at a word) and ends without punctuation. A derived title that any other document already holds (compared like renames: case and spacing ignored) gets ` (2)`, ` (3)`… so a derived title never makes two pages share a name and never adds text to an existing page; only an explicitly given page title joins a [same-title page](#pages-that-share-a-title).
+
 Useful `type` values: `note`, `session`, `finding`, `decision`, `preference`, `page`. `note` remains a memory type; the CLI write command is `remember`.
 
 Schema notes:
@@ -114,7 +126,7 @@ Document editing is ID-addressed. A document ID identifies the stable Markdown f
 
 Concurrency tokens are `sha256:<hex>` content hashes computed over the exact Markdown file bytes as read from disk, including frontmatter delimiters, frontmatter order, body text, whitespace, and final newline state. Agents should treat the hash as opaque and refresh it with a read/show operation before retrying a failed update.
 
-The `show`/`update` edit model is whole-document replacement of exact Markdown content. Protected structural metadata from the existing file wins over submitted content during updates: `id`, canonical `type`, `created_at`, `source`, and similar writer-owned identity/provenance fields stay stable. `updated_at` is refreshed only after a successful content update or explicit ID-stamping modification. User-editable fields such as `title`, `tags`, and body text may change when accepted by validation. An omitted `date` preserves the existing value, including during body-only edits. Explicit submitted values replace it; `date: ""` marks evidence time unknown to temporal retrieval. Existing/imported metadata is not newly validated by editing.
+The `show`/`update` edit model is whole-document replacement of exact Markdown content. Protected structural metadata from the existing file wins over submitted content during updates: `id`, canonical `type`, `created_at`, `source`, and similar writer-owned identity/provenance fields stay stable. `updated_at` is refreshed only after a successful content update or explicit ID-stamping modification. User-editable fields such as `title`, `tags`, and body text may change when accepted by validation. A submission without a frontmatter block (for example `show --json` `.body`) is a body edit: every existing metadata key is kept. A submission with frontmatter replaces the editable keys, except that an omitted, blank or non-text `title` keeps the existing title; renaming needs an explicit non-blank title. An omitted `date` preserves the existing value, including during body-only edits. Explicit submitted values replace it; `date: ""` marks evidence time unknown to temporal retrieval. Existing/imported metadata is not newly validated by editing.
 
 Updates keep the file path stable even when the title or frontmatter changes. The ID-addressed edit API does not rename files, move memories between buckets, delete files, patch line ranges, or merge concurrent edits.
 

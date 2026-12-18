@@ -6,6 +6,7 @@ import { bodyWithoutTitleHeading, generateMemoryDocumentId, MEMORY_CONFIDENCE, M
 import type { MemoryNoteDraft, MemoryNoteType, MemoryWriteResult } from "../../types.js";
 import { pendingCreationIndex } from "./creation-outcome.js";
 import { writeUniqueMarkdownFile } from "./filesystem.js";
+import { resolveDraftTitle } from "./draft-title.js";
 
 export type RemoteMemoryNoteType = "note" | "finding" | "decision" | "preference" | "page";
 
@@ -35,12 +36,12 @@ export async function writeRemoteMemoryNote(rootArg: string, draft: RemoteMemory
   const root = await resolveMemoryRoot(rootArg);
   await assertCompatibleMemoryRoot(root);
   const type = normalizeRemoteNoteType(draft.type);
-  const title = draft.title?.trim() || "Untitled memory";
   const body = draft.body.trim();
   if (!body && type !== "note" && !(type === "page" && options.emptyReferencePage === true)) throw new Error("Memory body is empty.");
 
   const id = generateMemoryDocumentId();
   const now = new Date().toISOString();
+  const { title, derived } = await resolveDraftTitle(root, draft.title, body, type, now);
   const markdown = stampMemoryActor(renderMarkdownDocument([
     ["id", id],
     ["type", type],
@@ -55,7 +56,7 @@ export async function writeRemoteMemoryNote(rootArg: string, draft: RemoteMemory
 
   const dir = path.join(root, directoryForType(type));
   const writtenAbsolute = await writeUniqueMarkdownFile(dir, remoteBaseName(now, title, id), markdown);
-  return { id, file: normalizeRelative(root, writtenAbsolute), type, title, ...pendingCreationIndex() };
+  return { id, file: normalizeRelative(root, writtenAbsolute), type, title, ...(derived ? { titleDerived: true as const } : {}), ...pendingCreationIndex() };
 }
 
 export async function writeRemoteSessionWrapup(rootArg: string, draft: RemoteWrapupDraft): Promise<RemoteWrapupWriteResult> {
