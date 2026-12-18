@@ -84,6 +84,8 @@ export interface RemoteMemoryTransport {
   expandMemoryDocument(options: ExpansionOptions): Promise<ExpansionResult>;
   previewMemoryDocumentDeletion(id: string): Promise<import("../../types.js").MemoryDocumentDeletePreview>;
   deleteMemoryDocument(id: string, options: { ifMatch: string; apply: true }): Promise<import("../../types.js").MemoryDocumentDeleteResult>;
+  listSameTitlePageGroups(): Promise<{ groups: import("../../core/writing/page-merge.js").SameTitleGroup[] }>;
+  mergeSameTitlePages(options: { title: string; apply?: boolean; actor?: import("../../types.js").MemoryActor }): Promise<import("../../core/writing/page-merge.js").PageMergeResult>;
   readMemoryDocument(id: string): Promise<MemoryDocumentReadResult & Record<string, unknown>>;
   updateMemoryDocument(id: string, content: string, options: { ifMatch: string; actor?: import("../../types.js").MemoryActor }): Promise<MemoryDocumentUpdateResult & Record<string, unknown>>;
   rememberMemory(options: MemoryNoteDraft): Promise<MemoryWriteResult & Record<string, unknown>>;
@@ -274,6 +276,10 @@ export function createRemoteMemoryTransport(options: RemoteMemoryTransportOption
     deleteMemoryDocument: (id, options) => request(memoryDocumentPath(id), {
       method: "DELETE", headers: { "If-Match": options.ifMatch }, body: JSON.stringify({ apply: options.apply }),
     }) as Promise<import("../../types.js").MemoryDocumentDeleteResult & Record<string, unknown>>,
+    listSameTitlePageGroups: () => request(HTTP_MEMORY_ROUTES.mergePages) as Promise<{ groups: import("../../core/writing/page-merge.js").SameTitleGroup[] }>,
+    mergeSameTitlePages: (mergeOptions) => request(HTTP_MEMORY_ROUTES.mergePages, {
+      method: "POST", body: JSON.stringify({ title: mergeOptions.title, ...(mergeOptions.apply ? { apply: true } : {}), ...(mergeOptions.actor ? { actor: mergeOptions.actor } : {}) }),
+    }) as Promise<import("../../core/writing/page-merge.js").PageMergeResult>,
     readMemoryDocument: (id) => request(memoryDocumentPath(id)).then(packet => receipt(packet, validDocumentRead(packet, id))) as Promise<MemoryDocumentReadResult & Record<string, unknown>>,
     updateMemoryDocument: (id, content, updateOptions) => request(memoryDocumentPath(id), {
       method: "PUT",

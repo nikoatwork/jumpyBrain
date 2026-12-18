@@ -176,6 +176,8 @@ export function isReadInvocation(args: ParsedCliArgs): boolean {
   if (command === "board") return ["list", "show", "status"].includes(args._[1] ?? "");
   if (command === "drawings") return ["list", "show"].includes(args._[1] ?? "");
   if (command === "diff") return true;
+  // Listing and previewing merges write nothing; --apply does.
+  if (command === "merge-pages") return args.apply !== true;
   if (command === "migrate") return args._[1] === "remote" && args.apply !== true;
   return READ_COMMANDS.has(command);
 }
@@ -183,7 +185,7 @@ export function isReadInvocation(args: ParsedCliArgs): boolean {
 function isTargetAwareInvocation(args: ParsedCliArgs): boolean {
   const command = args._[0];
   if (command === "note" || command === "drawings") return true;
-  if (["status", "index", "tree", "overview", "search", "recall", "show", "delete", "expand", "process", "remember", "wrapup"].includes(command)) return true;
+  if (["status", "index", "tree", "overview", "search", "recall", "show", "delete", "merge-pages", "expand", "process", "remember", "wrapup"].includes(command)) return true;
   if (command === "update") return Boolean(args.id || args["if-match"] || args.root || args["target-url"] || args["remote-url"]);
   if (command === "run" && typeof args._[1] === "string" && args._[1].startsWith(MEMORY_RECIPE_PREFIX)) return true;
   return Boolean(args["target-url"] || args["remote-url"])

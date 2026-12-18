@@ -583,6 +583,8 @@ New clients validate packet version/kind/shape, declared budget, and serialized 
 
 Authenticated append-only `remember` write. Requires `Idempotency-Key`.
 
+A `type: "page"` draft with a title and a body that an existing page's title matches (same normalization as `resolve-title`) is added to that page instead of creating a second one; same-title duplicates are merged first (see `merge-pages` below). The response then carries the existing page's `id`/`file` plus `addedToExisting: true` (and `mergedPages` when a merge ran). Other types, daily capture and pages that cannot be merged still create.
+
 Optional `date` is a real ISO calendar date (`YYYY-MM-DD`) or timezone-explicit ISO timestamp. The server and CLI client reuse core metadata validation; invalid, empty, null, nonstring, impossible, and timezone-less values fail before publication (HTTP 422 `validation_failed`). Without daily quick capture, omission adds no evidence date. Writers preserve the exact date/offset while generating current writing timestamps and filename prefixes. Request-body `date` participates in the existing idempotency fingerprint. It declares document evidence time, not verified events or a validity interval. Explicit `dailyDate` quick capture supplies that selected browser-local day as date-only canonical `date`; a separately supplied `date` must exactly equal `dailyDate`, otherwise creation returns HTTP 422 `validation_failed`. Timestamp representations also conflict. No existing note or replayed creation is backfilled.
 
 Request:
@@ -681,6 +683,18 @@ Titles must be nonempty, already trimmed strings without brackets, ASCII control
 The operation uses fresh normalized exact-title lookup at the editor memory root, independently of QMD/search/index freshness. Only a confirmed missing title publishes canonical Markdown under `pages/`, with a normal generated ID, `type: page`, the exact display title, standard creation/update/source/confidence metadata, and an empty body (frontmatter only; the title is not repeated as an H1). Ordinary notes POST validation continues to reject blank page bodies.
 
 The host queues lookup and publication together with ordinary canonical writes. Concurrent same-title requests through that queue reuse the first page, including normalized-title variants and uncertain-response retries. This is single-host coordination, not a transaction against other server processes or external filesystem writers. Deletion or rename after creation can invalidate a result; fetch/validate the target before navigation. Rename/delete can also make a later retry create a new page with the old title. No persistent title lock, replay ledger or automatic index job is added.
+
+### `GET|POST /memories/all/merge-pages`
+
+Authenticated listing and merging of pages that share a title. `GET` returns `{ "groups": [{ "title", "files": [{ "id"?, "file", "title" }] }] }` and is a read.
+
+`POST` accepts only `{ "title": "...", "include"?: ["mem_<uuid>", ...], "apply"?: boolean, "actor"? }` (`include` adds up to 16 pages by ID, used when a rename gives a page an existing title). Other keys return 400. Without `apply: true` it previews and is a read; with it, it is a write and requires write access. Results:
+
+- `{ "status": "missing" }` or `{ "status": "single", "id", "file" }` — nothing to merge.
+- `{ "status": "unmergeable", "reason": "missing_id" | "duplicate_id", "files": [...] }` — a page without a unique ID blocks the merge; nothing is written.
+- `{ "status": "preview" | "merged", "title", "id", "file", "removed": [{ "id", "file", "title", "retainedAs"? }], "redirected": [file...], "boards"?: [...], "indexing"? }` — the surviving page (oldest `created_at`, undated last, ties by path), the pages folded into it and the pages and boards whose links were updated. Merged responses retain each removed file under `.trash/merged-pages/<time>/<path>` and report `indexing.status: pending` (or `failed` when index bookkeeping alone failed).
+
+Open live editors save first; an editor that cannot settle returns 409 `live_edits_pending`. A page that changes during the merge returns 412 and leaves every page intact or already merged into the survivor; rerun to finish. The merge is ordered (survivor, then link updates, then retirement) but not atomic across files, and it is coordinated by the host write queue, not against other server processes.
 
 ### `GET /memories/all/documents/:id`
 

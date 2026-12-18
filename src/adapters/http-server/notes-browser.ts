@@ -368,7 +368,7 @@ ${noteAttentionMarkup}
   <div class="search-footer">
     <p id="search-semantic-state" hidden></p>
     <p id="search-message" role="status" aria-live="polite"></p>
-    <p id="reference-help" hidden>Insert a literal [[Page Title]] reference, not a unique-ID link. Duplicate titles are ambiguous. Exact page titles are shared with the map; legacy paths remain supported there.</p>
+    <p id="reference-help" hidden>Insert a literal [[Page Title]] reference, not a unique-ID link. When several pages share a title, opening the reference offers to merge them. Exact page titles are shared with the map; legacy paths remain supported there.</p>
     <button id="search-retry" class="quiet-button" hidden>Retry search</button>
     <button id="search-connect" class="quiet-button" hidden>Connect</button>
   </div>
@@ -732,9 +732,6 @@ function pageReferenceError(result, results) {
   if (reason === "unsafe_title" || reason === "missing_id") {
     return "This note has no safe exact page title for [[references]]. Choose another note.";
   }
-  if (reason === "visible_duplicate") {
-    return "Several results share this title. A title-only reference cannot distinguish them; choose another title.";
-  }
   return "";
 }
 
@@ -841,6 +838,33 @@ function referenceMessage(text, error = false) {
   else toast.clear("reference");
 }
 
+// After a confirmed merge: forget retired pages everywhere this view lists them.
+function pageMergeApplied(result) {
+  if (result?.status !== "merged") return;
+  for (const removed of result.removed || []) { sidebarPages.remove(removed.id); recentWrites.remove(removed.id); }
+  folderExplorer.refresh(); noteSearch.markStale(); referenceAutocomplete.markStale();
+  state.graph = null;
+  toast.show("page-merge", "Merged " + (result.removed.length + 1) + " pages into “" + result.title + "”.");
+}
+// Renaming onto a title another page has: ask once per name; Cancel keeps the typed name.
+let offeredTitleMerge = "";
+async function offerTitleMerge(explicit = false) {
+  const editor = state.editor;
+  const title = editor?.state.saveErrorCode === "duplicate_title" ? editor.state.title.trim() : "";
+  if (!title || !editor.state.loaded || !accessWritable() || pageMerge.isOpen() || documentActions?.isOpen()) return;
+  const key = editor.state.documentId + "\n" + title.normalize("NFKC").toLowerCase();
+  if (!explicit && offeredTitleMerge === key) return;
+  offeredTitleMerge = key;
+  if (editor.state.draft !== editor.state.savedBody) { toast.show("page-merge", "Your latest edits are still saving. Try merging again in a moment.", { error: true }); return; }
+  const merged = await pageMerge.confirm({ kind: "rename", title, include: [editor.state.documentId] });
+  if (!merged || state.editor !== editor) return;
+  pageMergeApplied(merged);
+  if (merged.status === "merged" && merged.id !== editor.state.documentId) {
+    // This page's text now lives in the surviving page; its own file moved to .trash.
+    editor.cancel(); state.editor = null;
+    await navigation.navigate("/?note=" + encodeURIComponent(merged.id));
+  }
+}
 function cancelReferenceInteraction() {
   graphTopicPreview.close();
   referenceAutocomplete.dismiss();
@@ -875,6 +899,14 @@ async function activatePageReference(title) {
         body: JSON.stringify({ title }), signal: request.signal,
       });
       if (!current()) throw new Error("cancelled");
+      if (result?.status === "ambiguous" && accessWritable()) {
+        // Several pages share this title: offer to make them one page, then open it.
+        const merged = await pageMerge.confirm({ kind: "reference", title });
+        if (!current()) throw new Error("cancelled");
+        if (!merged) { const error = new Error("merge_cancelled"); error.outcome = "merge_cancelled"; throw error; }
+        pageMergeApplied(merged);
+        result = { status: "found", id: merged.id };
+      }
       if (result?.status === "missing" && companionMode && !companionReadOnly()) {
         result = await graphJson("/memories/all/ensure-title", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -908,7 +940,8 @@ async function activatePageReference(title) {
       : error.outcome === "missing" ? (companionMode && companionReadOnly()
         ? "No page has this title. Your access to this brain cannot create pages; see Settings → Access keys. Your draft is retained."
         : "No page has this title. Your draft is retained.")
-      : error.outcome === "ambiguous" ? "Several pages share this title. Your draft is retained."
+      : error.outcome === "merge_cancelled" ? "Pages were not merged. Your draft is retained."
+      : error.outcome === "ambiguous" ? "Several pages share this title. Your access to this brain cannot merge them. Your draft is retained."
       : "This reference could not be opened. It may have changed or be unavailable. Your draft is retained.", true);
   } finally {
     if (referenceRequest === request) referenceRequest = null;
@@ -1657,7 +1690,7 @@ $("note-name").addEventListener("blur", () => {
   // Whitespace is kept while typing; leaving the field shows the saved spelling.
   const field = $("note-name"), trimmed = field.value.trim();
   if (trimmed && trimmed !== field.value && !(companionMode && companionReadOnly())) { field.value = trimmed; state.editor?.inputTitle(trimmed); }
-  state.editor?.flush();
+  state.editor?.flush().then(() => offerTitleMerge());
   if (state.editor?.state.loaded) syncEditorUi(state.editor.state);
 });
 
@@ -1796,6 +1829,8 @@ function syncEditorUi(editorState) {
   $("note-title").hidden = editorState.loaded;
   $("note-name").readOnly = editorState.navigationPending || companionLocked;
   $("note-name").setAttribute("aria-invalid", String(["duplicate_title", "invalid_title"].includes(editorState.saveErrorCode)));
+  $("note-retry").textContent = editorState.saveErrorCode === "duplicate_title" ? "Merge pages" : "Retry save";
+  if (editorState.saveErrorCode === "duplicate_title" && document.activeElement !== $("note-name")) queueMicrotask(() => offerTitleMerge());
   if (editorState.liveStatus) {
     if (editorState.saveError) toast.dispatch({ source: "editor-save", text: editorState.saveError, severity: "error", revision: editorState.documentId, duration: 8000 });
     else toast.clear("editor-save");
@@ -1966,6 +2001,8 @@ function currentNoteFilePath(editor = state.editor) {
   if (!root?.startsWith("/") || !editor?.state.loaded || editor.state.cancelled || !file || file.startsWith("/") || file.split("/").some(part => part === "..")) return null;
   return root.replace(/\/+$/, "") + "/" + file;
 }
+// Same-title pages become one page only after the person confirms (page-merge-dialog.ts).
+const pageMerge = JumpyBrainBrowser.installPageMergeDialog({ document, json: graphJson, actor: () => browserActor });
 lifecycleActions = installDocumentActions({
   document, editor: () => state.editor,
   canPublish: editor => !noteEditingLocked(editor.state),
@@ -1997,9 +2034,9 @@ const noteAttention = JumpyBrainBrowser.installNoteAttention({
 });
 documentActions = {
   ...lifecycleActions,
-  close() { lifecycleActions.close(); noteAttention.close(); },
-  isOpen: () => lifecycleActions.isOpen() || noteAttention.isOpen() || folderExplorer.isActionOpen(),
-  isBusy: () => lifecycleActions.isBusy() || noteAttention.isBusy() || folderExplorer.isBusy(),
+  close() { lifecycleActions.close(); noteAttention.close(); pageMerge.close(); },
+  isOpen: () => lifecycleActions.isOpen() || noteAttention.isOpen() || folderExplorer.isActionOpen() || pageMerge.isOpen(),
+  isBusy: () => lifecycleActions.isBusy() || noteAttention.isBusy() || folderExplorer.isBusy() || pageMerge.isBusy(),
 };
 
 `;

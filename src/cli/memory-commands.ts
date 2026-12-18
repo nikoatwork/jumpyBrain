@@ -5,6 +5,7 @@ import { temporalOptions } from "./temporal.js";
 import type { IndexMemoryOptions, MemoryWriteResult, RetrievalReadiness, SearchMemoryResult } from "../types.js";
 import { numberArg, stringArg, stringListArg, type ParsedCliArgs } from "./args.js";
 import { deleteMemoryDocumentFromArgs, showMemoryDocumentFromArgs, updateMemoryDocumentFromArgs } from "./document-edit.js";
+import { mergePagesFromArgs } from "./merge-pages.js";
 import { formatHumanResults } from "./formatting.js";
 import { cancelOnCliSignal } from "./local-transport.js";
 import type { LocalMemoryTransport } from "./local-transport.js";
@@ -26,6 +27,7 @@ export type MemoryCommand =
   | "search"
   | "recall"
   | "delete"
+  | "merge-pages"
   | "show"
   | "expand"
   | "update"
@@ -157,6 +159,7 @@ export async function runMemoryCommand(
   }
 
   if (command === "delete") { await deleteMemoryDocumentFromArgs(target, localMemory, args); return; }
+  if (command === "merge-pages") { await mergePagesFromArgs(target, localMemory, args); return; }
 
   if (command === "show") {
     await showMemoryDocumentFromArgs(target, localMemory, args);
@@ -172,7 +175,9 @@ export async function runMemoryCommand(
     const result = await rememberFromStdin(target, localMemory, args);
     if (args.json) console.log(JSON.stringify(result, null, 2));
     else {
-      console.log(`Remembered memory: ${result.file}`);
+      console.log(result.addedToExisting
+        ? `Added to existing page with this title: ${result.file}${result.mergedPages ? ` (first merged ${result.mergedPages} pages that shared it)` : ""}`
+        : `Remembered memory: ${result.file}`);
       printCreationIndexing(result);
     }
     return;

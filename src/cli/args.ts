@@ -90,6 +90,7 @@ function parseCommandFlags(argv: string[], operation: string): ParsedCliArgs | u
     tree: { values: [...targets, "limit"], booleans: ["connections", "show-files", "showFiles"] },
     overview: { values: [...targets, "limit"], booleans: ["connections", "show-files", "showFiles"] },
     show: { values: [...targets, "id"] },
+    "merge-pages": { values: [...targets, "title", ...actor], booleans: ["apply", "all"] },
     update: documentUpdate ? { values: [...targets, "id", "if-match", ...actor] }
       : { values: ["home", "install-root", "source", "ref"], booleans: ["dry-run"] },
     process: { values: [...targets, "mode", "topic", "since", "if-match", "limit"], booleans: ["preview"], optionalBooleans: ["apply"] },

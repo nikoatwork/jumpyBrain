@@ -2,8 +2,11 @@ export {
   buildCanonicalLinkTargetLookup,
   canonicalDocumentLinkKeys,
   extractCanonicalLinks,
+  markdownDestinationToken,
   normalizeCanonicalLinkLookupKey,
   resolveCanonicalLinkTarget,
+  rewriteCanonicalLinkDestinations,
+  type CanonicalLinkDestination,
 } from "./links.js";
 export {
   CANONICAL_MEMORY_BUCKETS,
@@ -28,6 +31,7 @@ export {
   replaceCanonicalMemoryDocumentById,
   patchCanonicalMemoryDocumentAttention,
   deleteCanonicalMemoryDocumentById,
+  retireCanonicalMemoryDocumentById,
   moveCanonicalMemoryDocumentById,
   createCanonicalMemoryDocumentCopies,
   type CanonicalCopyResult,

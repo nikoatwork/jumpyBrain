@@ -47,8 +47,14 @@ test("source save failure, removed references, code and escaped refs cannot auth
   assert.equal(await controller.saved("[[Removed]]\n`[[Code]]`\n\\[[Escaped]]", "`[[Code]]`\n\\[[Escaped]]"), true);
   assert.deepEqual(calls, []);
 });
-test("ambiguous/unopenable results remain visible, and reuse never reports a new page", async () => {
-  for (const status of ["ambiguous", "unopenable", "missing"]) {
+test("a title several pages share needs no creation and never blocks saving or leaving", async () => {
+  const { controller, created } = setup({ ensure: async () => ({ status: "ambiguous" }) });
+  controller.completed(["Title"]);
+  assert.equal(await controller.saved("[[Title]]"), true);
+  assert.equal(controller.state.errors.length, 0); assert.equal(controller.hasPending(), false); assert.deepEqual(created, []);
+});
+test("unopenable/unconfirmed results remain visible, and reuse never reports a new page", async () => {
+  for (const status of ["unopenable", "missing"]) {
     const { controller, created } = setup({ ensure: async () => ({ status }) });
     controller.completed(["Title"]);
     assert.equal(await controller.saved("[[Title]]"), false);

@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-18 — Merging pages that share a title
+
+- Pages with the same title can be merged into the oldest one without losing text: the app offers Merge/Cancel when opening a shared-title reference or renaming onto a taken title, and `jumpybrain merge-pages` lists, previews and applies merges. Links and boards follow the kept page, merged-away files go to `.trash/merged-pages`, and open editors settle first. A shared-title `[[reference]]` no longer blocks saving or navigation, and `remember --type page` adds to an existing page with that title. Unit tests, the full suite and a Chromium smoke pass; the Mac window was not run. [Outcome, decisions and limits](done/2026-12-18_tasks-same-title-page-merge.md)
+
 ## 2026-12-17 — Hosted server security fixes
 
 - `ws` updated to 8.23.3 for a high-severity memory exhaustion advisory, and `/_backend/*` limited to the machine's own owner token. Release checks now include a dependency audit. [Outcome and verification](done/2026-12-17_tasks-hosted-security-fixes.md)

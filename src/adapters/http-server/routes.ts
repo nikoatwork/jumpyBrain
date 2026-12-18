@@ -18,7 +18,7 @@ import { packageVersion } from "../package-info/index.js";
 import { backlinksServerMemory, graphServerMemory, indexServerMemory, overviewServerMemory, previewServerMemoryDeletion, deleteServerMemoryDocument, readServerMemoryDocument, recentServerMemory, resolveServerMemoryTitle, searchServerMemory, serverMemoryStatus, updateServerMemoryDocument, writeServerMemoryWithIdempotency } from "../../app/server-memory/index.js";
 import { attentionServerMemory, patchServerMemoryAttention } from "../../app/server-memory/attention.js";
 import { listServerMemoryFiles } from "../../app/server-memory/folder-explorer.js";
-import { ensureServerMemoryTitle, isSafeReferencePageTitle } from "../../app/server-memory/index.js";
+import { ensureServerMemoryTitle, isSafeReferencePageTitle, listServerMemorySameTitleGroups, mergeServerMemoryPages } from "../../app/server-memory/index.js";
 import { compactSearchServerMemory } from "../../app/server-memory/compact.js";
 import { expandServerMemoryDocument } from "../../app/server-memory/expansion.js";
 import type { ExpansionOptions } from "../../core/canonical/expansion.js";
@@ -325,6 +325,48 @@ export async function routeRequest(context: { principal?: Principal; collaborati
       writeJson(response, 200, packet);
     } catch {
       writeJson(response, 500, errorResponse("ensure_title_failed", "Page creation could not be confirmed. Retry the same title to resolve its current page."));
+    }
+    return;
+  }
+
+  if (url.pathname === HTTP_MEMORY_ROUTES.mergePages) {
+    response.setHeader("cache-control", "no-store");
+    if (request.method === "GET") {
+      try { writeJson(response, 200, await listServerMemorySameTitleGroups({ root })); }
+      catch { writeJson(response, 500, errorResponse("merge_pages_failed", "Same-title pages could not be listed.")); }
+      return;
+    }
+    if (request.method !== "POST") {
+      response.setHeader("allow", "GET, POST");
+      writeJson(response, 405, errorResponse("method_not_allowed", `Use GET or POST for ${HTTP_MEMORY_ROUTES.mergePages}.`));
+      return;
+    }
+    const body = await parseJsonBody(request);
+    if (isJsonError(body)) { writeJson(response, body.statusCode, body.body); return; }
+    const include = body.include;
+    if (Object.keys(body).some(key => !["title", "include", "apply", "actor"].includes(key)) || typeof body.title !== "string" || !body.title.trim() || body.title.length > 1024
+      || (include !== undefined && (!Array.isArray(include) || include.length > 16 || include.some(item => typeof item !== "string")))
+      || (body.apply !== undefined && typeof body.apply !== "boolean")) {
+      writeJson(response, 400, errorResponse("bad_request", "Merging pages needs a title, optional page IDs to include, optional apply and an optional declared editor."));
+      return;
+    }
+    let actor: ReturnType<typeof normalizeMemoryActor>;
+    try { actor = normalizeMemoryActor(body.actor); } catch { writeJson(response, 422, errorResponse("invalid_actor", "Invalid declared editor.")); return; }
+    const options = { root, title: body.title, include: include as string[] | undefined, actor };
+    try {
+      const packet = body.apply === true
+        ? await enqueueWrite(async () => {
+          const result = await mergeServerMemoryPages({ ...options, apply: true, beforeDocumentWrite: async (id, ifMatch) => { await context.collaboration?.beforeLegacyWrite(id, ifMatch); } });
+          // Open editors of the survivor, redirected pages and retired pages all observe the result.
+          if (result.status === "merged") await context.collaboration?.notifyCanonicalWrite();
+          return result;
+        })
+        : await mergeServerMemoryPages(options);
+      if (packet.status === "merged") context.onMemoryWrite?.();
+      writeJson(response, 200, packet);
+    } catch (error) {
+      const mapped = documentUpdateErrorResponse(error);
+      writeJson(response, mapped.statusCode, mapped.body);
     }
     return;
   }
@@ -652,9 +694,10 @@ export async function routeRequest(context: { principal?: Principal; collaborati
     const key = Array.isArray(idempotencyKey) ? idempotencyKey[0] : idempotencyKey;
     let idempotency: Awaited<ReturnType<typeof writeServerMemoryWithIdempotency>>;
     try {
-      idempotency = await enqueueWrite(() => writeServerMemoryWithIdempotency({
+      idempotency = await enqueueWrite(async () => { const outcome = await writeServerMemoryWithIdempotency({
         root,
         key,
+        beforeDocumentWrite: async (id, ifMatch) => { await context.collaboration?.beforeLegacyWrite(id, ifMatch); },
         method: "POST",
         path: url.pathname,
         body: parsedBody,
@@ -680,7 +723,10 @@ export async function routeRequest(context: { principal?: Principal; collaborati
                 recallTopic: stringField(parsedBody, "recallTopic") || undefined,
               },
             },
-      }));
+      });
+      // An explicit page draft for an existing title extended that page: open editors refresh.
+      if ((outcome as { result?: { addedToExisting?: boolean } }).result?.addedToExisting) await context.collaboration?.notifyCanonicalWrite();
+      return outcome; });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Remote write validation failed.";
       writeJson(response, 422, errorResponse("validation_failed", message));

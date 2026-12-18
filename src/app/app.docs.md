@@ -33,7 +33,10 @@ This is a private coordinated-version interface, not a new public remote API.
 | `updateMemoryDocument` | `[id, content, {ifMatch or contentHash, ...}]` | Old/new hash, updated metadata, indexed state; canonical queue and live pre-write/publication hooks. |
 | `patchMemoryDocumentAttention` | `[id, {ifMatch, mutation}]` | Full document packet plus old/new hashes and pending indexing, without an ordinary update timestamp; canonical hooks. |
 | `deleteMemoryDocument` | `[id, {ifMatch, apply:true}]` | Guarded removal; canonical hooks. |
-| `rememberMemory`, `writeSessionWrapup` | `[draft]` | Saved identity independent of indexing; canonical queue. |
+| `rememberMemory` | `[draft, host?]` | Saved identity independent of indexing; canonical queue. A titled `type: page` draft may add to an existing page (`addedToExisting`); the host supplies `beforeDocumentWrite` at slot 1. |
+| `writeSessionWrapup` | `[draft]` | Saved identity independent of indexing; canonical queue. |
+| `listSameTitlePageGroups` | `[]` | Groups of canonical files that share a title; read, no canonical queue. |
+| `mergeSameTitlePages` | `[{title, include?, apply?, actor?}]` | Preview, or merge into one page (removed pages retained under `.trash/merged-pages/`); canonical queue; the host supplies `beforeDocumentWrite` inside the options at slot 0. |
 | `saveBoard`, `deleteBoard` | `[board, ifMatch?]`, `[id, ifMatch]` | Canonical JSON hash/publication or removal; canonical queue. |
 | `indexMemory`, `ensureSavedMemoryIndexed` | `[options?]`, `[saved, options?]` | Derived work has its own admission, outside the canonical queue. |
 | `searchMemory`, `compactSearchMemory` | `[query, limit, options?]` | Host signal inserted at options slot 2; no canonical queue. |
@@ -45,7 +48,9 @@ index preflight/deadline metadata and omits trailing undefined arguments. The HT
 host reads admission and guarded-document preconditions from the same agreement;
 legacy third-slot hash precedence remains compatible even with extra arguments.
 Process stays conservatively canonical, including preview; derived work never
-acquires the typing queue. Adding an operation requires its typed descriptor and
+acquires the typing queue. An operation with `documentHooksAt` receives the host's `beforeDocumentWrite`
+(live editors settle or refuse with `live_edits_pending`) at that slot; a
+JSON-supplied hook is always discarded. Adding an operation requires its typed descriptor and
 a matching app binding, rather than separate host/caller method lists. Unknown
 methods fail `method_not_found`; a non-array or more than eight arguments fails
 `invalid_request`. This outer bound is not a complete argument schema: domain

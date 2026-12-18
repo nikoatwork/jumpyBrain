@@ -12,6 +12,7 @@ import type { LogseqMigrationOptions, LogseqMigrationResult } from "../core/migr
 import type { ObsidianMigrationOptions, ObsidianMigrationResult } from "../core/migration/obsidian.js";
 import type { BoardList, BoardRecord } from "../core/boards/model.js";
 import type { DrawingRecord } from "../core/drawings/model.js";
+import type { PageMergeResult, SameTitleGroup } from "../core/writing/page-merge.js";
 
 type WrapupDraft = { title: string; body: string; tags?: string[]; recallTopic?: string };
 type DocumentUpdateOptions = {
@@ -34,6 +35,8 @@ type OperationPolicy = {
   indexOptionsAt?: number;
   preflightIndex?: true;
   guardedDocument?: true;
+  /** The host adds `beforeDocumentWrite` (settle a live session before a page is rewritten) at this options slot. */
+  documentHooksAt?: number;
 };
 // Phantom types retain each tuple/result without generating wire fields or runtime validators.
 declare const operationTypes: unique symbol;
@@ -58,7 +61,7 @@ export const backendOperations = {
   overviewMemory: operation<[options?: MemoryOverviewOptions], MemoryOverviewResult>({ admission: "read", signalOptionsAt: 0 }),
   expandMemoryDocument: operation<[options: ExpansionOptions], ExpansionResult>({ admission: "read" }),
   processMemory: operation<[options: ProcessMemoryOptions], ProcessMemoryResult>({ admission: "canonical", signalOptionsAt: 0 }),
-  rememberMemory: operation<[draft: MemoryNoteDraft], MemoryWriteResult>({ admission: "canonical" }),
+  rememberMemory: operation<[draft: MemoryNoteDraft, host?: Record<string, never>], MemoryWriteResult>({ admission: "canonical", documentHooksAt: 1 }),
   writeSessionWrapup: operation<[draft: WrapupDraft], WrapupWriteResult>({ admission: "canonical" }),
   migrateLogseq: operation<[source: string, options?: LogseqMigrationOptions], LogseqMigrationResult>({ admission: "canonical" }),
   migrateObsidian: operation<[source: string, options?: ObsidianMigrationOptions], ObsidianMigrationResult>({ admission: "canonical" }),
@@ -67,6 +70,8 @@ export const backendOperations = {
   saveBoard: operation<[board: unknown, ifMatch?: string], BoardRecord>({ admission: "canonical" }),
   deleteBoard: operation<[id: string, ifMatch: string], { id: string; deleted: true; notesPreserved: true }>({ admission: "canonical" }),
   getBoardStatus: operation<[id: string, limit?: number, signal?: AbortSignal], BoardStatus>({ admission: "read" }),
+  listSameTitlePageGroups: operation<[], { groups: SameTitleGroup[] }>({ admission: "read" }),
+  mergeSameTitlePages: operation<[options: { title: string; include?: string[]; apply?: boolean; actor?: MemoryActor }], PageMergeResult>({ admission: "canonical", documentHooksAt: 0 }),
   saveDrawing: operation<[name: string, scene: unknown, ifMatch: string], DrawingRecord>({ admission: "canonical" }),
 } satisfies Record<string, OperationPolicy>;
 
@@ -93,9 +98,15 @@ export function backendDocumentPrecondition(method: string, args: unknown[]): { 
   return { id: String(args[0]), ifMatch: update?.ifMatch ?? update?.contentHash ?? other?.ifMatch };
 }
 
-/** JSON cannot supply the host's live AbortSignal. Domain owners validate other inputs. */
-export function backendHostArgs(method: BackendMethod, args: unknown[], signal?: AbortSignal): unknown[] {
-  const index = backendOperation(method)?.signalOptionsAt;
+/** JSON cannot supply the host's live AbortSignal or live-session hook. Domain owners validate other inputs. */
+export function backendHostArgs(method: BackendMethod, args: unknown[], signal?: AbortSignal, beforeDocumentWrite?: (id: string, ifMatch?: string) => Promise<void>): unknown[] {
+  const policy = backendOperation(method);
+  const index = policy?.signalOptionsAt;
   if (index !== undefined) args[index] = { ...(typeof args[index] === "object" && args[index] ? args[index] : {}), signal };
+  const hooks = policy?.documentHooksAt;
+  if (hooks !== undefined) {
+    const { beforeDocumentWrite: _ignored, ...rest } = (typeof args[hooks] === "object" && args[hooks] ? args[hooks] : {}) as Record<string, unknown>;
+    args[hooks] = beforeDocumentWrite ? { ...rest, beforeDocumentWrite } : rest;
+  }
   return args;
 }

@@ -78,6 +78,10 @@ Local search/index execution deadlines can be set with `JUMPYBRAIN_SEARCH_TIMEOU
 
 `delete --id <id>` and `run memory:delete` preview only. `--apply --if-match <prior hash>` authorizes permanent removal of exactly one canonical file; no path/glob/force input, Trash, cascade or automatic retry. Delete flags are strict: unknown/repeated/missing values, valued booleans and unexpected positional arguments fail before target credentials or stdin. Device read-only policy classifies deletion as a mutation (including the deletion preview command); preview itself uses a read-only GET. Output distinguishes confirmed removal from pending/failed indexing.
 
+## Merge pages command
+
+`merge-pages` (`src/cli/merge-pages.ts`) lists same-title groups with no flags, previews with `--title <title>`, and writes only with `--apply`; `--all` loops over every listed group, one merge per title, stopping at the first error. `--title` with `--all`, or `--apply` without either, fails before credentials. It is target-aware; device read-only mode classifies it as a read unless `--apply` is given. Local previews run in-process; local apply goes through the backend call so open editors settle; remote targets use GET/POST `/memories/all/merge-pages`. The human output names moved files, updated links and boards and the index state. `remember` prints `Added to existing page with this title: <file>` when a titled page draft was added to an existing page. User reference: [pages that share a title](../../docs/cli-commands.md#pages-that-share-a-title).
+
 ## Unchanged updates
 
 Exact unchanged updates print Unchanged and do not claim publication.

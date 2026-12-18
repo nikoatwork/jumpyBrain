@@ -21,6 +21,7 @@ export const HTTP_MEMORY_ROUTES = {
   recent: `${MEMORY_PREFIX}/recent`,
   resolveTitle: `${MEMORY_PREFIX}/resolve-title`,
   ensureTitle: `${MEMORY_PREFIX}/ensure-title`,
+  mergePages: `${MEMORY_PREFIX}/merge-pages`,
   wrapups: `${MEMORY_PREFIX}/wrapups`,
   documentsPrefix: `${MEMORY_PREFIX}/documents/`,
 } as const;

@@ -4,6 +4,26 @@ Keep the local CLI/runtime distribution small. `npm test` checks the actual npm
 manifest and byte budgets after building; `npm run cli:pack` applies the same
 checks to its real tarball before recording successful package metadata.
 
+## 2026-12-18 merging pages that share a title
+
+Merging pages that share a title
+([task](../tasks/done/2026-12-18_tasks-same-title-page-merge.md)) adds five
+JavaScript/declaration pairs (`core/writing/page-merge`, `app/page-merge`,
+`app/server-memory/merge-pages`, `cli/merge-pages` and
+`adapters/http-server/page-merge-dialog`) and code in the link rewriter, the
+store, the browser and the CLI. `master` at `e162452f` measured 3,321,911 B
+packed, 9,214,791 B unpacked, 7,609,898 B under `dist/` and 782 files. With this
+change, after a clean `npm run build`, `npm pack --dry-run --json` measured
+3,336,806 B packed, 9,274,959 B unpacked, 7,670,042 B under `dist/` and 792
+files on macOS arm64 with Node 26.7.0: about 60 KB more under `dist/`. Raise the
+runtime ceiling from 7,650,000 B to 7,700,000 B; the other package ceilings stay
+unchanged.
+
+The shared editor grows from 188,673 to 189,524 B gzip for the merge dialog and
+its rename and reference flows. Raise its ceiling in
+`test/lexical-bundle.test.js` from 189,500 B to 190,000 B. No runtime dependency
+is added.
+
 ## 2026-12-16 live failure diagnostics and log expiry
 
 Recording live editing failures, grouping repeats and expiring logs

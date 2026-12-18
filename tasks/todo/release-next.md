@@ -7,3 +7,6 @@
 - Security, hosted brains: updated the WebSocket library to fix a flaw that could let someone without a key exhaust the server's memory (GHSA-37g9-w4hg-h9qr). Please update hosted servers.
 - Notes are wider: the text column on the note page grows from 680px to 816px in the Mac app and the browser.
 - Security, hosted brains: internal `/_backend/` routes now only answer the jumpyBrain CLI on the server itself. Admin keys can no longer reach them remotely.
+- Typing `[[Name]]` when several pages share that name no longer stops you from saving or leaving the note.
+- Pages that share a name can be merged into one, keeping all their text: the app asks when you open such a reference or rename a page to a name that is taken, and `jumpybrain merge-pages` lists and merges them. Links follow the kept page; merged-away files are kept in the brain's `.trash/merged-pages` folder.
+- Agents that save a page under an existing name now add to that page instead of creating a second one.

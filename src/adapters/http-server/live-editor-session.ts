@@ -65,10 +65,15 @@ export function createLiveEditorSession(options: Options): LiveEditorSession {
       if (blocked) return state.dirty ? "failed" : "saved";
       if (!collaboration) return "idle";
       const status = collaboration.state.status;
-      return status === "saved" && !state.dirty ? "saved" : status === "conflict" || status === "blocked" ? "failed" : "saving";
+      return status === "saved" && !state.dirty ? "saved" : status === "conflict" || status === "blocked" || collaboration.state.duplicateTitle !== undefined ? "failed" : "saving";
     },
-    get saveError() { return blocked?.message ?? (collaboration ? collaborationFeedback(collaboration.state) : ""); },
-    get saveErrorCode() { return blocked?.uncertain || collaboration?.state.status === "conflict" ? "precondition_failed" : ""; },
+    get saveError() {
+      if (blocked) return blocked.message;
+      const duplicate = collaboration?.state.status !== "conflict" ? collaboration?.state.duplicateTitle : undefined;
+      if (duplicate !== undefined) return "A page named “" + duplicate.trim() + "” already exists. Choose another name, or merge the pages.";
+      return collaboration ? collaborationFeedback(collaboration.state) : "";
+    },
+    get saveErrorCode() { return blocked?.uncertain || collaboration?.state.status === "conflict" ? "precondition_failed" : collaboration?.state.duplicateTitle !== undefined ? "duplicate_title" : ""; },
     get unconfirmedSave() { return state.dirty && ["offline", "conflict", "blocked"].includes(state.liveStatus!); },
     get loaded() { return loaded; }, get cancelled() { return cancelled; },
     get navigationPending() { return navigationPending; },
