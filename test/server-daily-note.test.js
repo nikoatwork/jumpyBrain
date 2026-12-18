@@ -235,7 +235,8 @@ test("explicit-title legacy creation stays unchanged and does not require dailyD
     assert.equal(Object.hasOwn(parseFrontmatter(await readFile(path.join(root, created.packet.file), "utf8")).frontmatter, "date"), false);
     assert.deepEqual(await create(url, body, type), created);
   }
-  assert.equal((await create(url, { type: "note", body: "" }, "untitled")).packet.title, "Untitled memory");
+  // No title and no text: a dated default, never a shared generic title.
+  assert.match((await create(url, { type: "note", body: "" }, "untitled")).packet.title, /^Untitled note \d{4}-\d{2}-\d{2}$/);
   const first = await create(url, { type: "note", title: `${day}_note_20`, body: "" }, "legacy-numbered");
   assert.equal(first.status, 200);
   assert.equal((await create(url, capture(), "daily")).packet.title, friendlyTitle(day, 21));

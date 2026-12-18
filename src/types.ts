@@ -379,7 +379,8 @@ export interface MemoryNoteDraft {
   /** Declared evidence date, independent of writer-owned creation/edit timestamps. */
   date?: string;
   type: string;
-  title: string;
+  /** Without a non-blank title, the writer derives one from the body (`titleDerived`). */
+  title?: string;
   body: string;
   tags?: string[];
 }
@@ -394,6 +395,10 @@ export interface MemoryWriteResult {
   addedToExisting?: true;
   /** Pages merged first because several already shared the title. */
   mergedPages?: number;
+  /** The title written. */
+  title?: string;
+  /** No title was given: `title` was derived from the body and made distinct. */
+  titleDerived?: true;
   /** Compatibility flag: true only after synchronous indexing succeeds. */
   indexed: boolean;
   indexing: {
@@ -410,7 +415,17 @@ export interface WrapupWriteResult extends MemoryWriteResult {
   validation: { valid: boolean; missingSections: string[]; emptySections: string[] };
 }
 
-export type ProcessMode = "lint" | "synthesize" | "ensure-ids";
+export type ProcessMode = "lint" | "synthesize" | "ensure-ids" | "ensure-titles";
+
+/** One proposed or written title from `process --mode ensure-titles`. */
+export interface ProcessingTitleRepair {
+  file: string;
+  id: string;
+  title: string;
+  source: "heading" | "text" | "fallback" | "file-name";
+  /** Hash the title was proposed against; apply refuses a changed file. */
+  contentHash: string;
+}
 
 export interface ProcessMemoryOptions {
   /** Observational lint only: no report, index, ID repair or backend lifecycle. */
@@ -470,6 +485,8 @@ export interface ProcessMemoryResult {
   issueCount?: number;
   issues?: ProcessingLintIssue[];
   scope?: ProcessingLintScope;
+  /** `ensure-titles`: titles proposed (preview) or written (apply). */
+  titles?: ProcessingTitleRepair[];
 }
 
 export type MemoryDocumentTargetKind = "local" | "remote";

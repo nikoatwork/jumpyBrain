@@ -173,7 +173,7 @@ function registerMemoryToolset(pi: ExtensionAPI, options: ToolsetOptions) {
     ],
     parameters: Type.Object({
       type: writeTypeSchema,
-      title: Type.String({ description: "Short title for the memory note." }),
+      title: Type.String({ description: "Short title for the memory note. It names the page in the app, [[Title]] links and search; a page with an existing page title is added to that page." }),
       body: Type.String({ description: "Markdown body to store." }),
       tags: tagsSchema,
     }),

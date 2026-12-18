@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-18 — Agent edits no longer remove page titles
+
+- `jumpybrain update` with body-only input (`show --json` `.body`, as Codex used it) rebuilt frontmatter from nothing and dropped `title`, `tags` and other metadata; that is how three of the owner's notes lost their names. Reproduced through the root backend and over `serve`; present since the first release, not introduced by v0.3.36. Body-only updates now keep all metadata, an omitted or blank title never removes one, and the CLI also protects updates sent to older servers. `remember` without `--title` derives a distinct title (heading, first words, dated fallback) and warns; `process --mode ensure-titles` previews and applies titles for existing titleless documents. [Cause, fix, verification and limits](done/2026-12-18_tasks-agent-page-titles.md)
+
 ## 2026-12-18 — An explicit backend stop stays stopped
 
 - The flaky backend stop test was a real race: of several daemons launched by concurrent first callers, a slow one could claim the brain after `jumpybrain backend stop` (or an app quit/update drain) had released it. Reproduced under load: 7 of 40 runs of the test failed before the fix, 0 of 85 after. A private stop epoch, replaced by every explicit stop and carried by each launch, makes such a daemon stand down; status reports its brief lease as stopped, and a caller waiting across a stop launches again. [Cause, fix, verification and limits](done/2026-12-18_tasks-backend-host-flaky-stop.md)

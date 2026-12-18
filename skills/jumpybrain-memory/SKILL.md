@@ -60,3 +60,5 @@ For an authorized personal save, pipe the fact on stdin:
 ```bash
 __JUMPYBRAIN_CLI_COMMAND__ remember --root __JUMPYBRAIN_ROOT_ARGUMENT__ --type finding --title "<short title>" --actor agent
 ```
+
+Always pass `--title`, especially for `--type page`: the title names the page in the app, `[[Title]]` links and search, and a page whose title another page has is added to that page. Without one, jumpyBrain derives a title from the first heading or words and warns. To edit a note, pipe `show --json` `.body` (or the full content) to `update --if-match <contentHash>`; body-only input keeps the title and other metadata.

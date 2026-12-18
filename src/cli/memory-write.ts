@@ -12,10 +12,11 @@ export async function rememberFromStdin(
   args: ParsedCliArgs,
 ): Promise<MemoryWriteResult & Record<string, unknown>> {
   const type = stringArg(args, "type", "note");
-  const title = stringArg(args, "title");
+  // Without a title the writer derives one from the body; callers warn.
+  const title = stringArg(args, "title", false).trim() || undefined;
   const actor = await actorFromArgs(args);
   const body = readStdin();
-  const draft = { type, title, body, ...(actor ? { actor } : {}), tags: stringListArg(args, "tag"),
+  const draft = { type, ...(title ? { title } : {}), body, ...(actor ? { actor } : {}), tags: stringListArg(args, "tag"),
     ...(args.date === undefined ? {} : { date: stringArg(args, "date") }) };
   if (target.kind === "remote") {
     const result = await target.memory.rememberMemory(draft);

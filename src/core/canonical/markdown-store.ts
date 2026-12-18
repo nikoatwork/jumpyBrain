@@ -9,7 +9,7 @@ export { normalizedDocumentTitle } from "../document-title.js";
 import { patchMemoryAttention, validateMemoryAttentionAction, type MemoryAttentionAction } from "../attention.js";
 import { mergeMemoryDocumentUpdate } from "../document-update.js";
 import { isValidMemoryDocumentId } from "../document-id.js";
-import { parseFrontmatter } from "../frontmatter.js";
+import { parseFrontmatter, withExistingFrontmatter } from "../frontmatter.js";
 import type { Frontmatter, MarkdownDocument, MemoryDocumentContentHash, MemoryDocumentDeleteResult, MemoryDocumentEditError, MemoryDocumentEditErrorCode, MemoryDocumentReadResult, MemoryDocumentTargetKind, MemoryDocumentUpdateResult, MemoryNoteType } from "../../types.js";
 
 export { parseFrontmatter } from "../frontmatter.js";
@@ -260,6 +260,17 @@ async function readCanonicalMemoryDocumentAtLocation(location: CanonicalMemoryDo
 export type CanonicalMemoryTitleResolution =
   | { status: "found"; id: string }
   | { status: "missing" | "ambiguous" | "unopenable" };
+
+/** Normalized titles every canonical document currently holds (fresh scan, never the index). */
+export async function canonicalDocumentTitleKeys(rootArg: string): Promise<Set<string>> {
+  const root = await resolveMemoryRoot(rootArg);
+  const keys = new Set<string>();
+  for (const file of await listCanonicalMemoryMarkdownFiles(root)) {
+    const key = normalizedDocumentTitle((await readMarkdownDocument(root, file)).frontmatter.title);
+    if (key) keys.add(key);
+  }
+  return keys;
+}
 
 /** Fresh title-only lookup; read-only, but not atomic against filesystem writers. */
 export async function resolveCanonicalMemoryDocumentByTitle(rootArg: string, title: string): Promise<CanonicalMemoryTitleResolution> {
@@ -553,6 +564,8 @@ async function replaceCanonicalMemoryDocument(
   if (options.ifMatch !== undefined && options.ifMatch !== oldContentHash) {
     throw replacementConflict(location, oldContentHash);
   }
+  // Body-only text keeps the file's frontmatter, so an unchanged body is a no-op too.
+  submittedContent = withExistingFrontmatter(oldBytes.toString("utf8"), submittedContent);
   // An exact no-op still checks destination identity/hash, but never republishes bytes or edit time.
   if (submittedContent === oldBytes.toString("utf8")) {
     const updated = parseFrontmatter(submittedContent).frontmatter.updated_at;

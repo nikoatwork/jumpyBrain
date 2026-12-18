@@ -1,5 +1,5 @@
 import { ATTRIBUTION_KEYS, stampMemoryActor } from "./contribution.js";
-import { parseFrontmatter } from "./frontmatter.js";
+import { exactMarkdownBody, parseFrontmatter } from "./frontmatter.js";
 import type { Frontmatter, FrontmatterValue, MemoryActor } from "../types.js";
 
 export const PROTECTED_MEMORY_DOCUMENT_FRONTMATTER_KEYS = [
@@ -36,9 +36,17 @@ export function mergeMemoryDocumentUpdate(
   const existing = parseFrontmatter(existingContent);
   const submitted = parseFrontmatter(submittedContent);
 
+  // A submission without a frontmatter block is a body edit (for example
+  // `show --json | jq .body`): it keeps every editable metadata key.
+  const bodyOnly = exactMarkdownBody(submittedContent) === submittedContent;
   const merged = new Map<string, FrontmatterValue>();
-  for (const [key, value] of Object.entries(submitted.frontmatter)) {
+  for (const [key, value] of Object.entries(bodyOnly ? existing.frontmatter : submitted.frontmatter)) {
     if (!(ATTRIBUTION_KEYS as readonly string[]).includes(key)) merged.set(key, value);
+  }
+  // A title is never dropped by an update: an omitted, blank or non-text title
+  // keeps the existing one. Renaming needs an explicit non-blank title.
+  if (!usableTitle(merged.get("title")) && usableTitle(existing.frontmatter.title)) {
+    merged.set("title", existing.frontmatter.title!);
   }
 
   for (const key of PROTECTED_MEMORY_DOCUMENT_FRONTMATTER_KEYS) {
@@ -69,6 +77,10 @@ export function mergeMemoryDocumentUpdate(
     updatedAt,
     frontmatter,
   };
+}
+
+function usableTitle(value: FrontmatterValue | undefined): boolean {
+  return typeof value === "string" && value.trim() !== "";
 }
 
 function renderMergedMarkdownDocument(frontmatter: [string, FrontmatterValue][], body: string, lineEnding: string): string {
