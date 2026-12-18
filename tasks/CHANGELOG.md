@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-18 — No false conflict when renaming a page
+
+- Typing a new page name publishes each intermediate name. One that matched another page was refused as `duplicate_title`, and the editor locked the note as a conflict. That refusal is now validation: the name stays pending with **Another page has this name**, and the next name saves. Other refusals and external changes still need review. Reproduced and verified in Chromium and the Electron rename smoke. [Cause, verification and limits](done/2026-12-18_tasks-local-title-false-conflict.md)
+
 ## 2026-12-17 — Hosted server security fixes
 
 - `ws` updated to 8.23.3 for a high-severity memory exhaustion advisory, and `/_backend/*` limited to the machine's own owner token. Release checks now include a dependency audit. [Outcome and verification](done/2026-12-17_tasks-hosted-security-fixes.md)

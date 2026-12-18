@@ -25,6 +25,8 @@ try {
   const id = 'mem_a0000000-0000-4000-8000-000000000001';
   const note = path.join(root, 'notes/electron-fixture.md');
   await writeFile(note, `---\nid: ${id}\ntype: note\ntitle: Electron fixture\ncreated_at: 2026-10-16T10:00:00.000Z\n---\n\n# Desktop fixture\n\nOriginal fixture body.\n\n${'More context for a longer document.\n\n'.repeat(20)}## Next section\n\nA second destination.\n`);
+  // Another page whose name a rename passes through while typing.
+  if (titleRenameOnly) await writeFile(path.join(root, 'notes/taken.md'), '---\nid: mem_a0000000-0000-4000-8000-000000000002\ntype: note\ntitle: Taken\n---\n\nAnother page.\n');
   const controlKey = randomBytes(32).toString('hex');
   gateway = await startCompanionGateway({ runtimeRoot: repo, directory: support,
     initialRoot: root, port: 0, controlKey,

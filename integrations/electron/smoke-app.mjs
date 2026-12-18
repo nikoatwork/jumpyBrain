@@ -23,6 +23,19 @@ async function until(script) {
   while (Date.now() < deadline) { if (await js(script)) return; await pause(40); }
   throw new Error('Timed out: ' + script);
 }
+async function verifyTakenNameRename() {
+  // Typing "Taken page" publishes "Taken", which another page uses. That is
+  // validation of an intermediate name, never a conflict for this writer.
+  await js('document.getElementById("note-name").focus(); document.getElementById("note-name").select()');
+  let conflict = false;
+  for (const character of 'Taken page') {
+    await window.webContents.insertText(character); await pause(90);
+    conflict ||= await js('state.editor.collaboration.state.status === "conflict"');
+  }
+  await until('document.getElementById("note-save-state").textContent === "Saved" && state.editor.collaboration.snapshot.title === "Taken page"');
+  assert.equal(conflict, false, 'typing through another page name never shows a conflict');
+  checks.push('typing through another page name saves without review');
+}
 async function verifyPageRename(existingNote) {
   // Native Backspace must allow deleting the final title character and typing
   // a replacement after the autosave interval, without a recovery detour.
@@ -71,6 +84,7 @@ try {
     await until(`!!document.querySelector('a[href*="${config.id}"]')`);
     await js(`document.querySelector('a[href*="${config.id}"]').click()`);
     await until('state.editor?.collaboration?.state.status === "saved"');
+    await verifyTakenNameRename();
     await verifyPageRename(path.join(config.existingRoot, 'notes/electron-fixture.md'));
     window.webContents.reload();
     await until('state.editor?.collaboration?.state.status === "saved" && document.getElementById("note-name").value === "Renamed from Electron"');
