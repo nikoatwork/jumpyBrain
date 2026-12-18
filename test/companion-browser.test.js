@@ -23,6 +23,7 @@ function deferred() {
   return { promise, resolve };
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+const plain = (value) => JSON.parse(JSON.stringify(value)); // Objects built inside the vm context.
 const id = "mem_a0000000-0000-4000-8000-000000000001";
 
 const accessFunctions = ["companionReadOnly", "companionCan", "companionAccessBlocked", "companionAccessLabel", "companionRoleLabel"];
@@ -171,11 +172,12 @@ test("lost-response creation is visible to the switch barrier", async () => {
 
 function barrierHarness(overrides = {}) {
   const acknowledgements = [], flush = deferred();
-  const editor = { state: { savedBody: "Source", draft: "Source" }, setNavigationPending() {}, flush: () => flush.promise, hasPending: () => false };
-  const context = runtime(["companionBarrier"], {
+  const editor = { state: { savedBody: "Source", draft: "Source", loaded: true, title: "Writing", documentId: id }, setNavigationPending() {}, flush: () => flush.promise, hasPending: () => false };
+  const context = runtime(["companionBarrier", "companionBarrierBlocker", "companionBarrierNote", "isValidMemoryDocumentId"], {
     companionState: { phase: "preparing", switchId: "switch-1" }, companionTabId: "tab",
     creatingNote: false, navigation: { isBusy: () => false, sync() {} }, companionNoteLoading: 0,
     noteCapture: { isInFlight: () => false, hasPending: () => false }, state: { editor },
+    referenceCreation: { saved: async () => true, hasRequestInFlight: () => false },
     companionMessage() {}, setTimeout, Date,
     companionControl: async (route, body) => { acknowledgements.push({ route, body }); }, ...overrides,
   });
@@ -193,6 +195,20 @@ test("switch acknowledgement waits for flush and reports failures without discar
   const h = barrierHarness({ noteCapture: { isInFlight: () => false, hasPending: () => true } });
   await h.context.companionBarrier("switch-1");
   assert.equal(h.acknowledgements[0].body.ok, false);
+  assert.deepEqual(plain(h.acknowledgements[0].body.blocker), { reason: "note_creating", title: "Writing", documentId: id });
+});
+test("a refused ack names its reason and note; a failed linked page never refuses a saved note", async () => {
+  const unsaved = barrierHarness();
+  const pending = unsaved.context.companionBarrier("switch-1");
+  unsaved.flush.resolve(false); await pending;
+  assert.deepEqual(plain(unsaved.acknowledgements[0].body), { tabId: "tab", switchId: "switch-1", ok: false, blocker: { reason: "unsaved", title: "Writing", documentId: id } });
+  // Page creation for a new [[link]] was refused (for example an ambiguous title): the note is saved.
+  const linked = barrierHarness({ referenceCreation: { saved: async () => false, hasRequestInFlight: () => false } });
+  linked.flush.resolve(true); await linked.context.companionBarrier("switch-1");
+  assert.deepEqual(plain(linked.acknowledgements[0].body), { tabId: "tab", switchId: "switch-1", ok: true });
+  const busy = barrierHarness({ navigation: { isBusy: () => true, sync() {} }, Date: { now: (() => { let at = 0; return () => (at += 20000); })() } });
+  await busy.context.companionBarrier("switch-1");
+  assert.equal(busy.acknowledgements[0].body.blocker.reason, "navigation_busy");
 });
 
 function interactionHarness() {

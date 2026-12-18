@@ -8,3 +8,4 @@
 - Notes are wider: the text column on the note page grows from 680px to 816px in the Mac app and the browser.
 - Security, hosted brains: internal `/_backend/` routes now only answer the jumpyBrain CLI on the server itself. Admin keys can no longer reach them remotely.
 - Renaming a page no longer says your changes weren't saved when a name you type on the way matches another page. If you stop at another page's name, it now says **Another page has this name**.
+- Mac app: a linked page that can't be created (for example when several pages share its title) no longer keeps you in the note or blocks Quit; the link stays in your note. When Quit can't confirm every save, the app names the note and offers **Quit anyway**, which first keeps a copy of unsaved text in Recovered drafts and offers it again on the next launch.

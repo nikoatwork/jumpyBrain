@@ -58,6 +58,23 @@ test("ambiguous/unopenable results remain visible, and reuse never reports a new
   controller.completed(["Title"]); await controller.saved("[[Title]]");
   assert.deepEqual(created, []);
 });
+test("a refused or failed page creation never holds leaving; only an admitted request does", async () => {
+  for (const ensure of [async () => ({ status: "ambiguous" }), async () => { throw new Error("offline"); }]) {
+    const { controller } = setup({ ensure });
+    controller.completed(["Entrepreneur"]);
+    assert.equal(await controller.saved("[[Entrepreneur]]"), false);
+    assert.equal(controller.state.errors.length, 1, "the failure stays visible");
+    assert.equal(controller.hasRequestInFlight(), false, "but nothing is left to wait for");
+  }
+  let release;
+  const { controller } = setup({ ensure: () => new Promise((resolve) => { release = resolve; }) });
+  controller.completed(["Slow"]);
+  const draining = controller.saved("[[Slow]]");
+  assert.equal(controller.hasRequestInFlight(), true);
+  release({ status: "found", id, created: true });
+  assert.equal(await draining, true);
+  assert.equal(controller.hasRequestInFlight(), false);
+});
 test("read-only sessions cannot queue or start requests", async () => {
   const { controller, calls, enabled } = setup();
   enabled(false); controller.completed(["Title"]);

@@ -176,7 +176,9 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
   // /var is a legitimate macOS alias; the persistence seam itself rejects symlinks.
   directory = await realpath(directory);
   const store = await ConnectionStore.open({ directory, initialRoot, credentials });
-  const coordinator = new SwitchCoordinator({ timeoutMs: switchTimeoutMs });
+  // Refusal reasons are fixed codes; note titles in a refusal reach only the native caller.
+  const coordinator = new SwitchCoordinator({ timeoutMs: switchTimeoutMs,
+    onRefusal: ({ shutdown, reason }) => diagnostics?.record({ operation: shutdown ? 'shutdown' : 'switch', severity: 'warn', outcome: 'failed', code: diagnosticCode(reason) }) });
   const { graphPageHtml } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/http-server/graph-page.js')).href);
   const { adminPageHtml } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/http-server/admin-page.js')).href);
   const { drawingStaticResponse, isDrawingStaticPath } = await import(pathToFileURL(path.join(runtimeRoot, 'dist/adapters/http-server/drawing-assets.js')).href);
@@ -565,6 +567,9 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
             if (exact(body, ['action', 'id']) && body.action === 'cancel' && typeof body.id === 'string') {
               coordinator.cancelShutdown(body.id); json(response, 200, { ok: true }); return;
             }
+            if (exact(body, ['action']) && body.action === 'force') {
+              coordinator.forceShutdown(); json(response, 200, { ok: true }); return;
+            }
             if (exact(body, ['action', 'id']) && body.action === 'commit' && typeof body.id === 'string') {
               coordinator.commitShutdown(body.id); json(response, 200, { ok: true }); return;
             }
@@ -596,8 +601,8 @@ export async function startCompanionGateway({ runtimeRoot, directory, initialRoo
             if (!exact(body, ['tabId','generation'])) failure('invalid_request', 'Invalid tab registration.');
             coordinator.unregister(body.tabId, body.generation); json(response, 200, { ok: true }); return;
           case '/companion/ack':
-            if (!exact(body, ['tabId','switchId','ok'])) failure('invalid_request', 'Invalid save acknowledgement.');
-            coordinator.acknowledge(body.tabId, body.switchId, body.ok); json(response, 200, { ok: true }); return;
+            if (!exact(body, ['tabId','switchId','ok','blocker'])) failure('invalid_request', 'Invalid save acknowledgement.');
+            coordinator.acknowledge(body.tabId, body.switchId, body.ok, body.blocker); json(response, 200, { ok: true }); return;
           case '/companion/switch':
             if (!exact(body, ['id'])) failure('invalid_request', 'Invalid switch request.');
             json(response, 200, await switchTo(body.id)); return;

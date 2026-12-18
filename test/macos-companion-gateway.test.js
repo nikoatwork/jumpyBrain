@@ -117,6 +117,39 @@ test('coordinator requires every positive ack, drains scopes, fences old writes 
   assert.equal(coordinator.state().phase, 'idle');
 });
 
+test('a refused barrier names each blocking tab, reports only its reason code, and times out unresponsive tabs', async () => {
+  const refusals = [];
+  const coordinator = new SwitchCoordinator({ timeoutMs: 40, onRefusal: (event) => refusals.push(event) });
+  const generation = coordinator.generation;
+  coordinator.register('writer', generation); coordinator.register('quiet', generation);
+  const blocked = coordinator.prepareShutdown();
+  coordinator.acknowledge('writer', coordinator.pending.id, false, { reason: 'unsaved', title: 'Plan\u0007 for Q1', documentId: 'mem_a0000000-0000-4000-8000-000000000001', body: 'never kept' });
+  await assert.rejects(blocked, (error) => {
+    assert.equal(error.code, 'save_blocked');
+    assert.deepEqual(error.packet.error.details, { reason: 'unsaved', tabs: [{ reason: 'unsaved', title: 'Plan  for Q1', documentId: 'mem_a0000000-0000-4000-8000-000000000001' }] });
+    return true;
+  });
+  assert.deepEqual(refusals, [{ shutdown: true, reason: 'unsaved' }]);
+  // Unknown reasons fall back to unsaved; nothing unvalidated reaches the caller.
+  const unknown = coordinator.switch('other', async () => assert.fail('must not activate'));
+  coordinator.acknowledge('writer', coordinator.pending.id, false, { reason: '<script>', documentId: '../x' });
+  await assert.rejects(unknown, (error) => { assert.deepEqual(error.details.tabs, [{ reason: 'unsaved' }]); return true; });
+  // A tab that never answers cannot hold the barrier: it times out and is named as unresponsive.
+  const sleeping = coordinator.prepareShutdown();
+  coordinator.acknowledge('writer', coordinator.pending.id, true);
+  await assert.rejects(sleeping, (error) => {
+    assert.equal(error.code, 'save_timeout');
+    assert.deepEqual(error.details, { reason: 'tab_unresponsive', tabs: [{ reason: 'tab_unresponsive' }] });
+    return true;
+  });
+  assert.deepEqual(refusals.at(-1), { shutdown: true, reason: 'tab_unresponsive' });
+  assert.ok(!JSON.stringify(refusals).includes('Plan'), 'diagnostics receive codes, never titles');
+  assert.equal(coordinator.state().phase, 'idle');
+  // Quit anyway closes admission without a barrier.
+  coordinator.forceShutdown();
+  assert.throws(() => coordinator.register('late', generation), /old brain/);
+});
+
 test('gateway serves secret-free settings, rejects unauthenticated/control CSRF and unsafe operations', async (t) => {
   const f = await fixture(t);
   const shell = await fetch(f.gateway.url + '/settings'); const html = await shell.text();
@@ -383,6 +416,17 @@ test('only the native owner can prepare shutdown; cancellation preserves target 
   assert.equal((await f.native('/companion/profiles', { profile: {}, revision: before.revision })).status, 409);
   assert.equal((await f.native('/companion/shutdown', { action: 'cancel', id: result.id })).status, 200);
   assert.deepEqual(f.gateway.store.snapshot(), before);
+  // A tab that cannot confirm its save names its reason and note for the app's dialog.
+  const generation = f.gateway.coordinator.generation;
+  assert.equal((await f.browser('/companion/register', { tabId: 'writer', generation })).status, 200);
+  const refused = f.native('/companion/shutdown', { action: 'prepare' });
+  await until(() => f.gateway.coordinator.pending);
+  assert.equal((await f.browser('/companion/ack', { tabId: 'writer', switchId: f.gateway.coordinator.pending.id, ok: false,
+    blocker: { reason: 'navigation_busy', title: 'Writing' } })).status, 200);
+  const refusal = await refused;
+  assert.equal(refusal.status, 409);
+  assert.deepEqual((await refusal.json()).error.details, { reason: 'navigation_busy', tabs: [{ reason: 'navigation_busy', title: 'Writing' }] });
+  assert.equal((await f.browser('/companion/unregister', { tabId: 'writer', generation })).status, 200);
   const final = await (await f.native('/companion/shutdown', { action: 'prepare' })).json();
   assert.equal((await f.native('/companion/shutdown', { action: 'commit', id: final.id })).status, 200);
   assert.equal((await f.native('/companion/register', { tabId: 'too-late', generation: f.gateway.coordinator.generation })).status, 409);

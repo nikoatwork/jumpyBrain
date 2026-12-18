@@ -63,9 +63,9 @@ A failed installation rolls back moved app/login files and leaves a previously r
 2. Optional: **Use a different folder…** selects an empty folder or an existing brain. Unrelated populated folders are refused.
 3. For a server you or your team already set up, choose **Connect to a remote brain** and enter its address and access key. New remote connections open for viewing; editing is enabled separately in Settings. An existing active remote connection can also be opened directly.
 
-Settings (**⌘,**) manages local/remote profiles. Remote writes and indexing require explicit approval for that destination. Switching and quitting use the same all-tab save barrier: failed saves or unresponsive registered browser tabs keep the app running. Wake those tabs and resolve their drafts, or close them using their normal discard confirmation, then retry Quit.
+Settings (**⌘,**) manages local/remote profiles. Remote writes and indexing require explicit approval for that destination. Switching and quitting use the same all-tab save barrier. A brain switch with a failed save or an unresponsive tab keeps the current brain. When Quit cannot confirm every save, the app names the note or window and offers **Show note**, **Quit anyway** or **Cancel**. **Quit anyway** first keeps a copy of any unsaved text in `Recovered drafts` in the app's support folder, outside your brain. The next launch offers those copies, and opening the note offers **Recover draft**. A window that does not answer within about 15 seconds gets the same choice. A linked page that could not be created (for example, because several pages share its title) never blocks leaving the note or quitting. The link stays in your note.
 
-Closing a window retains its pending-draft confirmation and keeps the services running. Quitting stops only the app's own gateway/local engine; separately running shared servers and the CLI remain independent. App-hosted endpoints are unavailable after quit. Crash recovery restarts the services on the next launch, but unsaved renderer-only drafts are not crash-persistent.
+Closing a window retains its pending-draft confirmation and keeps the services running. Quitting stops only the app's own gateway/local engine; separately running shared servers and the CLI remain independent. App-hosted endpoints are unavailable after quit. Crash recovery restarts the services on the next launch. A force-quit or crash keeps only the drafts the editor had already stored; Quit anyway also writes plain copies.
 
 **Start at Login** controls the next login. **Show Logs** reveals the private service log. An occupied/unauthenticated port is an error; the app never adopts another process. If its service stopped, reopen the app window to retry startup; existing drafts still require explicit recovery across a restarted session.
 
@@ -92,6 +92,6 @@ npm run smoke:desktop
 node scripts/desktop-update-smoke.mjs
 ```
 
-Tests use disposable memory. The desktop smoke runs the production application lifecycle and signed internal host through background launch, blocked quit, close/reopen, explicit quit, parent crash, and recovery. Public signing/notarization, Intel hardware and physical login/logout need separate validation.
+Tests use disposable memory. The desktop smoke runs the production application lifecycle and signed internal host through background launch, blocked quit and its dialog, close/reopen, Quit anyway with a failed save and its recovered draft, parent crash, and recovery. Public signing/notarization, Intel hardware and physical login/logout need separate validation.
 
 To remove the Mac app, disable **Start at Login**, quit, and move `~/Applications/jumpyBrain.app` to Trash. Brain folders, profiles, `~/.config/jumpybrain/.env`, backups, and the separately installed CLI remain in place.

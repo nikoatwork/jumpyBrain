@@ -31,13 +31,22 @@ export function desktopControl({ origin, key }, route, body, { timeoutMs = 22000
       response.on('end', () => {
         let result;
         try { result = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { reject(new Error('Invalid local service response.')); return; }
-        if (response.statusCode !== 200) { reject(new Error(result?.error?.message || 'The local service could not complete this action.')); return; }
+        if (response.statusCode !== 200) {
+          // Keep the refusal's code and per-tab reasons for the quit dialog.
+          const error = new Error(result?.error?.message || 'The local service could not complete this action.');
+          if (typeof result?.error?.code === 'string') error.code = result.error.code;
+          if (result?.error?.details && typeof result.error.details === 'object') error.details = result.error.details;
+          reject(error); return;
+        }
         resolve(result);
       });
     });
-    const timer = setTimeout(() => request.destroy(new Error('The local service did not respond. Resolve pending work in open editor tabs and retry.')), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; request.destroy(); }, timeoutMs);
     request.once('close', () => clearTimeout(timer));
-    request.on('error', () => reject(new Error('The local service is unavailable. Reopen jumpyBrain and retry.')));
+    request.on('error', () => reject(timedOut
+      ? Object.assign(new Error('The local service did not respond. Resolve pending work in open editor tabs and retry.'), { code: 'timeout' })
+      : new Error('The local service is unavailable. Reopen jumpyBrain and retry.')));
     request.end(data);
   });
 }
