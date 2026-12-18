@@ -402,7 +402,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
           if (controller.signal.aborted) throw Object.assign(new Error("Memory operation canceled."),{code:"execution_aborted"});
           const guard = backendDocumentPrecondition(method, args);
           if (guard) await collaboration.beforeLegacyWrite(guard.id, guard.ifMatch);
-          const result = await callBackend(root, method, args, controller.signal, await packageVersion(), typeof body.qmdBinary === "string" ? body.qmdBinary : body.qmdBinary === null ? null : undefined);
+          const result = await callBackend(root, method, args, controller.signal, await packageVersion(), typeof body.qmdBinary === "string" ? body.qmdBinary : body.qmdBinary === null ? null : undefined, (id, ifMatch) => collaboration.beforeLegacyWrite(id, ifMatch));
           if (backendCallMutates(method)) { await collaboration.notifyCanonicalWrite(undefined, canonicalPublicationEvidence(result, guard?.ifMatch)); options.onMemoryWrite?.(); }
           return result;
         };

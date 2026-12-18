@@ -3,7 +3,7 @@
 export const packageBudget = Object.freeze({
   archiveBytes: 3_400_000,
   unpackedBytes: 9_350_000,
-  runtimeBytes: 7_650_000,
+  runtimeBytes: 7_700_000,
   files: 808,
 });
 

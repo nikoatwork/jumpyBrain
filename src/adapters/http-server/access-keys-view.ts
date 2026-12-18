@@ -64,10 +64,12 @@ const panel = String.raw`
 /** Settings panel content for the Mac app. */
 export const accessKeysMarkup = panel;
 /** Hosted browser: the same view in a dialog opened from Connection settings. */
+// The hosted dialog never shows Manage access (Mac app only, served at "/"), so it carries
+// no root-absolute admin link that would miss a hosted path prefix.
 export const accessKeysDialogMarkup = String.raw`
 <dialog id="access-keys-dialog" class="dialog--md" aria-labelledby="access-keys-title">
   <button id="access-keys-close" class="icon-button dialog-close" type="button" aria-label="Close access keys" title="Close access keys">${browserIcons.close}</button>
-  ${panel}
+  ${panel.replace(' href="/admin"', "")}
 </dialog>`;
 
 // Layout only. Rows compose .card, role tags .badge, Revoke .quiet-button.button--danger (access-keys.ts).

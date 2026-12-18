@@ -43,6 +43,7 @@ export type { LogseqMigrationResult, LogseqMigrationOptions, LogseqBodyFormat, O
 export { resolveTemporalQuery } from "../core/retrieval-policy/temporal.js";
 
 export { previewMemoryDocumentDeletion, deleteMemoryDocument, memoryDocumentBacklinks } from "../app/local-memory/index.js";
+export { listSameTitlePageGroups, mergeSameTitlePages, type PageMergeResult, type SameTitleGroup } from "../app/page-merge/index.js";
 export type { MemoryDocumentDeletePreview, MemoryDocumentDeleteResult } from "../types.js";
 
 export * from "./boards.js";

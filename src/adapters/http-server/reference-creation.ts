@@ -82,9 +82,12 @@ export function createReferenceCreation(options: {
         try {
           const result = await options.ensure(title, request.signal);
           if (generation !== runGeneration || !Object.is(session, options.getSession()) || destroyed) return false;
-          if (result.status !== "found" || !isValidMemoryDocumentId(result.id)) {
-            entry.error = result.status === "ambiguous" ? "Several pages share this title. Rename the reference or choose an existing page."
-              : result.status === "unopenable" ? "This title belongs to a page that cannot be opened."
+          if (result.status === "ambiguous") {
+            // Pages with this title exist; nothing needs creating. Opening the
+            // reference offers to merge them, so neither saving nor leaving waits.
+            entries.delete(title);
+          } else if (result.status !== "found" || !isValidMemoryDocumentId(result.id)) {
+            entry.error = result.status === "unopenable" ? "This title belongs to a page that cannot be opened."
               : "Page creation could not be confirmed. Retry to check the saved title.";
           } else {
             entries.delete(title);

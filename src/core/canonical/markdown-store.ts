@@ -294,6 +294,8 @@ export interface ReplaceCanonicalMemoryDocumentOptions extends ReadCanonicalMemo
   updatedAt?: string;
   /** Optional for direct core callers; app updates require the prior read token. */
   ifMatch?: MemoryDocumentContentHash | string;
+  /** Root-relative files a same-title merge retires right after this write; they never block its title. */
+  titleConflictsRetiring?: readonly string[];
 }
 
 // Serialize this module's updates (including title checks) by real root. Publication
@@ -373,6 +375,49 @@ export async function deleteCanonicalMemoryDocumentById(rootArg: string, id: str
     });
     return { root, target: "local", id, file: location.file, removed: true, oldContentHash: hash,
       indexed: false, index: { stale: true, indexed: false }, indexing: { status: "pending" } };
+  });
+}
+
+/**
+ * Remove one ID-addressed file from canonical memory but keep its exact bytes at
+ * `retainAs`, a root-relative path inside the hidden `.trash/` folder that canonical
+ * scanners skip. Same guards as deletion; publication is a no-clobber hardlink
+ * followed by unlinking the source, so the bytes are never copied or truncated.
+ */
+export async function retireCanonicalMemoryDocumentById(rootArg: string, id: string, options: { ifMatch: string; retainAs: string }): Promise<{ id: string; file: string; retainedAs: string; oldContentHash: MemoryDocumentContentHash }> {
+  if (!/^sha256:[0-9a-f]{64}$/.test(options.ifMatch ?? "")) throw new MemoryDocumentLookupError("precondition_required", "Retiring a file requires the content hash from a prior read.");
+  const parts = typeof options.retainAs === "string" ? options.retainAs.split("/") : [];
+  if (parts[0] !== ".trash" || parts.length < 3 || parts.some(part => !part || part === "." || part === ".." || /[\\\u0000-\u001f]/.test(part)) || !/\.md$/i.test(options.retainAs))
+    throw new MemoryDocumentLookupError("validation_failed", "Retired files must stay inside the brain's .trash folder.");
+  const root = await resolveMemoryRoot(rootArg);
+  return withCanonicalMutation(root, async () => {
+    const location = await findCanonicalMemoryDocumentById(root, id);
+    const original = await replacementSnapshot(location);
+    const hash = hashMemoryDocumentContent(original.bytes);
+    if (hash !== options.ifMatch) throw replacementConflict(location, hash);
+    let current = root;
+    for (const part of parts.slice(0, -1)) {
+      current = path.join(current, part);
+      const entry = await lstat(current).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
+      if (entry && (!entry.isDirectory() || entry.isSymbolicLink())) throw new MemoryDocumentLookupError("validation_failed", "The brain's .trash folder is not a plain folder.");
+      if (!entry) await mkdir(current).catch((error: NodeJS.ErrnoException) => { if (error.code !== "EEXIST") throw error; });
+    }
+    if (await realpath(current) !== current) throw new MemoryDocumentLookupError("validation_failed", "The brain's .trash folder changed.");
+    const destination = path.join(root, ...parts);
+    await withDocumentLock(location, async () => {
+      const latest = await replacementSnapshot(location, original);
+      if (hashMemoryDocumentContent(latest.bytes) !== hash) throw replacementConflict(location);
+      try { await link(location.absolutePath, destination); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new MemoryDocumentLookupError("validation_failed", "A retired copy already exists at that path.");
+        throw error;
+      }
+      try { await unlink(location.absolutePath); }
+      catch (error) { await unlink(destination).catch(() => undefined); throw error; }
+      await fsyncDirectoryBestEffort(path.dirname(location.absolutePath));
+      await fsyncDirectoryBestEffort(path.dirname(destination));
+    });
+    return { id, file: location.file, retainedAs: parts.join("/"), oldContentHash: hash };
   });
 }
 
@@ -526,6 +571,7 @@ async function replaceCanonicalMemoryDocument(
     const conflicts: string[] = [];
     for (const absolutePath of await listCanonicalMemoryMarkdownFiles(location.root,options.signal,options.maxSourceBytes)) {
       if (absolutePath === location.absolutePath) continue;
+      if (options.titleConflictsRetiring?.includes(normalizeRelative(location.root, absolutePath))) continue;
       const document = await readMarkdownDocument(location.root, absolutePath,options.signal,options.maxSourceBytes);
       if (normalizedDocumentTitle(document.frontmatter.title) === newTitle) {
         conflicts.push(document.relativePath);

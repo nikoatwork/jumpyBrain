@@ -20,8 +20,8 @@ export interface CollaborationEditorState {
   dirty: boolean; canWrite: boolean; durableDraft: boolean; message?: string;
   historyNotice?: { sequence: number; text: string };
   recoveryDrafts: CollaborationDraft[];
-  /** The pending name is already used by another page. Validation, not a conflict. */
-  titleError?: "duplicate_title";
+  /** A name the person settled on that another page already has: validation (offer a merge), not a conflict. */
+  duplicateTitle?: string;
 }
 function confirmation() {
   let confirm!: () => void;
@@ -97,7 +97,7 @@ export function createCollaborationEditor(options: Options) {
     state = {
       status: conflict ? "conflict" : openFailure ? "blocked" : client.state === "blocked" ? "blocked" : client.state === "connecting" || client.state === "ready" && !opened ? "connecting" : client.state !== "ready" ? "offline" : !canWrite() ? "readonly" : dirty() || flight || titlePromise || historyFlight ? "saving" : "saved",
       dirty: dirty() || Boolean(flight || titlePromise || historyFlight), canWrite: Boolean(opened && canWrite() && !conflict), durableDraft: durable, message, recoveryDrafts, historyNotice,
-      ...(!conflict && titleTaken() ? { titleError: "duplicate_title" as const } : {}),
+      ...(!conflict && titleTaken() ? { duplicateTitle: rejectedTitle } : {}),
     };
     options.onState?.(state);
     schedulePresence();
@@ -163,6 +163,8 @@ export function createCollaborationEditor(options: Options) {
   }
   async function acceptNow(snapshot:CollaborationSnapshot,own?:typeof flight) {
     if(disposed||snapshot.documentId!==options.documentId)return;
+    // A changed saved title (e.g. after a merge) may make the pending title publishable.
+    if(rejectedTitle!==undefined&&baseline&&snapshot.title!==baseline.title)rejectedTitle=undefined;
     if(baseline&&snapshot.epoch===baseline.epoch&&snapshot.revision<baseline.revision)return;
     if(!snapshot.saved||snapshot.conflict){options.onRecovery?.("source_changed");conflict=true;message=snapshot.conflict?.message??"The saved file changed unsafely. The local draft is retained.";persist();notify();return}
     if(baseline&&snapshot.epoch===baseline.epoch&&snapshot.revision===baseline.revision&&snapshot.body===baseline.body&&!own){baseline=snapshot;publishSnapshot(snapshot);notify();return}

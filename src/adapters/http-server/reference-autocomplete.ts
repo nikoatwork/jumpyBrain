@@ -165,7 +165,6 @@ export function installReferenceAutocomplete(element: HTMLElement, bridge: Bridg
   function problem(result: Result) {
     if (result.drawing) return "";
     const reason = referenceEligibility(result, search.state.results);
-    if (reason === "visible_duplicate") return "Several results share this title. Choose another title.";
     return reason ? "No safe exact page title. Choose another note." : "";
   }
   function render() {

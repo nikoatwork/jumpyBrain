@@ -67,8 +67,9 @@ export function createLiveEditorSession(options: Options): LiveEditorSession {
       const status = collaboration.state.status;
       return status === "saved" && !state.dirty ? "saved" : status === "conflict" || status === "blocked" ? "failed" : "saving";
     },
+    // A taken name is resolved by the merge dialog, not by a save-error toast.
     get saveError() { return blocked?.message ?? (collaboration ? collaborationFeedback(collaboration.state) : ""); },
-    get saveErrorCode() { return blocked?.uncertain || collaboration?.state.status === "conflict" ? "precondition_failed" : blocked ? "" : collaboration?.state.titleError ?? ""; },
+    get saveErrorCode() { return blocked?.uncertain || collaboration?.state.status === "conflict" ? "precondition_failed" : blocked ? "" : collaboration?.state.duplicateTitle !== undefined ? "duplicate_title" : ""; },
     get unconfirmedSave() { return state.dirty && ["offline", "conflict", "blocked"].includes(state.liveStatus!); },
     get loaded() { return loaded; }, get cancelled() { return cancelled; },
     get navigationPending() { return navigationPending; },

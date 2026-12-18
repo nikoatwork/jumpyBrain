@@ -14,6 +14,7 @@ import { sidebarBootstrap, sidebarScript } from "./browser-sidebar.js";
 import { MEMORY_DOCUMENT_ID_PATTERN } from "../../core/document-id.js";
 import { accessGuardScript, accessKeysDialogMarkup, accessKeysStyles } from "./access-keys-view.js";
 import { documentActionsMarkup, documentActionsScript, notesMarkup, notesScript, notesStyles, notesViews } from "./notes-browser.js";
+import { pageMergeDialogMarkup } from "./page-merge-dialog.js";
 import { companionMarkup, companionPrelude, companionScript, companionStyles } from "./companion-browser.js";
 import { feedbackMarkup, feedbackStyles } from "./feedback.js";
 import { graphTopicMarkup, graphTopicStyles } from "./graph-topic-preview.js";
@@ -134,6 +135,7 @@ export function graphPageHtml(nonce: string, view: "home" | "graph" | "settings"
 <body data-view="home">
 ${companion ? notesMarkup(basePath).replace('<div class="nav-tools"', '<div class="extension-slot" data-extension-slot="sidebar.actions" aria-label="Extension sidebar actions"></div><div class="nav-tools"') : notesMarkup(basePath)}
 ${documentActionsMarkup}
+${pageMergeDialogMarkup}
 ${graphTopicMarkup(browserIcons.close)}
 ${companion ? extensionPanelMarkup : ""}
 ${feedbackMarkup}
@@ -303,7 +305,10 @@ graphFilters.addEventListener("keydown", (event) => {
     graphFilters.querySelector("summary").focus();
   }
 });
-$("note-retry").addEventListener("click", () => { if (state.editor) state.editor.retry(); });
+$("note-retry").addEventListener("click", () => {
+  if (state.editor?.state.saveErrorCode === "duplicate_title") offerTitleMerge(true);
+  else if (state.editor) state.editor.retry();
+});
 const richEditor = window.createJumpyBrainNoteEditor($("note-editor"), {
   atReferenceTrigger: companionMode,
   onChange: (markdown, intent) => {

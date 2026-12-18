@@ -49,6 +49,8 @@ export interface LocalMemoryTransport {
   processMemory(rootArg: string, options: ProcessMemoryOptions): Promise<ProcessMemoryResult>;
   previewMemoryDocumentDeletion: typeof runtime.previewMemoryDocumentDeletion;
   deleteMemoryDocument: typeof runtime.deleteMemoryDocument;
+  listSameTitlePageGroups: typeof runtime.listSameTitlePageGroups;
+  mergeSameTitlePages(rootArg: string, options: { title: string; apply?: boolean; actor?: import("../types.js").MemoryActor }): ReturnType<typeof runtime.mergeSameTitlePages>;
   readMemoryDocument(rootArg: string, id: string): Promise<MemoryDocumentReadResult>;
   updateMemoryDocument(rootArg: string, id: string, content: string, options?: { ifMatch?: string; contentHash?: string }): Promise<MemoryDocumentUpdateResult>;
   rememberMemory(rootArg: string, options: MemoryNoteDraft): Promise<MemoryWriteResult>;
@@ -126,6 +128,9 @@ export function createLocalMemoryTransport(): LocalMemoryTransport {
     readMemoryDocument: runtime.readMemoryDocument,
     previewMemoryDocumentDeletion: runtime.previewMemoryDocumentDeletion,
     deleteMemoryDocument: (root, id, options) => localBackendCall(root, "deleteMemoryDocument", [id, options]),
+    listSameTitlePageGroups: runtime.listSameTitlePageGroups,
+    // Previews read only; an applied merge joins the root backend so open editors settle first.
+    mergeSameTitlePages: (root, options) => options.apply === true ? localBackendCall(root, "mergeSameTitlePages", [options]) : runtime.mergeSameTitlePages(root, options),
     updateMemoryDocument: (root, id, content, options) => localBackendCall(root, "updateMemoryDocument", [id, content, options]),
     rememberMemory: (root, draft) => localBackendCall(root, "rememberMemory", [draft]),
     writeSessionWrapup: (root, draft) => localBackendCall(root, "writeSessionWrapup", [draft]),

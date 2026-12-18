@@ -51,24 +51,33 @@ try {
   await page.locator("#note-name").click();
   await page.keyboard.press("ControlOrMeta+A");
   await page.keyboard.type("project", { delay: 90 });
-  await page.waitForFunction(() => document.querySelector("#note-save-state").textContent === "Another page has this name");
+  // While typing, a taken name is held quietly: no conflict, no error message.
+  await page.waitForFunction(() => state.editor.state.saveErrorCode === "duplicate_title");
   let view = await live(page);
   assert.equal(view.status, "saving"); assert.equal(view.invalid, "true"); assert.equal(view.title, "project");
-  // Enter is a save barrier: it rechecks once and keeps the name pending.
-  // The status stays "saving" while the name is pending; give the recheck time.
-  await page.keyboard.press("Enter"); await page.waitForTimeout(600);
+  assert.equal(view.label, "Editing…");
+  // Enter settles on the name: it rechecks once, then the merge dialog replaces any message.
+  await page.keyboard.press("Enter");
+  const dialog = page.locator("#page-merge");
+  await dialog.waitFor({ state: "visible" });
+  assert.match(await dialog.innerText(), /A page named “project” already exists/);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  // Names save while typing ("projec" was saved on the way); Cancel restores the name from before this rename.
+  await page.waitForFunction(() => document.querySelector("#note-name").value === "Project plan" && state.editor.state.savedTitle === "Project plan" && !state.editor.state.dirty);
   view = await live(page);
-  assert.equal(view.label, "Another page has this name"); assert.notEqual(view.status, "conflict");
-  // Body typing keeps saving while the name is pending.
+  assert.equal(view.label, "Saved"); assert.equal(view.invalid, "false"); assert.notEqual(view.status, "conflict");
+  assert.equal(await page.evaluate(() => state.editor.flush()), true, "Cancel leaves nothing unsaved");
+  await page.locator("#note-editor").click(); await page.keyboard.press("End");
   await page.keyboard.type(" More text.", { delay: 20 });
   await page.waitForFunction(() => state.editor.state.savedBody.includes("More text."));
   await page.locator("#note-name").click(); await page.locator("#note-name").press("End");
   await page.keyboard.type(" roadmap", { delay: 90 });
   await saved(page);
   view = await live(page);
-  assert.equal(view.savedTitle, "project roadmap"); assert.equal(view.invalid, "false");
+  assert.equal(view.savedTitle, "Project plan roadmap"); assert.equal(view.invalid, "false");
   assert.ok(!statuses.includes("conflict"));
-  results.push("stopping at a used name explains it inline; body saves; a new name saves");
+  results.push("stopping at a used name opens the merge dialog; Cancel restores the saved name; body and a new name save");
 
   await fresh(page);
   for (const [keys, expected] of [[[" v2", "Key:Enter", "more"], "Project plan v2"], [[" X", "Key:Tab"], "Project plan v2 X"]]) {

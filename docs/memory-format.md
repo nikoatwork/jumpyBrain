@@ -149,6 +149,12 @@ Remote wrapups use the same strict body sections and add remote file metadata (`
 - Derived QMD/index files under `.jumpybrain/` can be rebuilt.
 - Provenance comes from file path, line ranges, session id, and frontmatter.
 
+## Pages that share a title
+
+A title should name one page, so `[[Title]]` has one place to go. When several pages share a title (case and spacing ignored), the app offers to merge them when you open such a reference or rename a page to a title that is taken; `jumpybrain merge-pages` does the same from the CLI. Nothing is merged without that confirmation, and never at startup.
+
+A merge keeps the oldest page (by `created_at`; undated pages count as newest; ties go by path) and appends the other pages' text under `---` lines. Its frontmatter wins, keys only the others had are added, and lists such as `tags` are combined. Links, references and boards that pointed at a merged-away page point at the kept page afterwards. Each merged-away file is kept unchanged under `.trash/merged-pages/<time>/<original path>`, outside what jumpyBrain reads; move it back to restore it. Pages without an `id` are never merged. See [pages that share a title](cli-commands.md#pages-that-share-a-title).
+
 ## Permanent removal and recovery
 
 Use the CLI's ID/hash-guarded `delete` preview, then explicitly apply removal of the selected document. There is no Trash, cascade, bulk delete, or automatic backlink rewrite. Preserve backups or Git history yourself: derived indexes cannot restore canonical Markdown. Restore the intended file from your backup without overwriting a newer owner, check its ID for uniqueness, then index the same root/target.

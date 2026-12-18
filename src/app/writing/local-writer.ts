@@ -6,6 +6,7 @@ import { bodyWithoutTitleHeading, generateMemoryDocumentId, MEMORY_CONFIDENCE, M
 import type { MemoryNoteDraft, MemoryNoteType, MemoryWriteResult, WrapupWriteResult } from "../../types.js";
 import { pendingCreationIndex } from "./creation-outcome.js";
 import { writeUniqueMarkdownFile } from "./filesystem.js";
+import { addToSameTitlePage, type BeforeDocumentWrite } from "../page-merge/index.js";
 
 export type { WrapupWriteResult } from "../../types.js";
 
@@ -18,13 +19,19 @@ export interface WrapupDraft {
   recallTopic?: string;
 }
 
-export async function rememberMemory(rootArg: string, options: MemoryNoteDraft): Promise<MemoryWriteResult> {
+export async function rememberMemory(rootArg: string, options: MemoryNoteDraft, host: { beforeDocumentWrite?: BeforeDocumentWrite } = {}): Promise<MemoryWriteResult> {
   const root = await resolveMemoryRoot(rootArg);
   await assertCompatibleMemoryRoot(root);
   const type = normalizeType(options.type);
   const title = options.title?.trim() || "Untitled memory";
   const body = options.body.trim();
   if (!body) throw new Error("Memory body is empty. Pipe Markdown content on stdin.");
+  normalizeEvidenceDate(options.date);
+  // One title, one page: a page draft for an existing title extends that page.
+  if (type === "page" && options.title?.trim()) {
+    const existing = await addToSameTitlePage(root, { title, body, tags: options.tags, actor: options.actor }, { beforeDocumentWrite: typeof host?.beforeDocumentWrite === "function" ? host.beforeDocumentWrite : undefined });
+    if (existing) return { ...existing, ...pendingCreationIndex() };
+  }
   const id = generateMemoryDocumentId();
   const now = new Date().toISOString();
   const dir = path.join(root, directoryForType(type));

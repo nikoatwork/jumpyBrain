@@ -180,3 +180,73 @@ function posixDirname(value: string): string {
 }
 
 function titleKey(title: string): string { return "\0title:" + title; }
+
+export interface CanonicalLinkDestination {
+  kind: MemoryConnectionEdgeKind;
+  /** Normalized target, as `extractCanonicalLinks` would report it. */
+  target: string;
+  /** Image or `![[embed]]`; never a graph link, but its path can still need rebasing. */
+  embed: boolean;
+  /** Only for Markdown destinations: the exact destination token, including any fragment. */
+  raw?: string;
+}
+
+/**
+ * Rewrite link destinations in a Markdown body, outside fenced code. The callback
+ * returns a replacement destination (wiki: the target before `#`/`|`; Markdown:
+ * the destination token) or `undefined` to keep the original bytes. Labels,
+ * aliases, headings and titles are preserved. Lightweight like the extractor.
+ */
+export function rewriteCanonicalLinkDestinations(body: string, rewrite: (link: CanonicalLinkDestination) => string | undefined): string {
+  const lines = body.split(/(?<=\n)/);
+  let fence: string | null = null;
+  let segment = "";
+  let output = "";
+  const flush = () => { if (segment) output += rewriteSegment(segment, rewrite); segment = ""; };
+  for (const line of lines) {
+    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (fence) {
+      output += line;
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length && !line.trim().slice(marker.length).trim()) fence = null;
+      continue;
+    }
+    if (marker) { flush(); fence = marker; output += line; continue; }
+    segment += line;
+  }
+  flush();
+  return output;
+}
+
+function rewriteSegment(text: string, rewrite: (link: CanonicalLinkDestination) => string | undefined): string {
+  // Reference definitions first; their lines contain no other link syntax worth rewriting.
+  text = text.replace(/^( {0,3}\[[^\]\n]+\]:[ \t]*)(<[^>\n]*>|[^\s\n]+)/gm, (whole, prefix: string, token: string) => {
+    const replaced = rewriteMarkdownToken(token, false, rewrite);
+    return replaced === undefined ? whole : prefix + replaced;
+  });
+  text = text.replace(/(!?)\[\[([^\]\n]+)\]\]/g, (whole, bang: string, destination: string) => {
+    const end = [destination.indexOf("|"), destination.indexOf("#")].filter(index => index >= 0).reduce((a, b) => Math.min(a, b), destination.length);
+    const target = normalizeWikiTarget(destination);
+    if (!target || !isLocalTarget(target)) return whole;
+    const replaced = rewrite({ kind: "wiki-link", target, embed: bang === "!" });
+    return replaced === undefined ? whole : `${bang}[[${replaced}${destination.slice(end)}]]`;
+  });
+  return text.replace(/(!?)\[([^\]\n]*)\]\((<[^>\n]*>|[^)\s\n]*)([^)\n]*)\)/g, (whole, bang: string, label: string, token: string, rest: string) => {
+    const replaced = rewriteMarkdownToken(token, bang === "!", rewrite);
+    return replaced === undefined ? whole : `${bang}[${label}](${replaced}${rest})`;
+  });
+}
+
+function rewriteMarkdownToken(token: string, embed: boolean, rewrite: (link: CanonicalLinkDestination) => string | undefined): string | undefined {
+  const target = normalizeMarkdownTarget(token);
+  if (!target) return undefined;
+  return rewrite({ kind: "markdown-link", target, embed, raw: token });
+}
+
+/** A Markdown destination token for a root-relative or relative path, keeping a fragment. */
+export function markdownDestinationToken(pathValue: string, previousRaw?: string): string {
+  const unwrapped = previousRaw?.startsWith("<") ? previousRaw.slice(1, -1) : previousRaw ?? "";
+  const fragment = /#[^#]*$/.exec(unwrapped.split("?")[0] ?? "")?.[0] ?? "";
+  const encoded = /%[0-9a-f]{2}/i.test(unwrapped) ? encodeURI(pathValue) : pathValue;
+  const value = encoded + fragment;
+  return /[\s()<>]/.test(value) ? `<${value}>` : value;
+}

@@ -390,6 +390,10 @@ export interface MemoryWriteResult {
   /** Root-relative canonical Markdown path. */
   file: string;
   saved: true;
+  /** A `type: page` draft whose title an existing page held was added to that page instead of creating a file. */
+  addedToExisting?: true;
+  /** Pages merged first because several already shared the title. */
+  mergedPages?: number;
   /** Compatibility flag: true only after synchronous indexing succeeds. */
   indexed: boolean;
   indexing: {

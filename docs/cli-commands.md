@@ -441,7 +441,7 @@ Creation JSON preserves existing fields and adds `saved:true`, canonical `id`/`f
 
 | Command | Human explanation |
 | --- | --- |
-| `cat memory.md \| jumpybrain remember --root <memory-root> --type <type> --title "..." [--tag <tag>] [--date <ISO-date>] [--json]` | Store a new durable memory from stdin. Types include `note`, `finding`, `decision`, `preference`, and `page`. Local writes are indexed automatically. |
+| `cat memory.md \| jumpybrain remember --root <memory-root> --type <type> --title "..." [--tag <tag>] [--date <ISO-date>] [--json]` | Store a new durable memory from stdin. Types include `note`, `finding`, `decision`, `preference`, and `page`. Local writes are indexed automatically. A `page` whose title another page already has is added to that page instead (see [pages that share a title](#pages-that-share-a-title)). |
 | `cat memory.md \| jumpybrain remember --target-url <url> --type <type> --title "..." [--tag <tag>] [--date <ISO-date>] [--json]` | Store a new durable memory on a hosted/shared server. Requires `JUMPYBRAIN_API_KEY`. Remote writes mark the server index stale until the next index run. |
 | `cat wrapup.md \| jumpybrain wrapup --root <memory-root> --title "..." [--topic "..."] [--limit <n>] [--tag <tag>] [--json]` | Write an end-of-session wrapup from stdin. If `--topic` is provided, jumpyBrain first recalls related memory and prints it before writing. |
 | `cat wrapup.md \| jumpybrain wrapup --target-url <url> --title "..." [--topic "..."] [--limit <n>] [--tag <tag>] [--json]` | Write an end-of-session wrapup to hosted/shared memory. Requires `JUMPYBRAIN_API_KEY`. |
@@ -524,6 +524,20 @@ Remote recipe commands also accept `--target-url <url>` where the underlying top
 `jumpybrain delete --root <root>|--target-url <origin> --id <mem_uuid> [--json]` previews permanent removal without writing. `jumpybrain run memory:delete` is the equivalent recipe. Read the title, relative file, advisory references and Content-Hash first. Apply with `--apply --if-match sha256:<hash>` to remove exactly that current document. Flags are strict; no path/glob/force/cascade or automatic retries. The device read-only policy blocks deletion invocations before credentials.
 
 Deletion is permanent: there is no Trash/Undo; recovery needs your own backup/Git. Missing/stale/duplicate IDs or unsafe file identity fail closed. Successful removal leaves surviving notes/links unchanged and reports pending/failed derived indexing separately. Run `jumpybrain index` on the same authorized root/target to reconcile retrieval; never repeat deletion to repair indexing.
+
+## Pages that share a title
+
+Two pages with the same title (case and spacing ignored) make `[[Title]]` unclear. jumpyBrain never merges them on its own; it offers to, and agents stop adding to the problem.
+
+- `jumpybrain merge-pages --root <root>|--target-url <origin> [--json]` lists every title that more than one page holds.
+- `jumpybrain merge-pages --title "Entrepreneur"` previews one merge: the surviving page, the pages that will be moved out, and how many other pages and boards will have links updated. Nothing is written.
+- Add `--apply` to merge. `--all --apply` merges every listed title. `--title` and `--all` cannot be combined, and `--apply` needs one of them. The device read-only policy allows only the list and the preview.
+
+The surviving page is the oldest one by `created_at` (undated pages count as newest; ties go by file path). Its text comes first, followed by the text of each other page under a `---` line; text already on the page is not repeated. Its frontmatter wins, keys only another page had are added, and tag-like lists are combined. References, Markdown links and boards that pointed at a moved page now point at the survivor. Moved pages are kept, unchanged, under `.trash/merged-pages/<time>/<original path>` in the brain folder; move a file back to restore it (there is no restore command). Pages without an `id` are never merged: add one (open the page once in the app) and rerun.
+
+Open editors save their pending changes first. If a page changes while the merge runs, the merge stops with a precondition error and nothing is lost; rerun it. The index is marked stale: run `jumpybrain index` for the same root/target.
+
+`remember --type page --title X` adds the body to an existing page titled X (after merging duplicates of X) and prints `Added to existing page with this title: <file>`; JSON reports `addedToExisting: true`. Other types always create a new memory.
 
 ## Unchanged updates
 

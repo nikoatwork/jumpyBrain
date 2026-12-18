@@ -8,6 +8,7 @@ import * as drawings from "./drawings/index.js";
 import { initializeMemoryRoot } from "../core/index.js";
 import { processMemory } from "./processing/index.js";
 import { ensureSavedMemoryIndexed } from "./creation.js";
+import { listSameTitlePageGroups, mergeSameTitlePages } from "./page-merge/index.js";
 
 import { listMemoryAttention, patchMemoryDocumentAttention } from "./attention.js";
 
@@ -34,20 +35,22 @@ const handlers: BackendHandlers = {
   listBoards: owned(boards.listBoards), readBoard: owned(boards.readBoard), saveBoard: owned(boards.saveBoard),
   deleteBoard: owned(boards.deleteBoard), getBoardStatus: owned(boards.getBoardStatus),
   saveDrawing: owned(drawings.saveDrawing),
+  listSameTitlePageGroups: owned(listSameTitlePageGroups), mergeSameTitlePages: owned(mergeSameTitlePages),
   initializeMemoryRoot: (context, options) => initializeMemoryRoot(context.root, { ...options, packageVersion: context.version }),
   migrateLogseq: (context, source, options) => migration.migrateLogseq(source, context.root, options),
   migrateObsidian: (context, source, options) => migration.migrateObsidian(source, context.root, options),
 };
 
-export function callBackend(root: string, method: string, args: unknown[], signal?: AbortSignal, version?: string, qmdBinary?: string | null): Promise<unknown> {
-  return qmdBinary === undefined ? callBackendInternal(root,method,args,signal,version) : withQmdBinary(qmdBinary, () => callBackendInternal(root,method,args,signal,version));
+type BeforeDocumentWrite = (id: string, ifMatch?: string) => Promise<void>;
+export function callBackend(root: string, method: string, args: unknown[], signal?: AbortSignal, version?: string, qmdBinary?: string | null, beforeDocumentWrite?: BeforeDocumentWrite): Promise<unknown> {
+  return qmdBinary === undefined ? callBackendInternal(root,method,args,signal,version,beforeDocumentWrite) : withQmdBinary(qmdBinary, () => callBackendInternal(root,method,args,signal,version,beforeDocumentWrite));
 }
 function dispatch<M extends BackendMethod>(context: BackendContext, method: M, args: unknown[]): Promise<BackendResult<M>> {
   // The only untrusted positional boundary: preserve domain validation instead of inventing a schema.
   return handlers[method](context, ...args as BackendArgs<M>);
 }
-async function callBackendInternal(root: string, method: string, args: unknown[], signal?: AbortSignal, version?: string): Promise<unknown> {
+async function callBackendInternal(root: string, method: string, args: unknown[], signal?: AbortSignal, version?: string, beforeDocumentWrite?: BeforeDocumentWrite): Promise<unknown> {
   if (!Array.isArray(args) || args.length > 8) throw Object.assign(new Error("Invalid backend arguments."), { code: "invalid_request" });
   if (!isBackendMethod(method)) throw Object.assign(new Error("Unknown backend operation."), { code: "method_not_found" });
-  return dispatch({ root, version }, method, backendHostArgs(method, args, signal));
+  return dispatch({ root, version }, method, backendHostArgs(method, args, signal, beforeDocumentWrite));
 }

@@ -88,14 +88,14 @@ test("capture coalesces concurrent creates and retries the identical body/key af
   assert.equal(requests[2].key, "attempt-2", "a completed note frees the next capture");
 });
 
-test("reference titles reject syntax/control characters and known ambiguity, not arbitrary HTML", () => {
+test("reference titles reject syntax/control characters, not shared titles or arbitrary HTML", () => {
   const { pageReferenceError } = runtime(["pageReferenceError"]);
   for (const title of [null, "", " spaced ", "Page#heading", "Page|alias", "Page/name", "Page\\name", "Page]]", "Page\nname", "Page\tname", "Page\u0000name"]) {
     assert.match(pageReferenceError({ referenceTitle: title, documentId: id }, []), /safe exact page title/);
   }
   const target = { referenceTitle: "Exact Page Name", documentId: id };
   assert.equal(pageReferenceError(target, [target]), "");
-  assert.match(pageReferenceError(target, [target, { referenceTitle: "exact page name", documentId: "another" }]), /share this title/);
+  assert.equal(pageReferenceError(target, [target, { referenceTitle: "exact page name", documentId: "another" }]), "", "a shared title is insertable; opening it offers to merge");
   assert.equal(pageReferenceError({ referenceTitle: '<img onerror="alert(1)">', documentId: id }, []), "", "safe text is inserted as text, never HTML");
 });
 

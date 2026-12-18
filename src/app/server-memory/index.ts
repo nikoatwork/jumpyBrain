@@ -2,7 +2,8 @@ import { findMemoryRoot, initializeMemoryRoot } from "../../core/memory-root/ind
 import { memoryStatus, graphMemory, indexMemory, overviewMemory, previewMemoryDocumentDeletion, deleteMemoryDocument, memoryDocumentBacklinks, readMemoryDocument, searchMemory, updateMemoryDocument } from "../local-memory/index.js";
 import { processMemory } from "../processing/index.js";
 import { rememberMemory, writeSessionWrapup, type WrapupDraft, type WrapupWriteResult } from "../writing/index.js";
-import { failedCreationIndex, failedCreationReplay } from "../writing/creation-outcome.js";
+import { failedCreationIndex, failedCreationReplay, pendingCreationIndex } from "../writing/creation-outcome.js";
+import { addToSameTitlePage } from "../page-merge/index.js";
 import { writeRemoteMemoryNote, writeRemoteSessionWrapup, type RemoteWrapupDraft } from "../writing/remote-writer.js";
 import type {
   ExecutionOptions,
@@ -38,6 +39,7 @@ export { recentServerMemory, type RemoteMemoryRecentNote, type RemoteMemoryRecen
 export { listServerMemoryFiles, type MemoryExplorerFile, type MemoryExplorerPacket } from "./folder-explorer.js";
 export { resolveServerMemoryTitle } from "./resolve-title.js";
 export { ensureServerMemoryTitle, isSafeReferencePageTitle, type EnsureServerMemoryTitleResult } from "./ensure-title.js";
+export { mergeServerMemoryPages, listServerMemorySameTitleGroups } from "./merge-pages.js";
 
 export { MemoryExecutionError, prewarmSmartSearch, retainWarmSmartSearch } from "../local-memory/index.js";
 
@@ -284,6 +286,8 @@ export async function writeServerMemoryWithIdempotency(options: {
   write:
     | { kind: "note"; draft: ServerMemoryNoteDraft; dailyDate?: unknown }
     | { kind: "wrapup"; draft: RemoteWrapupDraft };
+  /** Host seam: settle a live session before an existing page is extended or merged. */
+  beforeDocumentWrite?: (id: string, ifMatch?: string) => Promise<void>;
 }): Promise<IdempotencyResult<RemoteMemoryWritePacket>> {
   return withIdempotency({
     root: options.root,
@@ -293,7 +297,13 @@ export async function writeServerMemoryWithIdempotency(options: {
     body: options.body,
     onRecordFailure: saved => ({ ...saved, ...failedCreationReplay() }),
     create: async () => {
-      const writeResult = options.write.kind === "note"
+      const write = options.write;
+      // One title, one page: an explicit page draft for an existing title extends that page.
+      const existing = write.kind === "note" && write.dailyDate === undefined && write.draft.type === "page"
+        && typeof write.draft.title === "string" && write.draft.title.trim() && typeof write.draft.body === "string" && write.draft.body.trim()
+        ? await addToSameTitlePage(options.root, { title: write.draft.title, body: write.draft.body, tags: write.draft.tags, actor: write.draft.actor }, { beforeDocumentWrite: options.beforeDocumentWrite })
+        : undefined;
+      const writeResult = existing ? { ...existing, type: "page" as const, title: String(write.draft.title).trim(), ...pendingCreationIndex() } : options.write.kind === "note"
         ? await writeRemoteMemoryNote(options.root, await prepareServerNote(options.root, options.write.draft, options.write.dailyDate),
           options.write.dailyDate === undefined ? undefined : { heading: DAILY_NOTE_HEADING })
         : await writeRemoteSessionWrapup(options.root, options.write.draft);

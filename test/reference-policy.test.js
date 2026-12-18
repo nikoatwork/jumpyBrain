@@ -16,7 +16,7 @@ test("both reference pickers and scanner share exact title and canonical ID elig
     const result = { documentId: id, referenceTitle: title };
     assert.equal(referenceEligibility(result, [result]), null, title);
     assert.equal(referenceEligibility(result, [result, { ...result }]), null, "same ID is not an ambiguous title");
-    assert.equal(referenceEligibility(result, [{ documentId: otherId, referenceTitle: title.toUpperCase() }]), "visible_duplicate");
+    assert.equal(referenceEligibility(result, [{ documentId: otherId, referenceTitle: title.toUpperCase() }]), null, "a shared title is linkable; opening it offers a merge");
     for (const documentId of [null, undefined, "", "qmd-hit-id", "mem_invalid"]) {
       assert.equal(referenceEligibility({ ...result, documentId }, []), "missing_id");
     }

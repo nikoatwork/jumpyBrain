@@ -240,7 +240,7 @@ async function dispatchCli(args: ReturnType<typeof parseArgs>): Promise<void> {
 }
 
 function isMemoryCommand(command: string): command is MemoryCommand {
-  return ["status", "index", "tree", "overview", "search", "recall", "show", "delete", "expand", "update", "process", "remember", "wrapup"].includes(command);
+  return ["status", "index", "tree", "overview", "search", "recall", "show", "delete", "merge-pages", "expand", "update", "process", "remember", "wrapup"].includes(command);
 }
 
 function looksLikeMemoryDocumentUpdate(args: ReturnType<typeof parseArgs>): boolean {
