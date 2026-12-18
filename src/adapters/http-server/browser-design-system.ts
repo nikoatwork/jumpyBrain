@@ -86,6 +86,7 @@ export const designTokens = {
   "width-dialog-md": "600px",
   "width-dialog-lg": "760px",
   "measure": "760px",
+  "measure-writing": "896px",
   "measure-narrow": "560px",
   "viewport-gutter": "var(--space-8)",
   // Rows

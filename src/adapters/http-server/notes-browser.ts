@@ -99,7 +99,7 @@ ${noteOutlineStyles}
     main, body[data-view="graph"] main { flex: 1; height: auto; min-height: 0; }
     #note-panel { width: 100%; min-width: 0; overflow: auto; scrollbar-gutter: stable; scrollbar-color: var(--line-strong) transparent; scroll-padding-block: var(--space-8); }
     #note-layout { width: 100%; min-width: 0; }
-    .note-column { width: min(100%, var(--measure)); margin: 0 auto; padding: clamp(var(--space-8), 5vh, var(--space-12)) var(--space-10) max(160px, 30vh); }
+    .note-column { width: min(100%, var(--measure-writing)); margin: 0 auto; padding: clamp(var(--space-8), 5vh, var(--space-12)) var(--space-10) max(160px, 30vh); }
     /* Writing surface: content typography (--writing-* tokens), not the interface scale. */
     #note-title { margin: 0 0 var(--space-6); color: var(--ink); font: var(--weight-writing-title) var(--writing-title)/var(--leading-heading) var(--font-writing); letter-spacing: var(--tracking-tight); overflow-wrap: anywhere; }
     #note-name { display: block; width: 100%; height: auto; min-height: 1.25em; resize: none; overflow: hidden; margin: 0 0 var(--space-6); padding: 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); box-shadow: none; font: var(--weight-writing-title) var(--writing-title)/var(--leading-heading) var(--font-writing); letter-spacing: var(--tracking-tight); overflow-wrap: anywhere; }
