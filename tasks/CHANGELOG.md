@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-18 — v0.3.37 released
+
+- Published beta v0.3.37, the day's second release by owner override: agent body-only updates keep titles and metadata, default titles and the `ensure-titles` repair, and an explicit backend stop stays stopped. [Notes](done/releases/v0.3.37.md) · [Verification](done/releases/v0.3.37.qa.md)
+
 ## 2026-12-18 — Agent edits no longer remove page titles
 
 - `jumpybrain update` with body-only input (`show --json` `.body`, as Codex used it) rebuilt frontmatter from nothing and dropped `title`, `tags` and other metadata; that is how three of the owner's notes lost their names. Reproduced through the root backend and over `serve`; present since the first release, not introduced by v0.3.36. Body-only updates now keep all metadata, an omitted or blank title never removes one, and the CLI also protects updates sent to older servers. `remember` without `--title` derives a distinct title (heading, first words, dated fallback) and warns; `process --mode ensure-titles` previews and applies titles for existing titleless documents. [Cause, fix, verification and limits](done/2026-12-18_tasks-agent-page-titles.md)
