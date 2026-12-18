@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-18 — v0.3.36 released
+
+- Published beta v0.3.36 with the quit-trap fix (Quit anyway and recovered drafts), same-title page merging, no false rename conflict, the wider note column and the hosted security fixes. The first release run hit a pre-existing flaky backend stop test; the rerun passed and the flake has a follow-up task. [Notes](done/releases/v0.3.36.md) · [Verification](done/releases/v0.3.36.qa.md)
+
 ## 2026-12-18 — Quit and switching can no longer trap you
 
 - A linked page that could not be created (an ambiguous `[[title]]` or a failed request) made a saved note refuse navigation and the quit barrier, with no failed save logged. Reproduced through the Mac gateway in Chromium. That no longer blocks. Barrier refusals now name a reason code per tab. When Quit cannot confirm every save, the Mac app asks, and **Quit anyway** first writes unsaved text to `Recovered drafts` in app support, then offers it on the next launch. Verified with unit tests, a new Chromium smoke and the native unified desktop smoke. [Cause, design, verification and limits](done/2026-12-18_tasks-quit-trap-unsaved.md)
