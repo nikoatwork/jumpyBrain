@@ -7,3 +7,4 @@
 - Security, hosted brains: updated the WebSocket library to fix a flaw that could let someone without a key exhaust the server's memory (GHSA-37g9-w4hg-h9qr). Please update hosted servers.
 - Notes are wider: the text column on the note page grows from 680px to 816px in the Mac app and the browser.
 - Security, hosted brains: internal `/_backend/` routes now only answer the jumpyBrain CLI on the server itself. Admin keys can no longer reach them remotely.
+- Renaming a page no longer says your changes weren't saved when a name you type on the way matches another page. If you stop at another page's name, it now says **Another page has this name**.

@@ -41,6 +41,7 @@ After building, choose the scenario matching the change:
 | Two writers overlap: same position, same deleted text, replacement versus typing inside it, offline overlap, concurrent renames, per-edit request volume | `npx --package=playwright node scripts/collaboration-overlap-smoke.mjs` |
 | Accepted body edit loses confirmation; peer edits arrive; draft recovery/navigation | `npx --package=playwright node scripts/ux-uncertain-save-smoke.mjs --kind accepted-body --width 1280` |
 | Same uncertainty for a title, or a rejected body write | Same runner with `--kind accepted-title` or `--kind rejected-body`. Add `--width 390` for changed narrow controls; omit kind/width to run all six only when shared recovery behavior changes. |
+| Renaming a page: Enter/Tab, quick renames, typing through or stopping at another page's name, external removal | `npx --package=playwright node scripts/ux-title-rename-smoke.mjs` |
 | Initial live editing fails; saved note stays readable; retry/navigation | `npx --package=playwright node scripts/ux-editor-availability-smoke.mjs` |
 | Own versus peer notices, repeated updates or stale scope | `npx --package=playwright node scripts/ux-update-feedback-smoke.mjs` |
 | Agent finish/cancel feedback, or abandoned stream interruption | Select `scripts/ux-generation-feedback-smoke.mjs` or `scripts/ux-generation-interruption-smoke.mjs` through the same Playwright command. |

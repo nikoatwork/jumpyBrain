@@ -1832,7 +1832,8 @@ function syncEditorUi(editorState) {
     : editorState.liveStatus === "connecting" ? "Connecting…"
     : editorState.liveStatus === "readonly" ? editorState.dirty ? feedback : editorState.loaded ? (accessBlocked() ? "View only" : "Saved") : ""
     : editorState.liveStatus === "conflict" ? "Changes need review"
-    : editorState.liveStatus === "saving" && editorState.title !== editorState.savedTitle && !editorState.title.trim() ? "Enter a page name to save" : null;
+    : editorState.liveStatus === "saving" && editorState.title !== editorState.savedTitle && !editorState.title.trim() ? "Enter a page name to save"
+    : editorState.liveStatus === "saving" && editorState.saveErrorCode === "duplicate_title" ? "Another page has this name" : null;
   $("note-save-state").textContent = liveFeedback || feedback;
   $("note-external-state").textContent = editorState.externalStatus === "updated" ? "Updated elsewhere" : "";
   $("note-save-state").dataset.state = needsReview ? "review" : editorState.saveStatus;

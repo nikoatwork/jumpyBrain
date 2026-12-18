@@ -20,6 +20,8 @@ export interface CollaborationEditorState {
   dirty: boolean; canWrite: boolean; durableDraft: boolean; message?: string;
   historyNotice?: { sequence: number; text: string };
   recoveryDrafts: CollaborationDraft[];
+  /** The pending name is already used by another page. Validation, not a conflict. */
+  titleError?: "duplicate_title";
 }
 function confirmation() {
   let confirm!: () => void;
@@ -48,6 +50,8 @@ export function createCollaborationEditor(options: Options) {
   let recoveredUnconfirmed: CollaborationDraft["unconfirmed"] | undefined;
   let historyFlight: { id: string; acknowledged: boolean; promise?: Promise<void>; confirmed: Promise<void>; confirm(): void } | undefined;
   let draftTitle: string | undefined, titlePromise: Promise<void> | undefined, titleSubmitted: string | undefined;
+  // The trimmed name the backend last refused because another page uses it.
+  let rejectedTitle: string | undefined;
   let presenceTimer: ReturnType<typeof setTimeout> | undefined, lastPresence: string | undefined, lastPresenceAt = 0, presenceSequence = 0;
   let renderedPresence = "";
   let timer: ReturnType<typeof setTimeout> | undefined, queued: CollaborationSnapshot | undefined;
@@ -63,6 +67,11 @@ export function createCollaborationEditor(options: Options) {
   // is not a pending change, and is never replaced by its saved spelling.
   const titleDirty = () => draftTitle !== undefined && draftTitle !== baseline?.title && draftTitle.trim() !== baseline?.title;
   const blankTitle = () => titleDirty() && !draftTitle!.trim();
+  // Typing a new name publishes intermediate names, and one of them can match
+  // another page ("Project" on the way to "Project notes"). That refusal says
+  // nothing about the saved note: keep the name pending, publish the next one.
+  const titleTaken = () => titleDirty() && rejectedTitle !== undefined && draftTitle!.trim() === rejectedTitle;
+  const titleHeld = () => !bodyDirty() && (blankTitle() || titleTaken());
   const dirty = () => bodyDirty() || titleDirty();
   const cleanSource = () => Boolean(baseline && baseline.revision >= 0 && !dirty() && !conflict && !uncertain
     && !flight && !titlePromise && !historyFlight && !recoveredUnconfirmed && !deferredConfirmation && !reviewedPublication
@@ -88,6 +97,7 @@ export function createCollaborationEditor(options: Options) {
     state = {
       status: conflict ? "conflict" : openFailure ? "blocked" : client.state === "blocked" ? "blocked" : client.state === "connecting" || client.state === "ready" && !opened ? "connecting" : client.state !== "ready" ? "offline" : !canWrite() ? "readonly" : dirty() || flight || titlePromise || historyFlight ? "saving" : "saved",
       dirty: dirty() || Boolean(flight || titlePromise || historyFlight), canWrite: Boolean(opened && canWrite() && !conflict), durableDraft: durable, message, recoveryDrafts, historyNotice,
+      ...(!conflict && titleTaken() ? { titleError: "duplicate_title" as const } : {}),
     };
     options.onState?.(state);
     schedulePresence();
@@ -252,15 +262,18 @@ export function createCollaborationEditor(options: Options) {
     if (!bodyDirty() && titleDirty()) {
       // Clearing a name is ordinary intermediate input, not a canonical title
       // mutation. Retain it locally until the user supplies a replacement.
-      if (blankTitle()) { notify(); return; }
+      if (blankTitle() || titleTaken()) { notify(); return; }
       recoveredUnconfirmed = undefined;
-      titleSubmitted = draftTitle!; reviewedPublication = undefined;
+      const submitted = titleSubmitted = draftTitle!; reviewedPublication = undefined;
       const before = baseline;
       titlePromise = client.request("title", { documentId: options.documentId, clientId, epoch: before.epoch, baseRevision: before.revision, title: titleSubmitted, ...(reviewed ? {expectedContentHash:reviewed.contentHash} : {}) }).then((snapshot: unknown) => {
         if (!validSnapshot(snapshot)) throw new CollaborationError("protocol", "The backend returned an invalid document snapshot.");
         return accept(snapshot);
       }).catch((error: unknown) => {
         if (disposed) return;
+        // Validated against fresh canonical files and nothing was written. A
+        // reviewed restoration keeps the conservative review path below.
+        if (!reviewed && error instanceof CollaborationError && error.code === "duplicate_title") { rejectedTitle = submitted.trim(); return; }
         conflict = true; uncertain = error instanceof CollaborationError && ["unconfirmed", "offline", "closed"].includes(error.code);
         message = error instanceof Error ? error.message : "The title was not confirmed. Its draft is retained.";
       }).finally(() => { titlePromise = undefined; titleSubmitted = undefined; persist(); notify(); schedule(); });
@@ -294,7 +307,7 @@ export function createCollaborationEditor(options: Options) {
     });
     await current.confirmed;
   }
-  function schedule() { if (disposed || reconciling || timer || !dirty() || !bodyDirty() && blankTitle() || conflict || uncertain || flight || titlePromise || historyFlight || !opened || client.state !== "ready" || !canWrite()) return; timer = setTimeout(() => { void send(); }, 35); }
+  function schedule() { if (disposed || reconciling || timer || !dirty() || titleHeld() || conflict || uncertain || flight || titlePromise || historyFlight || !opened || client.state !== "ready" || !canWrite()) return; timer = setTimeout(() => { void send(); }, 35); }
   async function open() {
     const session = ++generation; opened = false; openFailure = undefined; notify();
     try {
@@ -468,9 +481,12 @@ export function createCollaborationEditor(options: Options) {
       if(reconciling)await snapshotQueue;
       if (!dirty() && !flight && !titlePromise && !historyFlight && !conflict && !uncertain) return true;
       if (!opened || client.state !== "ready" || conflict || uncertain) return false;
+      // An explicit save barrier (Enter, leaving the field, navigation) checks
+      // a refused name once more: the other page may have been renamed since.
+      rejectedTitle = undefined;
       for (let count = 0; count < 64 && (dirty() || flight || titlePromise || historyFlight); count++) {
         if (!canWrite() || conflict || uncertain || client.state !== "ready") return false;
-        if (flight) await flight.confirmed; else if (titlePromise) await titlePromise; else if (historyFlight) await historyFlight.confirmed; else if (!bodyDirty() && blankTitle()) return false; else await send();
+        if (flight) await flight.confirmed; else if (titlePromise) await titlePromise; else if (historyFlight) await historyFlight.confirmed; else if (titleHeld()) return false; else await send();
       }
       return !disposed && !dirty() && !flight && !titlePromise && !historyFlight && !conflict && !uncertain;
     },

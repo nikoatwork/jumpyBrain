@@ -68,7 +68,7 @@ export function createLiveEditorSession(options: Options): LiveEditorSession {
       return status === "saved" && !state.dirty ? "saved" : status === "conflict" || status === "blocked" ? "failed" : "saving";
     },
     get saveError() { return blocked?.message ?? (collaboration ? collaborationFeedback(collaboration.state) : ""); },
-    get saveErrorCode() { return blocked?.uncertain || collaboration?.state.status === "conflict" ? "precondition_failed" : ""; },
+    get saveErrorCode() { return blocked?.uncertain || collaboration?.state.status === "conflict" ? "precondition_failed" : blocked ? "" : collaboration?.state.titleError ?? ""; },
     get unconfirmedSave() { return state.dirty && ["offline", "conflict", "blocked"].includes(state.liveStatus!); },
     get loaded() { return loaded; }, get cancelled() { return cancelled; },
     get navigationPending() { return navigationPending; },

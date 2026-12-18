@@ -27,6 +27,14 @@ function fixture(t, options = {}) {
           operation: { revision: canonical.revision + 1, splices: frame.params.operations, operationId: frame.params.operationId, actor: JSON.stringify(["writer", "tab"]) } };
         result = canonical; log.push(canonical.operation);
       }
+      if (frame.method === "title") {
+        const title = frame.params.title.trim(), failure = options.rejectTitle?.(title);
+        if (failure) { queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: frame.id, ok: false, error: { code: failure, message: failure } }) })); return; }
+        const revision = canonical.revision + 1;
+        canonical = { ...canonical, revision, title, prefix: "---\ntitle: " + title + "\n---\n", contentHash: "title-" + revision,
+          operation: { revision, splices: [], operationId: "title-" + revision, actor: JSON.stringify(["writer", "tab"]) } };
+        result = canonical; log.push(canonical.operation);
+      }
       if (frame.method === "history.read") result = { documentId: "note", epoch: canonical.epoch, fromRevision: frame.params.fromRevision, toRevision: frame.params.toRevision,
         operations: log.filter(operation => operation.revision > frame.params.fromRevision && operation.revision <= frame.params.toRevision) };
       const reply = () => this.onmessage?.({ data: JSON.stringify({ id: frame.id, ok: true, result }) });
@@ -169,6 +177,45 @@ test("blank names and offline private drafts retain barriers; clean offline read
   h.session.inputTitle("Note"); assert.equal(await h.session.flush(), true);
   h.sockets[0].close(1012); assert.equal(h.session.state.liveStatus, "offline"); assert.equal(await h.session.flush(), true);
   h.input(); assert.equal(await h.session.flush(), false); assert.equal(h.session.state.unconfirmedSave, true);
+});
+
+test("a name another page uses while typing is validation, never a conflict", async t => {
+  // Typing "Project notes" publishes "Project" on the way; another page has it.
+  const taken = new Set(["project"]);
+  const h = fixture(t, { rejectTitle: title => taken.has(title.toLowerCase()) ? "duplicate_title" : undefined });
+  await h.session.connect(); await tick();
+  const titles = () => h.frames.filter(f => f.method === "title").map(f => f.params.title);
+  h.session.inputTitle("Project");
+  for (let i = 0; i < 5; i++) { await new Promise(resolve => setTimeout(resolve, 50)); await tick(); }
+  const view = h.session.state;
+  assert.deepEqual(titles(), ["Project"]);
+  assert.equal(view.liveStatus, "saving", "a refused intermediate name is not a conflict");
+  assert.equal(view.saveErrorCode, "duplicate_title");
+  assert.notEqual(view.saveStatus, "failed"); assert.equal(view.unconfirmedSave, false); assert.equal(view.saveError, "");
+  assert.equal(view.savedTitle, "Note"); assert.equal(view.title, "Project");
+  h.session.inputTitle("Project "); await new Promise(resolve => setTimeout(resolve, 80)); await tick();
+  assert.deepEqual(titles(), ["Project"], "the same refused name with trailing space is not resent in a loop");
+  h.input(" typed meanwhile"); assert.equal(await h.session.flush(), false, "body saves; the refused name keeps the barrier");
+  assert.equal(h.canonical.body, "Saved body typed meanwhile");
+  assert.equal(view.liveStatus, "saving"); assert.equal(view.saveErrorCode, "duplicate_title");
+  assert.deepEqual(titles(), ["Project", "Project "], "an explicit barrier rechecks the refused name once");
+  h.session.inputTitle("Project notes"); assert.equal(await h.session.flush(), true);
+  assert.equal(view.savedTitle, "Project notes"); assert.equal(view.liveStatus, "saved"); assert.equal(view.saveErrorCode, "");
+  // The other page was renamed: the same name is accepted on the next barrier.
+  h.session.inputTitle("Project"); await new Promise(resolve => setTimeout(resolve, 80)); await tick();
+  assert.equal(view.saveErrorCode, "duplicate_title");
+  taken.clear(); assert.equal(await h.session.flush(), true);
+  assert.equal(view.savedTitle, "Project"); assert.equal(view.liveStatus, "saved");
+});
+
+test("a refused rename that is not about the name still needs review", async t => {
+  for (const code of ["precondition_failed", "source_conflict", "title_conflict"]) await t.test(code, async t => {
+    const h = fixture(t, { rejectTitle: () => code });
+    await h.session.connect(); await tick();
+    h.session.inputTitle("Renamed"); assert.equal(await h.session.flush(), false);
+    assert.equal(h.session.state.liveStatus, "conflict"); assert.equal(h.session.state.saveErrorCode, "precondition_failed");
+    assert.equal(h.session.state.title, "Renamed", "the draft name is retained");
+  });
 });
 
 test("credential fencing retains the old private draft and prevents late receipts and retries", async t => {
