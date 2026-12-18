@@ -8,6 +8,30 @@ The root backend is the process that runs local searches, so it owns that root's
 
 Foreground serve claims the same root lease and publishes a private loopback control alias. Its identity names the compiled service runtime bootstrap, so a matching app/CLI can adopt that runtime regardless of the foreground command used to launch it. The detached daemon stops if its root disappears or ownership changes, and always ends its lifetime in a bounded process exit ([watchdog](../../server/server.docs.md#detached-owner-watchdog)), keeping disposable brains bounded while preserving normal window-independent lifetime.
 
+### Explicit stop stays stopped
+
+Concurrent first callers can each launch a daemon; only one wins the lease. A
+slow loser could reach the lease race after an explicit stop released it and
+become an owner nobody asked for (the 2026-12-18 [flaky stop test](../../../tasks/done/2026-12-18_tasks-backend-host-flaky-stop.md)).
+A private stop epoch prevents that without clocks:
+
+- `stopRootBackend` replaces the epoch (`stop-epoch.json`, a random id) right
+  before its authenticated stop request, so before the owner can release its lease.
+- `ensureRootBackend` reads the epoch before each launch and passes it to the
+  daemon (`JUMPYBRAIN_BACKEND_STOP_EPOCH`); the lease records it.
+- A daemon whose launch epoch no longer matches exits without serving, checked
+  before the lease race and again right after winning it.
+- `backendStatus` and `stopRootBackend` treat a lease without a matching
+  descriptor whose epoch was replaced as stopped: it is released without serving.
+- A caller still waiting when its launch is superseded launches once more per
+  epoch change, so a stop during startup does not turn into a timeout.
+
+Random ids instead of a counter mean concurrent stops need no read-modify-write.
+Foreground `serve` and older spawners pass no epoch and keep the plain lease
+race; older stoppers do not replace it. A crash, signal or watchdog stop is not
+an explicit stop and leaves the epoch unchanged, so restarts proceed. Unreadable
+stop state fails closed like other backend state.
+
 ## Non-responsibilities
 
 No CLI parsing, server route implementation, canonical memory policy, GUI lifetime or provider calls. By default a different-build live owner fails with update/stop guidance rather than spawning a competing writer.

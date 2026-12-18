@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import { acquireBackendLease, backendPaths, currentBackendIdentity, readBackendLease, releaseBackendLease, readBackendDescriptor, verifyBackendReady, processAlive, launchedNode } from "../dist/adapters/backend-host/index.js";
+import { acquireBackendLease, advanceStopEpoch, backendPaths, currentBackendIdentity, readBackendLease, readStopEpoch, releaseBackendLease, readBackendDescriptor, spawnRootBackend, verifyBackendReady, processAlive, launchedNode } from "../dist/adapters/backend-host/index.js";
 import { backendStatus, ensureRootBackend, stopRootBackend } from "../dist/app/backend-host/index.js";
 
 async function fixture(t) {
@@ -14,6 +14,9 @@ async function fixture(t) {
   t.after(async () => { await stopRootBackend(root).catch(() => {}); await rm(root, { recursive: true, force: true }); }); return root;
 }
 const identity = { executable: process.execPath, executableHash: "a".repeat(64), build: "test-fixture", version: "test" };
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+/** Real launches through the production spawner, recording the stop epoch each one carried. */
+const recordingSpawn = (launches, before = async () => {}) => async (root, id, launch) => { launches.push(launch); await before(root, launches.length); await spawnRootBackend(root, id, launch); };
 test("exclusive immutable leases unify aliases and never release another instance", async t => {
   const root = await fixture(t), alias = root + "-alias"; await symlink(root, alias); t.after(() => rm(alias));
   const lease = await acquireBackendLease(root, identity);
@@ -54,6 +57,58 @@ test("concurrent clients share one authenticated headless owner, explicit stop a
   assert.equal((await stopRootBackend(alias)).stopped, true); assert.equal((await backendStatus(root)).status, "stopped");
   const next = await ensureRootBackend(root); assert.notEqual(next.instanceId, first.instanceId);
   assert.equal(fileURLToPath(new URL("../dist/server/daemon.js", import.meta.url)), next.executable);
+});
+// Regression for the 2026-12-18 flake: of six concurrent first callers, a daemon
+// spawned before an explicit stop reached its lease race after the stop released
+// the lease and became an owner nobody asked for.
+test("a daemon launched before an explicit stop does not claim the brain after it", { timeout: 30000 }, async t => {
+  const root = await fixture(t), launches = [];
+  const owner = await ensureRootBackend(root, { spawn: recordingSpawn(launches) });
+  assert.equal(launches.length, 1);
+  assert.equal((await stopRootBackend(root)).stopped, true);
+  // Hold a launch from before the stop back until now: the slow sibling daemon.
+  const epoch = launches[0]?.stopEpoch, env = { ...process.env, JUMPYBRAIN_BACKEND_ROOT: root };
+  if (epoch) env.JUMPYBRAIN_BACKEND_STOP_EPOCH = epoch;
+  const straggler = spawn(process.execPath, [owner.executable], { env, stdio: ["ignore", "ignore", "pipe"] });
+  let errors = "", watching = true; straggler.stderr.on("data", chunk => { errors += chunk; });
+  const exited = new Promise(resolve => straggler.once("exit", code => resolve({ code })));
+  const claimed = (async () => { while (watching) { if (await readBackendDescriptor(root)) return { claimed: true }; await delay(25); } })();
+  const outcome = await Promise.race([exited, claimed]); watching = false;
+  assert.deepEqual(outcome, { code: 0 }, "the straggler must stand down, not serve: " + errors);
+  assert.match(errors, /superseded by an explicit stop/);
+  assert.equal(await readBackendLease(root), undefined);
+  assert.equal((await backendStatus(root)).status, "stopped");
+  const next = await ensureRootBackend(root); assert.notEqual(next.instanceId, owner.instanceId);
+});
+test("a superseded launch's lease reads as stopped and a waiting caller starts a fresh owner once it is gone", { timeout: 30000 }, async t => {
+  const root = await fixture(t), before = await readStopEpoch(root);
+  assert.equal(before, "none");
+  // This process stands in for a daemon that won the lease just before noticing the stop.
+  const stale = await acquireBackendLease(root, identity, undefined, { stopEpoch: before });
+  assert.notEqual(await advanceStopEpoch(root), before);
+  assert.equal((await stat((await backendPaths(root)).stopEpoch)).mode & 0o077, 0);
+  assert.equal((await backendStatus(root)).status, "stopped");
+  assert.deepEqual(await stopRootBackend(root), { stopped: false });
+  const launches = [], waiting = ensureRootBackend(root, { spawn: recordingSpawn(launches) });
+  await delay(300);
+  assert.equal(launches.length, 0, "no competing launch while the stale lease is still held");
+  await releaseBackendLease(root, stale.instanceId);
+  const owner = await waiting;
+  assert.equal(launches.length, 1); assert.notEqual(owner.instanceId, stale.instanceId);
+  assert.equal(owner.stopEpoch, await readStopEpoch(root));
+});
+test("a caller whose launch an explicit stop superseded launches once more instead of timing out", { timeout: 30000 }, async t => {
+  const root = await fixture(t), launches = [];
+  // A stop lands between this caller's decision to launch and its daemon's start.
+  const owner = await ensureRootBackend(root, { spawn: recordingSpawn(launches, async (selected, count) => { if (count === 1) await advanceStopEpoch(selected); }) });
+  assert.equal(launches.length, 2); assert.notEqual(launches[0].stopEpoch, launches[1].stopEpoch);
+  assert.equal(owner.stopEpoch, launches[1].stopEpoch);
+  assert.equal((await backendStatus(root)).status, "running");
+});
+test("unreadable stop state fails closed without launching", async t => {
+  const root = await fixture(t), paths = await backendPaths(root, true);
+  await writeFile(paths.stopEpoch, '{"epoch":7}', { mode: 0o600 });
+  await assert.rejects(ensureRootBackend(root, { identity, timeoutMs: 200, spawn: () => assert.fail("must not spawn through malformed stop state") }), { code: "backend_state_invalid" });
 });
 test("authenticated readiness refuses a foreign instance or root even at a registered address", async t => {
   const root = await fixture(t), lease = await acquireBackendLease(root, identity);

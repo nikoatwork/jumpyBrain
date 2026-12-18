@@ -2,6 +2,7 @@ import {
   type BackendDescriptor, type BackendIdentity, BackendHostError, backendPaths,
   currentBackendIdentity, readBackendDescriptor, readBackendLease, processAlive,
   spawnRootBackend, verifyBackendReady, acquireBackendLease, publishBackendDescriptor, releaseBackendLease,
+  readStopEpoch, advanceStopEpoch, supersededLaunch,
 } from "../../adapters/backend-host/index.js";
 import { pinBackendRuntime } from "../../adapters/backend-host/runtime-pins.js";
 export type { BackendDescriptor, BackendIdentity } from "../../adapters/backend-host/index.js";
@@ -23,7 +24,7 @@ export async function claimRootBackend(rootArgument: string, options: { executab
 }
 
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-export interface EnsureBackendOptions { timeoutMs?: number; signal?: AbortSignal; identity?: BackendIdentity; spawn?: (root: string, identity: BackendIdentity) => Promise<void>; upgradeOlder?: boolean; }
+export interface EnsureBackendOptions { timeoutMs?: number; signal?: AbortSignal; identity?: BackendIdentity; spawn?: (root: string, identity: BackendIdentity, launch: { stopEpoch: string }) => Promise<void>; upgradeOlder?: boolean; }
 function isOlderVersion(version: string, expected: string): boolean {
   const numeric = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
   if (!numeric.test(version) || !numeric.test(expected)) return false;
@@ -43,7 +44,10 @@ export async function ensureRootBackend(rootArg: string, options: EnsureBackendO
   const { root } = await backendPaths(rootArg, true);
   const identity = options.identity ?? await currentBackendIdentity();
   const timeout = options.timeoutMs ?? 20000, deadline = Date.now() + timeout;
-  let launched = false, upgraded = false;
+  // The stop epoch of this caller's latest launch. An explicit stop supersedes
+  // that launch (its daemon will not take ownership), so launch once more per
+  // change instead of waiting for a daemon that has stood down.
+  let launchedEpoch: string | undefined, upgraded = false;
   while (Date.now() < deadline) {
     if (options.signal?.aborted) throw new BackendHostError("backend_start_aborted", "Waiting for the backend was cancelled; its shared lifetime was not stopped.");
     const lease = await readBackendLease(root), descriptor = await readBackendDescriptor(root);
@@ -64,8 +68,9 @@ export async function ensureRootBackend(rootArg: string, options: EnsureBackendO
         }
         assertExpected(descriptor, identity); return descriptor;
       }
-    } else if ((!lease || !processAlive(lease.pid)) && !launched) {
-      await (options.spawn ?? spawnRootBackend)(root, identity); launched = true;
+    } else if (!lease || !processAlive(lease.pid)) {
+      const stopEpoch = await readStopEpoch(root);
+      if (stopEpoch !== launchedEpoch) { await (options.spawn ?? spawnRootBackend)(root, identity, { stopEpoch }); launchedEpoch = stopEpoch; }
     }
     await delay(25);
   }
@@ -82,7 +87,10 @@ export function sandboxHint(env: NodeJS.ProcessEnv = process.env): string {
 export type BackendStatus = { status: "stopped" | "starting" | "running" | "unavailable"; backend?: Omit<BackendDescriptor, "token">; };
 export async function backendStatus(root: string, includeStopped = false): Promise<BackendStatus> {
   const lease = await readBackendLease(root), descriptor = await readBackendDescriptor(root);
-  if (!lease || !processAlive(lease.pid)) {
+  const unmatched = !descriptor || descriptor.instanceId !== lease?.instanceId;
+  // A launch that an explicit stop superseded holds its lease only until it
+  // stands down; it never serves, so the brain counts as stopped.
+  if (!lease || !processAlive(lease.pid) || (unmatched && await supersededLaunch(root, lease))) {
     if (includeStopped && descriptor) { const { token: _secret, ...backend } = descriptor; return { status: "stopped", backend }; }
     return { status: "stopped" };
   }
@@ -97,6 +105,7 @@ export async function stopRootBackend(root: string, options: StopBackendOptions 
   cancelled();
   const lease = await readBackendLease(root), descriptor = await readBackendDescriptor(root);
   if (!lease || !processAlive(lease.pid)) return { stopped: false };
+  if ((!descriptor || descriptor.instanceId !== lease.instanceId) && await supersededLaunch(root, lease)) return { stopped: false };
   if (options.expectedInstanceId && (lease.instanceId !== options.expectedInstanceId || descriptor?.instanceId !== options.expectedInstanceId)) return { stopped: false };
   if (!descriptor || descriptor.instanceId !== lease.instanceId)
     throw new BackendHostError("backend_identity_mismatch", "A registered live owner could not be authenticated; no process was stopped.");
@@ -105,6 +114,9 @@ export async function stopRootBackend(root: string, options: StopBackendOptions 
     throw new BackendHostError("backend_identity_mismatch", "A registered live owner could not be authenticated; no process was stopped.");
   if (ready) {
     cancelled();
+    // Before the drain can release the lease: a daemon launched earlier must
+    // not claim the brain after this stop (it compares this epoch on start).
+    await advanceStopEpoch(root);
     let response: Response | undefined;
     try {
       response = await fetch(descriptor.url + "/_backend/stop", { method: "POST", headers: { Authorization: "Bearer " + descriptor.token }, signal: AbortSignal.any([AbortSignal.timeout(Math.min(5000, Math.max(1, deadline - Date.now()))), ...(options.signal ? [options.signal] : [])]), redirect: "manual" });

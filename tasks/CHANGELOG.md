@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-18 — An explicit backend stop stays stopped
+
+- The flaky backend stop test was a real race: of several daemons launched by concurrent first callers, a slow one could claim the brain after `jumpybrain backend stop` (or an app quit/update drain) had released it. Reproduced under load: 7 of 40 runs of the test failed before the fix, 0 of 85 after. A private stop epoch, replaced by every explicit stop and carried by each launch, makes such a daemon stand down; status reports its brief lease as stopped, and a caller waiting across a stop launches again. [Cause, fix, verification and limits](done/2026-12-18_tasks-backend-host-flaky-stop.md)
+
 ## 2026-12-18 — v0.3.36 released
 
 - Published beta v0.3.36 with the quit-trap fix (Quit anyway and recovered drafts), same-title page merging, no false rename conflict, the wider note column and the hosted security fixes. The first release run hit a pre-existing flaky backend stop test; the rerun passed and the flake has a follow-up task. [Notes](done/releases/v0.3.36.md) · [Verification](done/releases/v0.3.36.qa.md)

@@ -40,6 +40,7 @@ have kept it alive. `BACKEND_DAEMON_TIMINGS` bound the rest:
 | State | Action |
 | --- | --- |
 | Lost the startup race | Exit at once (no lease, nothing served). |
+| Launched before an explicit stop (its launch stop epoch was replaced) | Exit without serving: checked before the lease race and again right after winning it, then the lease is released. Until then status reports that lease as stopped. See [stop epoch](../app/backend-host/backend-host.docs.md#explicit-stop-stays-stopped). |
 | Lease won, not ready within `startupMs` (30 s) of winning it | Stop; forced exit after `graceMs` while no descriptor names it (no client work can be in flight), otherwise after `drainMs`. |
 | Ready: lease absent or naming another owner/PID, or the root is gone | Stop at the next `checkMs` (1 s) check. |
 | Ready: listener closed, lease unreadable, or a check that does not finish | Stop after `graceMs` (5 s) of consecutive such ticks. A healthy result resets it; an event-loop stall yields one late tick, not a stop. The connection descriptor is not checked: a tampered one fails closed for clients rather than making the owner restart over it. |

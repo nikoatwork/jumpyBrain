@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAccessStore } from "../adapters/access-control/index.js";
-import { acquireBackendLease, backendPaths, currentBackendIdentity, publishBackendDescriptor, releaseBackendLease, readBackendLease } from "../adapters/backend-host/index.js";
+import { acquireBackendLease, backendPaths, currentBackendIdentity, publishBackendDescriptor, releaseBackendLease, readBackendLease, readStopEpoch, validStopEpoch } from "../adapters/backend-host/index.js";
 import { pinBackendRuntime } from "../adapters/backend-host/runtime-pins.js";
 import { startJumpyBrainHttpServer } from "./index.js";
 
@@ -28,8 +28,24 @@ export async function runBackendDaemon(rootArgument: string, options: BackendDae
   const { root } = await backendPaths(rootArgument, true);
   const identity = await currentBackendIdentity();
   if (process.env.JUMPYBRAIN_BACKEND_GENERATION && process.env.JUMPYBRAIN_BACKEND_GENERATION !== identity.runtimeGeneration) throw new Error("Runtime changed before launch; retry from the installed runtime.");
-  const lease = await acquireBackendLease(root, identity);
+  // A spawner records the stop epoch it observed. If an explicit stop has
+  // replaced it since, this launch predates that stop: stand down instead of
+  // becoming an owner nobody asked for. Foreground hosts and older spawners
+  // pass no epoch and keep the plain lease race.
+  const stopEpoch = process.env.JUMPYBRAIN_BACKEND_STOP_EPOCH;
+  if (stopEpoch !== undefined && !validStopEpoch(stopEpoch)) throw new Error("Backend launch stop epoch is malformed.");
+  const superseded = async () => stopEpoch !== undefined && await readStopEpoch(root) !== stopEpoch;
+  const standDown = () => console.error("Backend launch was superseded by an explicit stop; exiting without serving.");
+  if (await superseded()) { standDown(); return; }
+  const lease = await acquireBackendLease(root, identity, undefined, { stopEpoch });
   if (!lease) return;
+  // Recheck after winning: a stop that released the previous owner between the
+  // check above and the lease link makes this lease stale. Its lease records the
+  // epoch, so status already reports such a lease as stopped until it is gone.
+  let stale: boolean;
+  try { stale = await superseded(); }
+  catch (error) { await releaseBackendLease(root, lease.instanceId); throw error; }
+  if (stale) { standDown(); await releaseBackendLease(root, lease.instanceId); return; }
   // From here this process may own the root, so every path ends within a bound.
   // Unref'd: a forced exit is only a backstop and never extends the lifetime.
   let forced: ReturnType<typeof setTimeout> | undefined;

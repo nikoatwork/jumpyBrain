@@ -6,7 +6,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export interface BackendIdentity { executable: string; executableHash: string; build: string; version: string; runtimeGeneration?: string; }
-export interface BackendLease extends BackendIdentity { protocol: 2; rootId: string; pid: number; instanceId: string; startedAt: string; }
+/**
+ * `stopEpoch` is present only on detached daemons launched by a stop-epoch-aware
+ * spawner: the stop epoch observed when that launch was requested.
+ */
+export interface BackendLease extends BackendIdentity { protocol: 2; rootId: string; pid: number; instanceId: string; startedAt: string; stopEpoch?: string; }
 export interface BackendDescriptor extends BackendLease { root: string; url: string; token: string; }
 export class BackendHostError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = "BackendHostError"; }
@@ -26,7 +30,7 @@ export async function backendPaths(rootArg: string, create = false) {
   if (!rootStat.isDirectory()) throw new BackendHostError("invalid_root", "A memory directory is required.");
   const support = path.join(root, ".jumpybrain"), directory = path.join(support, "backend");
   await checkDirectory(support, create); await checkDirectory(directory, create);
-  return { root, directory, lease: path.join(directory, "owner.json"), descriptor: path.join(directory, "connection.json"), log: path.join(directory, "backend.log") };
+  return { root, directory, lease: path.join(directory, "owner.json"), descriptor: path.join(directory, "connection.json"), log: path.join(directory, "backend.log"), stopEpoch: path.join(directory, "stop-epoch.json") };
 }
 export async function readPrivateJson(file: string): Promise<unknown | undefined> {
   try {
@@ -41,7 +45,37 @@ function validLease(value: unknown): value is BackendLease {
   return !!item && item.protocol === 2 && /^[a-f0-9]{64}$/.test(item.rootId) && Number.isSafeInteger(item.pid) && item.pid > 0
     && /^[a-f0-9-]{36}$/.test(item.instanceId) && typeof item.executable === "string" && path.isAbsolute(item.executable)
     && /^[a-f0-9]{64}$/.test(item.executableHash) && typeof item.build === "string" && item.build.length > 0 && item.build.length < 200
-    && typeof item.version === "string" && item.version.length > 0 && item.version.length < 100 && Number.isFinite(Date.parse(item.startedAt));
+    && typeof item.version === "string" && item.version.length > 0 && item.version.length < 100 && Number.isFinite(Date.parse(item.startedAt))
+    && (item.stopEpoch === undefined || validStopEpoch(item.stopEpoch));
+}
+/**
+ * Stop epoch: an opaque id that every explicit, authenticated stop replaces
+ * before it asks the owner to drain. `none` means no stop was ever recorded.
+ * A detached launch carries the epoch its spawner observed; once the epoch
+ * differs, that launch predates a stop and must not take ownership. Ids are
+ * random rather than counted, so concurrent stops need no read-modify-write:
+ * any replacement after a launch observed the epoch supersedes that launch.
+ */
+export const NO_STOP_EPOCH = "none";
+export const validStopEpoch = (value: unknown): value is string => typeof value === "string" && (value === NO_STOP_EPOCH || /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value));
+export async function readStopEpoch(root: string): Promise<string> {
+  const value = await readPrivateJson((await backendPaths(root)).stopEpoch) as { epoch?: unknown } | undefined;
+  if (value === undefined) return NO_STOP_EPOCH;
+  if (!value || !validStopEpoch(value.epoch) || value.epoch === NO_STOP_EPOCH) throw new BackendHostError("backend_state_invalid", "Backend stop state is invalid; inspect it before recovery.");
+  return value.epoch;
+}
+/** Record a new explicit stop: fully written private file, then an atomic rename. */
+export async function advanceStopEpoch(root: string): Promise<string> {
+  const paths = await backendPaths(root, true), epoch = randomUUID();
+  const temporary = path.join(paths.directory, "stop-epoch." + epoch + ".tmp");
+  await privateJson(temporary, { epoch });
+  try { await rename(temporary, paths.stopEpoch); await syncDirectory(paths.directory); }
+  finally { await unlink(temporary).catch(() => {}); }
+  return epoch;
+}
+/** A lease taken by a launch that an explicit stop has since superseded; its daemon releases it without serving. */
+export async function supersededLaunch(root: string, lease: BackendLease): Promise<boolean> {
+  return lease.stopEpoch !== undefined && lease.stopEpoch !== await readStopEpoch(root);
 }
 export async function readBackendLease(root: string): Promise<BackendLease | undefined> {
   const paths = await backendPaths(root), value = await readPrivateJson(paths.lease);
@@ -82,9 +116,10 @@ export async function currentBackendIdentity(executableArgument?: string): Promi
   return { executable, executableHash, version: info.version, build: info.build, runtimeGeneration };
 }
 /** Fully write a candidate, then hard-link it exclusively: no empty lock window. */
-export async function acquireBackendLease(root: string, identity: BackendIdentity, instanceId = randomUUID()): Promise<BackendLease | undefined> {
+export async function acquireBackendLease(root: string, identity: BackendIdentity, instanceId = randomUUID(), launch: { stopEpoch?: string } = {}): Promise<BackendLease | undefined> {
   const paths = await backendPaths(root, true);
-  const lease: BackendLease = { ...identity, protocol: 2, rootId: rootIdentity(paths.root), pid: process.pid, instanceId, startedAt: new Date().toISOString() };
+  if (launch.stopEpoch !== undefined && !validStopEpoch(launch.stopEpoch)) throw new BackendHostError("backend_state_invalid", "Backend launch stop epoch is malformed.");
+  const lease: BackendLease = { ...identity, protocol: 2, rootId: rootIdentity(paths.root), pid: process.pid, instanceId, startedAt: new Date().toISOString(), ...(launch.stopEpoch !== undefined ? { stopEpoch: launch.stopEpoch } : {}) };
   const candidate = path.join(paths.directory, "owner." + instanceId + ".candidate");
   await privateJson(candidate, lease);
   try {
@@ -161,14 +196,17 @@ export function launchedNode(execPath = process.execPath, argv0 = process.argv0,
   if (!path.isAbsolute(argv0) || argv0 === execPath) return execPath;
   try { return resolve(argv0) === resolve(execPath) ? argv0 : execPath; } catch { return execPath; }
 }
-export async function spawnRootBackend(root: string, identity: BackendIdentity): Promise<void> {
+/** `launch.stopEpoch` is the stop epoch observed before deciding to launch; the daemon refuses ownership once it changes. */
+export async function spawnRootBackend(root: string, identity: BackendIdentity, launch: { stopEpoch?: string } = {}): Promise<void> {
   const paths = await backendPaths(root, true);
   const stat = await lstat(paths.log).catch(error => { if (error.code === "ENOENT") return undefined; throw error; });
   if (stat && (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0)) throw new BackendHostError("backend_state_unsafe", "Backend log destination is unsafe.");
   const log = await open(paths.log, stat && stat.size > 256 * 1024 ? "w" : "a", 0o600);
   try {
+    // Never inherit a stop epoch from this process's own environment.
+    const { JUMPYBRAIN_BACKEND_STOP_EPOCH: _inherited, ...inherited } = process.env;
     const child = spawn(launchedNode(), [identity.executable], {
-      env: { ...process.env, JUMPYBRAIN_BACKEND_ROOT: paths.root, JUMPYBRAIN_BACKEND_GENERATION: identity.runtimeGeneration }, detached: true,
+      env: { ...inherited, JUMPYBRAIN_BACKEND_ROOT: paths.root, JUMPYBRAIN_BACKEND_GENERATION: identity.runtimeGeneration, ...(launch.stopEpoch !== undefined ? { JUMPYBRAIN_BACKEND_STOP_EPOCH: launch.stopEpoch } : {}) }, detached: true,
       stdio: ["ignore", log.fd, log.fd],
     });
     await new Promise<void>((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
