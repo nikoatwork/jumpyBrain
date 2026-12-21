@@ -26,6 +26,8 @@ import { serializeBudgetedPacket, validatePacketMaxBytes } from "../../core/seri
 import type { RemoteIndexRunner } from "../../app/server-memory/auto-index.js";
 import { graphPageHtml } from "./graph-page.js";
 import { adminPageHtml, invitePageHtml } from "./admin-page.js";
+import { adminClaudePageHtml, claudePageHtml } from "./claude-setup-page.js";
+import { brainAddress } from "../mcp/index.js";
 import { brainFaviconSvg } from "./favicon.js";
 import type { MemoryGraphEdgeKind } from "../../types.js";
 
@@ -39,7 +41,13 @@ interface JsonError {
 
 export const RESPONSE_ERROR_CODE = Symbol("jumpybrain.responseErrorCode");
 
-export async function routeRequest(context: { principal?: Principal; collaboration?: CollaborationHub; drawings?: DrawingHub; request: IncomingMessage; response: ServerResponse; root: string; basePath?: string; apiKeys: string[]; enqueueWrite: <T>(operation: () => Promise<T>) => Promise<T>; indexRunner: RemoteIndexRunner; logger: FileLogger; signal?: AbortSignal; searchTimeoutMs?: number; feedback?: (request: IncomingMessage, response: ServerResponse) => Promise<void>; onMemoryWrite?: () => void; onMemoryActivity?: () => void; maintenance?: () => { enabled: boolean; indexing: boolean; failed: boolean } }): Promise<void> {
+/** Standalone pages served at the brain's own address (root or path-prefixed); see admin.docs.md. */
+const STANDALONE_PAGES = new Map<string, (nonce: string, options: { basePath: string; address?: string }) => string>([
+  ["/admin", adminPageHtml], ["/invite", invitePageHtml], ["/admin/claude", adminClaudePageHtml], ["/claude", claudePageHtml],
+]);
+export const STANDALONE_PAGE_PATHS: readonly string[] = [...STANDALONE_PAGES.keys()];
+
+export async function routeRequest(context: { principal?: Principal; collaboration?: CollaborationHub; drawings?: DrawingHub; request: IncomingMessage; response: ServerResponse; root: string; basePath?: string; publicBaseUrl?: string; apiKeys: string[]; enqueueWrite: <T>(operation: () => Promise<T>) => Promise<T>; indexRunner: RemoteIndexRunner; logger: FileLogger; signal?: AbortSignal; searchTimeoutMs?: number; feedback?: (request: IncomingMessage, response: ServerResponse) => Promise<void>; onMemoryWrite?: () => void; onMemoryActivity?: () => void; maintenance?: () => { enabled: boolean; indexing: boolean; failed: boolean } }): Promise<void> {
   const { request, response, root, apiKeys, enqueueWrite, indexRunner, logger, signal, searchTimeoutMs } = context;
   const url = new URL(request.url ?? "/", "http://localhost");
 
@@ -85,11 +93,14 @@ export async function routeRequest(context: { principal?: Principal; collaborati
     return;
   }
 
-  // Public, content-free pages like the shell: their data needs an admin session or an invite code.
-  if (url.pathname === "/admin" || url.pathname === "/invite") {
+  // Public, content-free pages like the shell: their data needs a signed-in session or an invite code.
+  const standalonePage = STANDALONE_PAGES.get(url.pathname);
+  if (standalonePage) {
     if (request.method !== "GET") { writeJson(response, 405, errorResponse("method_not_allowed", `Use GET for ${url.pathname}.`)); return; }
     const nonce = randomBytes(16).toString("base64url");
-    const html = (url.pathname === "/admin" ? adminPageHtml : invitePageHtml)(nonce, { basePath: context.basePath ?? "" });
+    const basePath = context.basePath ?? "";
+    // The Claude pages name the configured public address when there is one (the address MCP sign-in uses).
+    const html = standalonePage(nonce, { basePath, ...(context.publicBaseUrl ? { address: brainAddress(request, { basePath, publicBaseUrl: context.publicBaseUrl }) } : {}) });
     writeHtml(response, 200, html, {
       "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       "referrer-policy": "no-referrer",

@@ -20,7 +20,7 @@ The same experience, shared: people write and explore knowledge, and their agent
 
 Think of this as an **agent-first Notion** for shared knowledge. Humans and streaming agents can edit the same canonical Markdown live through a shared local or VPS backend. The product stays focused on durable team context, notes and recall; Notion feature parity and a general-purpose project-management suite remain outside its scope.
 
-Local and shared deployment are equally central, not separate products: the same memory app runs on one machine or against a server-local Markdown root on a self-hosted VPS. Remote agents use the CLI transport; a shared server is not an implicit sync system for personal brains.
+Local and shared deployment are equally central, not separate products: the same memory app runs on one machine or against a server-local Markdown root on a self-hosted VPS. Remote agents use the CLI transport, and Claude can also connect to a hosted brain through its `/mcp` endpoint; a shared server is not an implicit sync system for personal brains.
 
 ## Product principles
 
@@ -28,7 +28,7 @@ Local and shared deployment are equally central, not separate products: the same
 - **Semantic and exact.** Find paraphrases while preserving identifiers, names, quotations, and exact-title navigation.
 - **Time is meaning, not just sorting.** Distinguish when something happened or was true from when a note was written or edited. Answer current-state and historical questions without treating “newest” as “correct.” Present chronological evidence when the question calls for it.
 - **Compression with a route back.** Concise topical pages help agents orient quickly; dated source evidence and provenance remain available. Synthesis must preserve uncertainty, changes, and disagreements rather than overwrite history.
-- **Agent-independent.** Keep the CLI the supported local/remote agent interface; integrations should remain thin. The ambition covers all kinds of agents, not only coding assistants.
+- **Agent-independent.** Keep the CLI the general supported local/remote agent interface; integrations, such as the hosted `/mcp` endpoint for Claude, should remain thin and reuse the same operations. The ambition covers all kinds of agents, not only coding assistants.
 - **One small app.** Reuse the same local engine on a VPS. Prefer bounded, deterministic mechanisms and existing backend capabilities over mandatory model orchestration or additional infrastructure.
 - **Owned and inspectable.** Markdown is canonical for memory content. Optional board organization is canonical JSON in the same brain, one file per board; it references note IDs without duplicating content. Indexes, embeddings, and retrieval state are rebuildable. Users can inspect, edit, back up, move, and version their memory.
 - **Explicit and trustworthy.** Recall is visible by default, not automatic whole-memory prompt injection. Global/team/remote writes require explicit authorization. Report stale indexes and degraded retrieval rather than implying complete knowledge.

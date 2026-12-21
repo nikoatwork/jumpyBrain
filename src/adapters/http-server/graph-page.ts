@@ -625,7 +625,7 @@ $("graph-index-state").addEventListener("click", () => browserCommands.execute("
 for (const dialog of [connectionDialog, $("feedback-dialog")]) dialog.addEventListener("toggle", () => { if (dialog.open) searchMaintenance.suspend(); else searchMaintenance.resume(); });
 if (!companionMode) {
   (async () => {
-    let inviteProblem = "", signedInAs = null;
+    let inviteProblem = "", signedInAs = null, invited = false;
     if (inviteCode) {
       // An invite never silently replaces who this browser is signed in as: a link opened from
       // elsewhere could otherwise switch an existing session to another key.
@@ -640,6 +640,7 @@ if (!companionMode) {
           hostedPrincipal = (await response.json()).principal || null; hostedPrincipalId = hostedPrincipal?.id || null;
           apiKeyInput.value = ""; activeApiKey = "browser-session";
           hostedIdentityChannel?.postMessage({principalId: hostedPrincipalId, principal: hostedPrincipal});
+          invited = true;
         } else if (response.status === 409) signedInAs = {name: ""};
         else inviteProblem = response.status === 410 ? "used" : "failed";
       } catch { inviteProblem = "offline"; }
@@ -653,6 +654,8 @@ if (!companionMode) {
     } catch { /* The connection dialog remains available offline. */ }
     showPage(initialEntry.url); renderConnection();
     if (inviteProblem) showInviteProblem(inviteProblem);
+    // The invite is done: one way on to using this brain from Claude.
+    else if (invited && connectionStatus === "connected") systemMessages.dispatch({ source: "invite", text: "Signed in" + (hostedPrincipal?.name ? " as “" + hostedPrincipal.name + "”" : "") + ".", severity: "success", revision: "invite-done", duration: 12000, action: { label: "Connect Claude", run: () => { location.href = appUrl("/claude"); } } });
     else if (signedInAs) systemMessages.dispatch({ source: "invite", text: "This browser is already signed in" + (hostedPrincipal?.name || signedInAs.name ? " as “" + (hostedPrincipal?.name || signedInAs.name) + "”" : "") + ", so the invite link was not used. To use it instead, sign out first, then open the link again.", severity: "info", revision: "invite", duration: 12000 });
   })();
   // An invite link opened in a tab already showing this brain changes only the fragment: reload to use it.

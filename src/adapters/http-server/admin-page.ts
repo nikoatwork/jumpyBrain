@@ -14,7 +14,8 @@ import { appUrlScript, browserBasePath } from "./browser-app-url.js";
 export const MAC_INSTALL_COMMAND = "curl -fsSL https://raw.githubusercontent.com/nikoatwork/jumpyBrain/master/install.sh | bash -s -- --with-app";
 const moreIcon = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
 
-function shell(nonce: string, basePath: string, title: string, styles: string, body: string, script: string, headerExtra = ""): string {
+/** The standalone page frame shared with the Claude setup pages: tokens, primitives, brand header, nonce CSP-safe scripts. */
+export function standalonePageShell(nonce: string, basePath: string, title: string, styles: string, body: string, script: string, headerExtra = ""): string {
   if (!/^[A-Za-z0-9_-]+$/.test(nonce)) throw new Error("page nonce must be base64url-safe");
   const base = browserBasePath(basePath);
   return `<!doctype html>
@@ -74,6 +75,7 @@ const adminStyles = String.raw`
   .admin-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
   .eyebrow { margin: 0 0 var(--space-1); color: var(--ink-soft); font-size: var(--text-ui); }
   .admin-head .muted { font-size: var(--text-ui); }
+  .admin-meta { display: inline-flex; align-items: baseline; gap: var(--space-2); }
   .gate { margin-top: var(--space-6); max-width: var(--width-dialog-sm); }
   .gate form { display: flex; gap: var(--space-2); }
   .gate input { flex: 1 1 auto; min-width: 0; }
@@ -122,7 +124,7 @@ const adminStyles = String.raw`
 const adminBody = String.raw`
 <main class="admin">
   <p class="eyebrow">Admin</p>
-  <div class="admin-head"><h1 id="brain"></h1><span id="you" class="muted"></span></div>
+  <div class="admin-head"><h1 id="brain"></h1><span class="admin-meta"><span id="you" class="muted"></span><a id="claude-setup" class="quiet-button quiet-button--plain button--sm" hidden>Connect Claude</a></span></div>
   <section id="signin" class="gate" hidden>
     <form id="signin-form">
       <input id="signin-key" type="password" autocomplete="current-password" placeholder="Admin key" aria-label="Admin key" />
@@ -383,7 +385,9 @@ function row(person, you) {
   if (person.invite && link) list.append(menuItem("Copy invite link", async () => showInvite(person, link.link, link.expiresAt, await copyText(link.link))));
   list.append(menuItem(person.invite ? "New invite link" : "Invite link", () => newLink(person)));
   if (person.invite) list.append(menuItem("Cancel invite", () => cancelInvite(person)));
-  if (person.devices.length) list.append(menuItem("Sign out " + (person.devices.length === 1 ? "1 device" : person.devices.length + " devices"), () => signOut(person)));
+  // Devices are browsers and Mac apps plus connected Claude apps (older servers report no claudeApps).
+  const signedIn = person.devices.length + (Number.isSafeInteger(person.claudeApps) && person.claudeApps > 0 ? person.claudeApps : 0);
+  if (signedIn) list.append(menuItem("Sign out " + (signedIn === 1 ? "1 device" : signedIn + " devices"), () => signOut(person)));
   const separator = () => { const line = document.createElement("hr"); line.className = "menu-separator"; return line; };
   list.append(separator());
   if (keys.has(person.id)) list.append(menuItem("Copy API key", () => showKey(person, keys.get(person.id))));
@@ -449,11 +453,11 @@ async function cancelInvite(person) {
   await mutate(async () => { await api("/access/" + person.id + "/invites", { method: "DELETE" }); links.delete(person.id); }, "Invite cancelled");
 }
 async function signOut(person) {
-  if (!(await confirmAction("Sign out " + person.name + "?", "Browsers and the Mac app sign out, open invites stop. The API key keeps working.", "Sign out", true))) return;
+  if (!(await confirmAction("Sign out " + person.name + "?", "Browsers and the Mac app sign out, Claude apps disconnect, open invites stop. The API key keeps working.", "Sign out", true))) return;
   await mutate(() => api("/access/" + person.id + "/sessions", { method: "DELETE" }), "Signed out");
 }
 async function replaceKey(person) {
-  if (!(await confirmAction("Replace API key?", "The old key stops working now. Signed-in browsers and the Mac app stay signed in.", "Replace", true))) return;
+  if (!(await confirmAction("Replace API key?", "The old key stops working now and Claude apps disconnect. Signed-in browsers and the Mac app stay signed in.", "Replace", true))) return;
   await mutate(async () => { const fresh = still(), result = await api("/access/" + person.id + "/key", { method: "POST" }); if (!fresh()) return; keys.set(person.id, result.token); showKey(person, result.token); });
 }
 async function remove(person) {
@@ -477,7 +481,12 @@ $("key-dialog").addEventListener("close", () => { $("key-value").value = ""; });
 document.addEventListener("click", (event) => { for (const menu of document.querySelectorAll(".person-menu[open]")) if (!menu.contains(event.target)) menu.open = false; });
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") for (const menu of document.querySelectorAll(".person-menu[open]")) { menu.open = false; menu.querySelector("summary").focus(); } });
 
-function view(name) { for (const id of ["signin", "denied", "manage"]) $(id).hidden = id !== name; }
+function view(name) {
+  for (const id of ["signin", "denied", "manage"]) $(id).hidden = id !== name;
+  // One quiet way to the Claude setup page; the Mac app's gateway does not serve it.
+  $("claude-setup").hidden = Boolean(companion) || name !== "manage";
+  if (!companion) $("claude-setup").href = appUrl("/admin/claude");
+}
 // Links and keys shown this visit belong to the admin who made them: drop them when the identity changes.
 function forget(principalId) {
   if (shownPrincipal === principalId) return;
@@ -542,8 +551,8 @@ if (companion) {
 /** `companion` renders the page for the Mac app's local gateway, which manages the selected remote brain. */
 export function adminPageHtml(nonce: string, options: { basePath?: string; companion?: boolean } = {}): string {
   return options.companion
-    ? shell(nonce, "", "Admin", adminStyles + companionStyles, adminBody, companionScript + adminScript, companionHeader)
-    : shell(nonce, options.basePath ?? "", "Admin", adminStyles, adminBody, "const companion = null;" + adminScript);
+    ? standalonePageShell(nonce, "", "Admin", adminStyles + companionStyles, adminBody, companionScript + adminScript, companionHeader)
+    : standalonePageShell(nonce, options.basePath ?? "", "Admin", adminStyles, adminBody, "const companion = null;" + adminScript);
 }
 
 const inviteStyles = String.raw`
@@ -630,5 +639,5 @@ $("install-command").addEventListener("focus", () => $("install-command").select
 `;
 
 export function invitePageHtml(nonce: string, options: { basePath?: string } = {}): string {
-  return shell(nonce, options.basePath ?? "", "Invite", inviteStyles, inviteBody, inviteScript);
+  return standalonePageShell(nonce, options.basePath ?? "", "Invite", inviteStyles, inviteBody, inviteScript);
 }

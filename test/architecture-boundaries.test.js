@@ -79,6 +79,7 @@ function sourceLayer(file) {
   if (file.startsWith("src/adapters/access-control/")) return "access-adapter";
   if (file.startsWith("src/adapters/websocket/")) return "websocket-transport";
   if (file.startsWith("src/adapters/live/")) return "live-adapter";
+  if (file.startsWith("src/adapters/mcp/")) return "mcp-adapter";
   if (isCliPath(file)) return "cli-boundary";
   if (isServerPath(file)) return "server-boundary";
   if (isAppPath(file)) return "app-use-case";
@@ -105,7 +106,8 @@ const approvedLayerImports = new Map([
   ["http-protocol-adapter", new Set(["http-protocol-adapter"])],
   ["http-client-adapter", new Set(["http-client-adapter", "http-protocol-adapter", "core-domain"])],
   ["server-boundary", new Set(["backend-app", "backend-adapter", "access-adapter", "server-boundary", "app-use-case", "core-domain", "http-server-adapter", "infrastructure-adapter"])],
-  ["http-server-adapter", new Set(["backend-protocol", "access-adapter", "live-adapter", "http-server-adapter", "http-protocol-adapter", "app-use-case", "core-domain", "infrastructure-adapter", "diagnostics-adapter", "extension-contract", "feedback-adapter"])],
+  ["mcp-adapter", new Set(["mcp-adapter", "access-adapter", "app-use-case", "core-domain", "infrastructure-adapter"])],
+  ["http-server-adapter", new Set(["backend-protocol", "access-adapter", "live-adapter", "mcp-adapter", "http-server-adapter", "http-protocol-adapter", "app-use-case", "core-domain", "infrastructure-adapter", "diagnostics-adapter", "extension-contract", "feedback-adapter"])],
   ["runtime-app", new Set(["runtime-app", "app-use-case", "core-domain", "infrastructure-adapter"])],
   ["app-use-case", new Set(["backend-protocol", "app-use-case", "core-domain", "qmd-adapter", "diagnostics-adapter"])],
   ["qmd-adapter", new Set(["qmd-adapter", "core-domain"])],

@@ -6,6 +6,7 @@
 - Keep adapter-specific implementation details out of core/domain modules and CLI command parsing.
 - Provide stable seams for backend and host integrations such as QMD indexing/search, HTTP client/server protocol code, logging, and package metadata.
 
+- `mcp/` is the remote MCP endpoint for Claude (`POST /mcp`): JSON-RPC, the bearer auth seam and role-based tools that call `app/server-memory/` operations. The HTTP server routes to it and lends its write queue. See [MCP adapter](mcp/mcp.docs.md).
 - `backend-protocol.ts` is the private root-owner agreement shared only by CLI, app dispatch and the HTTP host. It declares positional types and admission/signal/deadline/pre-write metadata with erased core type imports. It contains no use-case implementation, authentication, retries, root selection or public API export. See [app agreement](../app/app.docs.md#private-backend-operation-agreement).
 
 ## Non-responsibilities

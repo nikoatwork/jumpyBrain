@@ -17,6 +17,7 @@ Before finalizing changes, [choose tests for the affected behavior and boundary]
 | What handles ordinary requests? | [HTTP server](adapters/http-server/http-server.docs.md) and [HTTP client](adapters/http-client/http-client.docs.md); CLI commands compose explicit local/remote transports through [the CLI boundary](cli/cli.docs.md). |
 | Who owns the local process and Mac app? | [Root backend](app/backend-host/backend-host.docs.md), [desktop](../integrations/electron/electron.docs.md), [gateway](../integrations/macos-companion/gateway.docs.md). Local and VPS hosts run the same memory app. |
 | Who manages people on a hosted brain? | The [admin and invite pages](adapters/http-server/admin.docs.md) (`/admin`, `/invite`) over [access control](adapters/access-control/access-control.docs.md): roles, invites, last use and the Mac app handoff ([desktop invites](../integrations/electron/electron.docs.md#invites)). |
+| How does Claude reach a hosted brain? | Remote **MCP** at `POST /mcp` (Streamable HTTP, stateless, JSON only, no SDK): bearer auth seam, role-based `recall`/`search`/`show`/`remember` tools over server-memory operations. [MCP adapter](adapters/mcp/mcp.docs.md); outcome in [org MCP access](../tasks/done/2026-12-21_tasks-org-mcp-access.md). |
 | What handles search/indexing? | [Local memory app](app/local-memory/local-memory.docs.md) and [QMD adapter](adapters/qmd/qmd.docs.md); Markdown stays canonical. |
 
 ## Module docs convention

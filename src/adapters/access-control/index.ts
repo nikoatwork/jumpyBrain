@@ -91,10 +91,16 @@ export class AccessStore {
   /** The current principal for a credential ID, read fresh like `authenticate`; revoked or unknown IDs have none.
    * Browser sessions reference their key by ID, so revoking the key ends them on the next request. */
   async authenticateId(id: string): Promise<Principal | undefined> {
+    return (await this.authenticateIdBinding(id))?.principal;
+  }
+  /** Like `authenticateId`, plus a `binding` that changes whenever the credential's secret is replaced.
+   * Claude (OAuth) grants store it, so replacing a key ends them on the next request. It is a hash of
+   * the stored hash, never usable as a key. */
+  async authenticateIdBinding(id: string): Promise<{ principal: Principal; binding: string } | undefined> {
     if (typeof id !== "string" || !id || id.length > 200) return undefined;
-    for (const key of this.bootstrap) { const principal = this.bootstrapPrincipal(digest(key)); if (principal.id === id) return principal; }
+    for (const key of this.bootstrap) { const hash = digest(key), principal = this.bootstrapPrincipal(hash); if (principal.id === id) return { principal, binding: digest("grant\0" + hash) }; }
     const item = (await this.load()).credentials.find(entry => entry.id === id);
-    return item && !item.revokedAt ? { id: item.id, name: item.name, role: item.role } : undefined;
+    return item && !item.revokedAt ? { principal: { id: item.id, name: item.name, role: item.role }, binding: digest("grant\0" + item.tokenHash) } : undefined;
   }
   async list(): Promise<AccessCredential[]> {
     return (await this.load()).credentials.map(publicCredential);
@@ -190,3 +196,5 @@ export function canWrite(principal: Principal): boolean { return hasCapability(p
 export { ActivityStore, ACTIVITY_INTERVAL_MS } from "./activity.js";
 export { BrowserSessionStore, browserDeviceLabel, SESSION_COOKIE_MAX_AGE_SECONDS, SESSION_INACTIVITY_MS, SESSION_RENEW_MS, INVITE_LIFETIME_MS, HANDOFF_LIFETIME_MS } from "./sessions.js";
 export type { BrowserSession, BrowserSessionStoreOptions, InviteGrant, PendingInvite } from "./sessions.js";
+export { OAuthStore, OAUTH_ACCESS_TOKEN_LIFETIME_MS, OAUTH_CODE_LIFETIME_MS, OAUTH_GRANT_INACTIVITY_MS, OAUTH_IDLE_CLIENT_MS, PKCE_CHALLENGE, isLoopbackRedirect, oauthClientName, pkceMatches, redirectUriMatches, validRedirectUri } from "./oauth.js";
+export type { OAuthClient, OAuthGrantView, OAuthKeyLookup, OAuthStoreOptions, OAuthTokenError, OAuthTokens } from "./oauth.js";

@@ -16,13 +16,16 @@ import { createRemoteIndexRunner, startRemoteAutoIndexer, type RemoteAutoIndexer
 import { prewarmSmartSearch, retainWarmSmartSearch } from "../../app/server-memory/index.js";
 import { isDrawingStaticPath } from "./drawing-assets.js";
 import { browserBasePath } from "./browser-app-url.js";
-import { RESPONSE_ERROR_CODE, errorResponse, routeRequest, writeJson, parseJsonBody, isJsonError } from "./routes.js";
+import { RESPONSE_ERROR_CODE, STANDALONE_PAGE_PATHS, errorResponse, routeRequest, writeJson, parseJsonBody, isJsonError } from "./routes.js";
 import path from "node:path";
 import { createDiagnosticStore, newDiagnosticId, type DiagnosticStore } from "../diagnostics/store.js";
 import { diagnosticId } from "../diagnostics/events.js";
 import { diagnosticRequestContext, diagnosticServerLogger, logLiveFailure } from "../diagnostics/server-logging.js";
 import { readDiagnosticBuildInfo } from "../diagnostics/build-info.js";
 import { createFeedbackForwarder, createFeedbackHandler, type FeedbackSender } from "./feedback-delivery.js";
+import { MCP_PATH, handleMcpHttp, type BearerResolver } from "../mcp/index.js";
+import { OAuthStore } from "../access-control/index.js";
+import { handleOAuthGrants, handleOAuthHttp, isOAuthPath } from "./oauth.js";
 
 export interface JumpyBrainHttpServerOptions {
   accessStore?: AccessStore;
@@ -41,6 +44,8 @@ export interface JumpyBrainHttpServerOptions {
   root: string;
   /** Public path prefix (e.g. "/sherpa") when a reverse proxy serves this brain below "/" and strips it. */
   basePath?: string;
+  /** Configured public address (`--public-base-url`); MCP sign-in challenges name it instead of the request's Host. */
+  publicBaseUrl?: string;
   apiKeys: string[];
   indexRunner?: RemoteIndexRunner;
   logger?: FileLogger;
@@ -95,6 +100,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
   const collaboration = createCollaborationHub({root, enqueueWrite, onWrite: options.onMemoryWrite});
   const drawings = createDrawingHub({root, enqueueWrite, onSaveFailure: (code, durationMs) => logLiveFailure(textLogger, diagnostics, {method: "drawing.saved", code, durationMs})});
   const sessions = new BrowserSessionStore(root, {now: options.now});
+  // Claude sign-in (OAuth) grants: each resolves through its key's current state, never on its own.
+  const oauth = new OAuthStore(root, id => access.authenticateIdBinding(id), {now: options.now});
   const activity = new ActivityStore(root, {now: options.now});
   // A Mac app signed in from an invite holds an app session secret (jbs_) and sends it as its bearer token.
   // Only app sessions: a browser session secret stays a cookie, never a bearer credential.
@@ -105,6 +112,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
     if (resolved.renew) void sessions.touch(resolved.session.id).catch(() => {});
     return resolved.principal;
   };
+  // `/mcp` accepts bearer tokens only (never the browser cookie): person keys and app sessions first.
+  const mcpResolvers: BearerResolver[] = [authenticate, token => oauth.resolveAccessToken(token)];
   let cookieRoot = root; try {cookieRoot = realpathSync(root);} catch {}
   // A prefixed brain's cookie name also carries its prefix: containers on one host may share an internal root path.
   const cookieSuffix = createHash("sha256").update(basePath ? cookieRoot + "\0" + basePath : cookieRoot).digest("hex").slice(0,16);
@@ -221,7 +230,22 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         void activity.observe(redeemed.principal.id);
         writeJson(response,200,{protocol:2,secret:redeemed.secret,principal:redeemed.principal,session:redeemed.session}); return;
       }
-      const publicPath = ["/", "/graph", "/graph/", "/admin", "/invite", "/favicon.svg", HTTP_MEMORY_ROUTES.health].includes(url.pathname) || isDrawingStaticPath(url.pathname);
+      if (url.pathname === MCP_PATH) {
+        // Remote MCP for Claude: its own bearer auth and 401 challenge; tools reuse server-memory and this write queue.
+        await handleMcpHttp(request, response, {root, basePath, publicBaseUrl: options.publicBaseUrl, resolvers: mcpResolvers, enqueueWrite,
+          beforeDocumentWrite: async (id, ifMatch) => { await collaboration.beforeLegacyWrite(id, ifMatch); },
+          notifyCanonicalWrite: () => collaboration.notifyCanonicalWrite(),
+          onMemoryWrite: options.onMemoryWrite, onMemoryActivity: options.onMemoryActivity, searchTimeoutMs: options.searchTimeoutMs,
+          onAuthenticated: principal => { void activity.observe(principal.id); }}, controller.signal);
+        return;
+      }
+      if (isOAuthPath(url.pathname, basePath)) {
+        // Claude sign-in: discovery metadata, app registration, consent and tokens. Approval needs this browser's session.
+        await handleOAuthHttp(request, response, {oauth, basePath, publicBaseUrl: options.publicBaseUrl,
+          browserPrincipal: async request => { const value = browserCredential(request); return value ? (await resolveSession(value))?.principal : undefined; }});
+        return;
+      }
+      const publicPath = ["/", "/graph", "/graph/", "/favicon.svg", HTTP_MEMORY_ROUTES.health, ...STANDALONE_PAGE_PATHS].includes(url.pathname) || isDrawingStaticPath(url.pathname);
       let principal: Principal | undefined, browserSessionId: string | undefined;
       if (!publicPath) {
         const header = request.headers.authorization;
@@ -244,7 +268,9 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         const readPosts = [HTTP_MEMORY_ROUTES.search, HTTP_MEMORY_ROUTES.recall, HTTP_MEMORY_ROUTES.compactRecall, HTTP_MEMORY_ROUTES.expand, HTTP_MEMORY_ROUTES.resolveTitle];
         // Roles are fixed capability sets (access-control). Every request is authorized
         // here from the freshly authenticated principal, never from what a client was told.
-        if (!hasCapability(principal, "write") && !["GET", "HEAD"].includes(request.method ?? "") && !(request.method === "POST" && readPosts.includes(url.pathname as any))) {
+        if (!hasCapability(principal, "write") && !["GET", "HEAD"].includes(request.method ?? "") && !(request.method === "POST" && readPosts.includes(url.pathname as any))
+          // Disconnecting your own Claude app is not a memory write: readers may do it too.
+          && !(request.method === "DELETE" && url.pathname.startsWith("/oauth/grants/"))) {
           writeJson(response, 403, errorResponse("read_only", "This credential grants reader access.")); return;
         }
         if (url.pathname.startsWith("/access") && !hasCapability(principal, "manage_access")) {
@@ -257,6 +283,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         }
       }
       response.setHeader("cache-control", "no-store");
+      // A person's own connected Claude apps (list and disconnect); never another person's.
+      if (principal && (url.pathname === "/oauth/grants" || url.pathname.startsWith("/oauth/grants/")) && await handleOAuthGrants(request, response, principal, oauth)) return;
       if (url.pathname === "/session" && request.method === "GET") {
         const bearer = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7).trim() : undefined;
         // A key entered in Connect becomes an opaque session.
@@ -292,6 +320,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         // One packet for the admin page: people, their open invite, signed-in devices and last use. No secrets.
         // Last use is advisory: an unreadable activity file must not lock admins out of managing people.
         const [credentials, open, signedIn, used] = await Promise.all([access.list(), sessions.listInvites(), sessions.list(), activity.list().catch((): Record<string, string> => ({}))]);
+        // Connected Claude apps per person (a count only); advisory like last use.
+        const claude = await oauth.countByKey().catch(() => new Map<string, number>());
         const people = credentials.map(item => {
           const devices = item.revokedAt ? [] : signedIn.filter(session => session.keyId === item.id).map(session => ({...session, ...(session.id === browserSessionId ? {current: true} : {})}));
           const invite = item.revokedAt ? undefined : open.find(entry => entry.keyId === item.id);
@@ -299,7 +329,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
           const seen = devices.map(session => session.lastSeenAt).sort().at(-1);
           const lastUsedAt = used[item.id] ?? seen;
           return {...item, ...(lastUsedAt ? {lastUsedAt} : {}), ...(lastUsedAt && !used[item.id] ? {lastUsedApproximate: true} : {}),
-            ...(invite ? {invite: {createdAt: invite.createdAt, expiresAt: invite.expiresAt}} : {}), devices};
+            ...(invite ? {invite: {createdAt: invite.createdAt, expiresAt: invite.expiresAt}} : {}), devices, claudeApps: item.revokedAt ? 0 : claude.get(item.id) ?? 0};
         });
         writeJson(response, 200, {you: principal!.id, operator: !credentials.some(item => item.id === principal!.id), people}); return;
       }
@@ -342,6 +372,9 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         if (principal?.id === id && bearer && bearer !== "browser-session" && !bearer.startsWith("jbs_")) {writeJson(response, 409, errorResponse("cannot_replace_current", "This key is in use for this request. Sign in another way to replace it.")); return;}
         const replaced = await access.replaceToken(id);
         if (!replaced) {writeJson(response, 404, errorResponse("not_found", "No active access entry has this ID.")); return;}
+        // A replaced key's Claude grants already stopped (their key binding changed); this only removes them from
+        // lists, so a failure is logged rather than losing the new secret, which is returned only here.
+        await oauth.endForKey(id).catch(() => logger.warn("oauth_cleanup_failed", {action: "replace"}));
         writeJson(response, 200, replaced); return;
       }
       if (url.pathname === "/access" && request.method === "GET") { writeJson(response, 200, {credentials: await access.list()}); return; }
@@ -364,6 +397,8 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         const revoked = await access.revoke(id);
         // Authorization already fails for the revoked key; this also drops its sessions and open invites.
         await sessions.endForKey(id);
+        // The revoked key already ends its Claude grants; removing them is cleanup, so a failure is only logged.
+        await oauth.endForKey(id).catch(() => logger.warn("oauth_cleanup_failed", {action: "revoke"}));
         writeJson(response, 200, {revoked}); return;
       }
       if (url.pathname === "/access/sessions" && request.method === "GET") {
@@ -375,7 +410,9 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         writeJson(response, 200, {ended: Boolean(await sessions.endById(url.pathname.slice("/access/sessions/".length)))}); return;
       }
       if (/^\/access\/[a-f0-9-]{36}\/sessions$/.test(url.pathname) && request.method === "DELETE") {
-        writeJson(response, 200, {ended: await sessions.endForKey(url.pathname.slice(8, 44))}); return;
+        // Sign out devices: browsers and the Mac app, and the person's connected Claude apps. The key keeps working.
+        const id = url.pathname.slice(8, 44);
+        writeJson(response, 200, {ended: await sessions.endForKey(id), claudeApps: await oauth.endForKey(id)}); return;
       }
       if (/^\/access\/[a-f0-9-]{36}\/invites$/.test(url.pathname) && request.method === "POST") {
         const id = url.pathname.slice(8, 44);
@@ -413,7 +450,7 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
         if (typeof operationId === "string") operations.delete(operationId);
         return;
       }
-      await routeRequest({ request, response, root, basePath, apiKeys, principal, collaboration, drawings, enqueueWrite, indexRunner, logger, signal: controller.signal, searchTimeoutMs: options.searchTimeoutMs, feedback, onMemoryWrite: options.onMemoryWrite, onMemoryActivity: options.onMemoryActivity, maintenance: options.maintenance });
+      await routeRequest({ request, response, root, basePath, publicBaseUrl: options.publicBaseUrl, apiKeys, principal, collaboration, drawings, enqueueWrite, indexRunner, logger, signal: controller.signal, searchTimeoutMs: options.searchTimeoutMs, feedback, onMemoryWrite: options.onMemoryWrite, onMemoryActivity: options.onMemoryActivity, maintenance: options.maintenance });
     } catch (error) {
       logger.error("http_unhandled_error", { method: request.method, path: url.pathname, code: "server_misconfigured" });
       writeJson(response, 500, errorResponse("server_misconfigured", "Server request failed."));

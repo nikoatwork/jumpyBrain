@@ -140,6 +140,17 @@ An installer-created CLI can mark a remote origin read-only in device-local `cli
 
 A saved note can report `indexed: false`. That is a confirmed save; hosted maintenance indexes it shortly afterwards, so do not resend the write or add extra index calls.
 
+### Connect Claude
+
+Claude (claude.ai, Claude Desktop and Claude Code) can use the brain through its remote MCP endpoint, `<address>/mcp`, without the CLI. What Claude can do follows each person's role: **Can view** searches and reads; **Can edit** and **Admin** also save notes ([tools](../src/adapters/mcp/mcp.docs.md)).
+
+- **Admins** open `<address>/admin/claude` (**Connect Claude** on the admin page). It shows the connector URL with Copy and short steps: on Claude Team or Enterprise an owner adds it once as a custom connector in organization settings and each member then connects; on Pro or Max each person adds it under Connectors; Claude Code uses `claude mcp add --transport http --scope user jumpybrain <address>/mcp` and signs in with `/mcp` (or sends an API key with `--header "Authorization: Bearer <key>"`). Send people the personal page link it shows.
+- **Everyone** signed in has `<address>/claude` (**Connect Claude** in Connection settings, and after accepting an invite): their role, what Claude can do for them, the same steps for one person, and their connected Claude apps with **Disconnect**.
+- claude.ai and Claude Desktop connect from Anthropic's cloud, so they need the brain at a public HTTPS address on the standard port; the page warns when its address is not one. Claude Code only needs to reach the address from where it runs.
+- In Claude Code, sign in from a session with `/mcp`. Under a path prefix, `claude mcp login` as the very first contact fails (`Dynamic Client Registration rejected (HTTP 404)`) because it never asks `/mcp` where to sign in; it works once Claude Code has connected, or when the proxy also forwards root `/.well-known/*` requests to the brain unstripped ([path prefixes](shared-memory-protocol.md#claude-sign-in-oauth)).
+
+See [Claude setup pages](../src/adapters/http-server/admin.docs.md#claude-setup-pages).
+
 ## 6. Verify the deployment
 
 ```bash

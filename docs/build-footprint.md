@@ -4,6 +4,30 @@ Keep the local CLI/runtime distribution small. `npm test` checks the actual npm
 manifest and byte budgets after building; `npm run cli:pack` applies the same
 checks to its real tarball before recording successful package metadata.
 
+## 2026-12-21 Claude connector (MCP, OAuth, setup pages)
+
+Org access from Claude ([task](../tasks/done/2026-12-21_tasks-org-mcp-access.md)) adds the
+remote MCP endpoint (`adapters/mcp/`: protocol, auth seam, tools), Claude
+sign-in (`access-control/oauth`, `http-server/oauth` and its consent page
+`oauth-page`) and the setup pages (`http-server/claude-setup-page`), plus route
+and link code in the HTTP server, admin page and browser shell. No runtime
+dependency is added; the MCP protocol is hand-rolled. `master` at `d8c7e026`
+measured 3,356,906 B packed, 9,330,032 B unpacked, 7,701,166 B under `dist/`
+and 796 files (already 1,166 B over the runtime ceiling). With this change,
+after a clean `npm run build`, `npm pack --dry-run --json` measured
+3,396,236 B packed, 9,460,932 B unpacked, 7,822,856 B under `dist/` and 812
+files on macOS arm64 with Node 26.7.0: about 122 KB more under `dist/`, of
+which MCP is 35,504 B, OAuth 60,893 B and the setup pages 18,757 B (JavaScript
+and declarations), the rest route and link code; docs add about 8 KB. Raise
+the packed ceiling from 3,400,000 B to 3,450,000 B, unpacked from 9,350,000 B
+to 9,500,000 B, runtime from 7,700,000 B to 7,860,000 B and the file count from
+808 to 816, leaving roughly 37-54 KB and four files of headroom. The shared
+editor bundle is unchanged (189,580 B gzip). Measure only after a clean
+`npm run build`: a later `tsc` emit without `--noEmit` overwrites the files
+`scripts/build-editor.mjs` minifies or bundles (the CLI, backend-host, QMD, app and collaboration
+modules and the bundled WebSocket transport) and adds about 58 KB under
+`dist/`.
+
 ## 2026-12-18 merging pages that share a title
 
 Merging pages that share a title
