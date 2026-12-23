@@ -1,6 +1,6 @@
 {
   "name": "jumpybrain-desktop",
-  "version": "0.3.37",
+  "version": "0.3.38",
   "private": true,
   "type": "module",
   "main": "main.mjs",
