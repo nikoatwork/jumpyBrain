@@ -698,13 +698,15 @@ export function createNoteEditor(element: HTMLElement, options: {
     if (!editor.isEditable()) return;
     let completed = false;
     editor.getEditorState().read(()=>{const node=$getNearestNodeFromDOMNode(button);const block=projectedBlocks().find(block=>block.node.getKey()===node?.getKey());if(block&&node instanceof TaskMarkdownNode){const start=block.offset+block.raw.indexOf("[")+1;capturedIntent={before:markdown,ranges:[{start,end:start+1}],inputType:"taskToggle"}}}, {editor});
+    // The checkbox changes no text range. Reapplying an offscreen caret (often
+    // the blank first line) would steal focus and scroll away from this task.
     editor.update(() => {
       const node = $getNearestNodeFromDOMNode(button);
       if (node instanceof TaskMarkdownNode) {
         node.toggle();
         completed = node.getLatest().__checked;
       }
-    }, { discrete: true, tag: HISTORY_PUSH_TAG });
+    }, { discrete: true, tag: [HISTORY_PUSH_TAG, SKIP_DOM_SELECTION_TAG] });
     if (completed) taskFeedback.play(button as HTMLElement);
   };
   const taskKeyboard = (event: KeyboardEvent) => {
@@ -1241,7 +1243,7 @@ export function createNoteEditor(element: HTMLElement, options: {
     applyCollaborativeMarkdown(value: string, presentation: { highlight?: boolean;operationSequence?: readonly (readonly SourceSplice[])[];retireUnprovenSelection?: boolean;resetSelection?: boolean } = {}): { status: "applied" | "unchanged" | "deferred" | "recovery"; reason?: string } {
       if (value === markdown && !presentation.operationSequence?.some(operations=>operations.length)) {
         // A local edit already renders the acknowledged source. Refresh its
-        // sidecar without replacing nodes so source cursor projection is exact.
+        // sidecar without replacing nodes or scrolling back to the caret.
         const clean = editor.getEditorState().read(() => $getRoot().getChildren().every((node) => sources.get(node.getKey())?.snapshot === snapshot(node)));
         if (!clean && !editor.isComposing()) {
           loading = true;
@@ -1252,7 +1254,7 @@ export function createNoteEditor(element: HTMLElement, options: {
               if (snapshot(node) === snapshot(parsed[index])) sources.set(node.getKey(), { original: source.original, snapshot: snapshot(node) });
             });
             const keys = new Set(actual.map((node) => node.getKey())); for (const key of sources.keys()) if (!keys.has(key)) sources.delete(key);
-          }, { discrete: true, tag: HISTORIC_TAG }); } finally { loading = false; }
+          }, { discrete: true, tag: [HISTORIC_TAG, SKIP_DOM_SELECTION_TAG] }); } finally { loading = false; }
         }
         return { status: "unchanged" };
       }

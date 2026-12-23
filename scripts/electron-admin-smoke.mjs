@@ -59,6 +59,10 @@ async function inElectron() {
     let older = false; // Answer like a server from before the admin page.
     proxy = http.createServer((request, response) => {
       const route = request.url.replace(/^\/team/, '') || '/';
+      if (older && route === '/capabilities') {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ principal: { role: 'admin', name: 'Niko' }, capabilities: ['read', 'write', 'manage_access'] })); return;
+      }
       if (older && route === '/access/people') { response.writeHead(404, { 'Content-Type': 'application/json' }); response.end('{"error":{"code":"not_found","message":"Not found."}}'); return; }
       const upstream = http.request(remote.url + route, { method: request.method, headers: request.headers }, (reply) => { response.writeHead(reply.statusCode, reply.headers); reply.pipe(response); });
       upstream.on('error', () => response.destroy()); request.pipe(upstream);
@@ -86,7 +90,30 @@ async function inElectron() {
       await click('#access-keys-admin');
       await until('location.pathname === "/admin" && document.querySelectorAll("#people .person").length > 0');
     };
+    const waitForSettings = () => until('location.pathname === "/settings" && typeof companionRegistered !== "undefined" && companionRegistered && document.body.dataset.settingsPage === "mcp"');
+    await until('typeof companionRegistered !== "undefined" && companionRegistered');
+    assert.equal(await js('document.querySelector("#note-editor").spellcheck'), false, 'Mac editor requests no spelling underlines');
+    await click('#open-connection');
+    await until('document.body.dataset.settingsPage === "brains"');
+    await js(`{ const field = document.querySelector('#settings-search'); field.value = 'Claude'; field.dispatchEvent(new Event('input')); }`);
+    await until('document.querySelector("#open-claude").getClientRects().length > 0');
+    await click('[data-settings-section="mcp"]'); await waitForSettings();
+    await shot('05-mcp-settings');
+    await click('#open-claude');
+    await until('location.pathname === "/claude" && document.querySelector("#grants .empty")');
+    assert.equal(await text('you'), 'Niko · Admin');
+    assert.equal(await js('document.querySelector("#connector-url").value'), address + '/mcp');
+    await shot('06-claude');
+    await click('#other-page');
+    await until('location.pathname === "/admin/claude" && !document.querySelector("#setup").hidden');
+    assert.equal(await js('document.querySelector("#personal-url").value'), address + '/claude');
+    await click('#open-connection'); await waitForSettings();
+    older = true; await click('#open-claude');
+    await until('document.getElementById("denied-text")?.textContent.includes("Update jumpyBrain on this server")');
+    older = false; await js('navigation.back()'); await waitForSettings();
+    step('MCP is searchable and opens personal and team setup with the saved identity, remote prefix and older-server guidance');
     await openAdmin();
+    assert.equal(await js('document.querySelector("#claude-setup").getAttribute("href")'), '/admin/claude');
     assert.equal(await text('brain'), brain); assert.match(await text('you'), /Niko · Admin/);
     assert.equal(await js('document.getElementById("signin").hidden'), true, 'the saved access signs in');
     if (process.platform === 'darwin') {
@@ -129,8 +156,13 @@ async function inElectron() {
     older = false; step('a server without the admin routes says what to update');
 
     window.webContents.reload(); await until('document.querySelectorAll("#people .person").length > 1');
+    await click('#claude-setup');
+    await until('location.pathname === "/admin/claude" && !document.querySelector("#setup").hidden');
     await native('/companion/switch', { id: local });
     await until('location.pathname === "/" && typeof companionState !== "undefined" && companionState?.active?.kind === "local"');
+    await js('navigation.navigate("/settings?section=mcp")'); await waitForSettings();
+    assert.equal(await js('document.querySelector("#open-claude").getClientRects().length'), 0);
+    assert.ok(await js('document.querySelector("#mcp-local").getClientRects().length'));
     await window.loadURL(gateway.url + '/admin');
     await until('document.getElementById("denied-text").textContent.includes("folder on this Mac")');
     step('switching brains leaves the old brain’s admin page; a local brain has nobody to manage');

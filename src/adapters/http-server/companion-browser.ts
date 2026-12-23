@@ -3,7 +3,7 @@ import { extensionSettingsMarkup } from "./extensions-view.js";
 import { browserIcons } from "./browser-icons.js";
 import { appearanceMarkup } from "./browser-appearance.js";
 import { accessKeysMarkup } from "./access-keys-view.js";
-import { settingsNavigationMarkup, settingsStyles, settingsScript } from "./browser-settings.js";
+import { mcpSettingsMarkup, settingsNavigationMarkup, settingsStyles, settingsScript } from "./browser-settings.js";
 import { media } from "./browser-design-system.js";
 
 // Companion-only loopback control UI. No target credential is ever read into this shell.
@@ -89,6 +89,10 @@ ${boardsMarkup}
       </fieldset>
     </form>
     </details>
+    </section>
+    <section class="settings-panel card card--roomy" data-settings-panel="mcp" data-settings-keywords="Claude connector model context protocol apps OAuth" aria-label="MCP" hidden>
+      ${mcpSettingsMarkup}
+      <p id="mcp-local" class="field-help" hidden>Claude connects to a hosted brain. Choose a server in Settings → Brains to use MCP.</p>
     </section>
     <section id="settings-panel-access" class="settings-panel card card--roomy" data-settings-panel="access" data-settings-keywords="api keys tokens credentials team share invite users people agents admin reader writer roles revoke permissions server" aria-label="Access keys" hidden>${accessKeysMarkup}</section>
     <section class="settings-panel card card--roomy" data-settings-panel="identity" data-settings-keywords="display name author attribution identity profile agents" aria-label="Your name" hidden>
@@ -709,6 +713,9 @@ async function companionRefreshIndex() {
 }
 function renderCompanionSettings() {
   renderCompanionIndex();
+  const remote = companionState?.active?.kind === "remote";
+  $("mcp-settings").hidden = !remote;
+  $("mcp-local").hidden = remote;
   // Loads once the session is usable; a loaded or failed scope is not refetched by polling.
   if (state.view === "settings" && document.body.dataset.settingsPage === "access") void accessKeys.refresh();
   renderCompanionConnection();

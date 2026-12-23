@@ -1,7 +1,7 @@
 // Claude setup pages for a hosted brain: `/admin/claude` (admins) and `/claude` (any signed-in
 // person). Served content-free and locked down, root or path-prefixed; the data they read comes
 // from `/capabilities` and, once OAuth is present, `/oauth/grants`. Chromium coverage:
-// scripts/hosted-admin-smoke.mjs.
+// scripts/claude-setup-smoke.mjs. Native: scripts/electron-admin-smoke.mjs.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -72,8 +72,9 @@ test("/admin links to the Claude setup page; the pages gate on the signed-in rol
   assert.match(admin, /person\.devices\.length \+ \(Number\.isSafeInteger\(person\.claudeApps\)/);
   assert.match(admin, /Browsers and the Mac app sign out, Claude apps disconnect, open invites stop\./);
   assert.match(admin, /The old key stops working now and Claude apps disconnect\./);
-  // In the Mac app the gateway does not serve the Claude pages: the entry stays hidden there.
-  assert.match(adminPageHtml("n", { companion: true }), /\$\("claude-setup"\)\.hidden = Boolean\(companion\)/);
+  const mac = adminPageHtml("n", { companion: true });
+  assert.match(mac, /appUrl\("\/admin\/claude"\)/);
+  assert.match(mac, /\$\("claude-setup"\)\.hidden = name !== "manage"/);
   // The data path the pages gate on: admins hold manage_access, readers and writers do not.
   const { url, admin: adminKey, writer, reader } = await hosted(t);
   const capabilities = async (key) => (await (await fetch(url + "/capabilities", { headers: { Authorization: "Bearer " + key } })).json()).capabilities;
@@ -83,6 +84,21 @@ test("/admin links to the Claude setup page; the pages gate on the signed-in rol
   assert.equal((await fetch(url + "/capabilities")).status, 401, "signed out: the page shows the key sign-in");
   const script = adminClaudePageHtml("n");
   assert.match(script, /if \(!capabilities\.includes\("manage_access"\)\) \{[^}]*explain\("Admins only\."/);
+});
+
+test("Mac and hosted Claude pages share the setup controls, with app lifecycle and Settings on the Mac", () => {
+  for (const render of [claudePageHtml, adminClaudePageHtml]) {
+    const hosted = render("n", { basePath: "/team" });
+    const mac = render("n", { companion: true });
+    const setup = (html) => html.match(/<section id="setup"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(setup(hosted));
+    assert.equal(setup(mac), setup(hosted));
+    assert.doesNotMatch(hosted, /X-Companion-Generation|X-Companion-Tab/);
+    assert.match(mac, /X-Companion-Generation/);
+    assert.match(mac, /X-Companion-Tab/);
+    assert.match(mac, /id="open-connection"[^>]+href="\/settings\?section=mcp"/);
+    for (const [, script] of mac.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) assert.doesNotThrow(() => new Function(script));
+  }
 });
 
 test("connected Claude apps: list and disconnect use the OAuth grant routes", async (t) => {

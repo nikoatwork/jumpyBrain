@@ -2,8 +2,16 @@ import { appearanceStyles, appearanceScript } from "./browser-appearance.js";
 import { browserIcons } from "./browser-icons.js";
 import { media } from "./browser-design-system.js";
 
-// Companion-only presentation. Settings opens as a near-full-screen card over
-// the app; section links still pass through the shell save guard.
+// Shared by the hosted Connection dialog and the Mac Settings panel. The setup
+// page owns the connector address, role checks and device management on both.
+export const mcpSettingsMarkup = `
+<div id="mcp-settings" hidden>
+  <div>
+    <strong>MCP</strong>
+    <p class="field-help">Get the connector URL, set up Claude or disconnect apps.</p>
+  </div>
+  <a id="open-claude" class="quiet-button" href="/claude">Connect Claude</a>
+</div>`;
 const settingsNavItem = (section: string, href: string, icon: string, label: string) =>
   `<a class="list-row settings-nav-item" href="${href}" data-settings-section="${section}"><span class="list-row-lead">${icon}</span><span class="list-row-label">${label}</span></a>`;
 
@@ -23,6 +31,7 @@ export const settingsNavigationMarkup = String.raw`
     ${settingsNavItem("boards", "/settings?section=boards", browserIcons.board, "Boards")}
     ${settingsNavItem("appearance", "/settings?section=appearance", browserIcons.appearance, "Appearance")}
     ${settingsNavItem("extensions", "/settings?section=extensions", browserIcons.extensions, "Extensions")}
+    ${settingsNavItem("mcp", "/settings?section=mcp", browserIcons.link, "MCP")}
     ${settingsNavItem("access", "/settings?section=access", browserIcons.key, "Access keys")}
   </nav>
   <p class="app-version settings-version" data-app-version></p>
@@ -101,7 +110,7 @@ $("identity-form").addEventListener("submit", async event => {
 });
 let settingsLastAppUrl = null;
 let settingsReturnUrl = null;
-const settingsTitles = { brains: "Brains", access: "Access keys", identity: "Your name", boards: "Boards", appearance: "Appearance", extensions: "Extensions" };
+const settingsTitles = { mcp: "MCP", brains: "Brains", access: "Access keys", identity: "Your name", boards: "Boards", appearance: "Appearance", extensions: "Extensions" };
 const settingsSearch = $("settings-search");
 const settingsMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
 $("settings-search-hint").textContent = settingsMac ? "⌘F" : "Ctrl F";
@@ -154,7 +163,7 @@ function syncSettingsNavigation(url) {
   const target = new URL(url, location.origin);
   const settings = state.view === "settings";
   const requested = target.searchParams.get("section");
-  const section = ["appearance", "extensions", "boards", "identity", "access"].includes(requested) ? requested : "brains";
+  const section = Object.hasOwn(settingsTitles, requested) ? requested : "brains";
   const previousSection = document.body.dataset.settingsPage;
   if (settings && document.body.dataset.settingsPage === "brains" && section !== "brains") companionClearForm();
   if (settings && !document.body.dataset.settingsPage) settingsReturnUrl = settingsLastAppUrl;

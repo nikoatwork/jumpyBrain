@@ -133,7 +133,7 @@ export function graphPageHtml(nonce: string, view: "home" | "graph" | "settings"
   </style>
 </head>
 <body data-view="home">
-${companion ? notesMarkup(basePath).replace('<div class="nav-tools"', '<div class="extension-slot" data-extension-slot="sidebar.actions" aria-label="Extension sidebar actions"></div><div class="nav-tools"') : notesMarkup(basePath)}
+${notesMarkup(basePath, companion)}
 ${documentActionsMarkup}
 ${pageMergeDialogMarkup}
 ${graphTopicMarkup(browserIcons.close)}
@@ -190,7 +190,7 @@ ${dropdownGlyphsMarkup(browserChevronDownIcon, browserChevronsUpDownIcon)}
     </div>
     <p class="helper">Solid lines: explicit links · Dashed lines: related notes<br>Scroll to zoom · Drag to move · Select a note to open</p>
   </section>
-  ${companion ? notesViews.replace('<div class="note-actions">', '<div class="extension-slot" data-extension-slot="note.actions" aria-label="Extension note actions"></div><div class="note-actions">') : notesViews}
+  ${notesViews(companion)}
   ${drawingsMarkup}
   ${companion ? companionMarkup : ""}
 </main>

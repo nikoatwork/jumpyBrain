@@ -4,7 +4,7 @@
 // `/admin`: the shared page frame, one small inline script, no editor bundle; the server
 // authorizes every request. Contract: admin.docs.md#claude-setup-pages.
 import { media } from "./browser-design-system.js";
-import { standalonePageShell } from "./admin-page.js";
+import { accountPageShell } from "./admin-page.js";
 
 /** Name Claude Code gives the server in `claude mcp add`; people can pick another. */
 export const CLAUDE_CODE_SERVER_NAME = "jumpybrain";
@@ -120,19 +120,27 @@ ${admin ? "" : String.raw`<dialog id="confirm" class="dialog--sm" aria-labelledb
 const commonScript = String.raw`
 const $ = (id) => document.getElementById(id);
 const ROLE = { reader: "Can view", writer: "Can edit", admin: "Admin" };
-// The brain's public address: the configured one, otherwise this page's own (as /admin shows it).
-const address = (PAGE.address || location.origin + appBasePath).replace(/\/+$/, "");
-const brain = address.replace(/^https?:\/\//, ""), connector = address + "/mcp";
-$("brain").textContent = brain; document.title = PAGE.title + " · " + brain;
-const command = "claude mcp add --transport http --scope user " + PAGE.serverName + " " + connector;
-const fills = { "connector-url": connector, "code-command": command, "header-command": command + ' --header "Authorization: Bearer <your access key>"', "personal-url": address + "/claude" };
-for (const id in fills) if ($(id)) $(id).value = fills[id];
+// Only put the brain's own HTTP(S) address into links and commands. The gateway is never a connector.
+function showAddress(value) {
+  let url;
+  try { url = new URL(value); } catch { return false; }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) return false;
+  const address = (url.origin + url.pathname).replace(/\/+$/, "");
+  const brain = address.replace(/^https?:\/\//, ""), connector = address + "/mcp";
+  $("brain").textContent = brain; document.title = PAGE.title + " · " + brain;
+  // A path prefix may include shell metacharacters. Keep the URL a single literal argument.
+  const argument = /^[a-zA-Z0-9._~:/@%+=,-]+$/.test(connector) ? connector : "'" + connector.replaceAll("'", "'\\''") + "'";
+  const command = "claude mcp add --transport http --scope user " + PAGE.serverName + " " + argument;
+  const fills = { "connector-url": connector, "code-command": command, "header-command": command + ' --header "Authorization: Bearer <your access key>"', "personal-url": address + "/claude" };
+  for (const id in fills) if ($(id)) $(id).value = fills[id];
+  $("reach").hidden = publicHttps(connector);
+  return true;
+}
 // claude.ai and Desktop reach the brain from Anthropic's cloud over HTTPS on the standard port.
 function publicHttps(url) {
   try { const u = new URL(url), host = u.hostname; return u.protocol === "https:" && !u.port && host.includes(".") && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[)|\.(local|internal|lan|localhost)$/.test(host); }
   catch { return false; }
 }
-$("reach").hidden = publicHttps(connector);
 async function copyText(text) { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } }
 for (const button of document.querySelectorAll("[data-copy]")) button.addEventListener("click", async () => {
   const field = $(button.dataset.copy), copied = await copyText(field.value);
@@ -141,35 +149,41 @@ for (const button of document.querySelectorAll("[data-copy]")) button.addEventLi
   setTimeout(() => { button.textContent = "Copy"; }, 1600);
 });
 for (const field of document.querySelectorAll(".copy-row input")) field.addEventListener("focus", () => field.select());
-async function api(path, init) {
-  const response = await fetch(appUrl(path), Object.assign({ credentials: "same-origin", cache: "no-store" }, init || {}));
-  let body = null; try { body = await response.json(); } catch {}
-  if (!response.ok) { const error = new Error("Request failed."); error.status = response.status; error.code = body && body.error && body.error.code; throw error; }
-  return body;
-}
 function view(name) { for (const id of ["signin", "denied", "setup"]) $(id).hidden = id !== name; }
-function explain(text, label, href) { $("denied-text").textContent = text; $("denied-link").textContent = label; $("denied-link").href = href; view("denied"); }
-const identity = typeof BroadcastChannel === "function" ? new BroadcastChannel("jumpybrain.browser.identity.v2" + appBasePath) : null;
-let loads = 0;
-async function load() {
+function explain(text, label = "Back to notes", href = appUrl("/")) { $("denied-text").textContent = text; $("denied-link").textContent = label; $("denied-link").href = href; view("denied"); }
+let loads = 0, busy = false;
+function forget() {
+  loads++;
+  $("you").textContent = ""; $("other-page").hidden = true; view("none");
+  if ($("confirm")?.open) $("confirm-cancel").click();
+  $("grants")?.replaceChildren();
+  if ($("grants-status")) $("grants-status").hidden = true;
+}
+async function load(profile) {
   // Only the latest load renders: an older reply could belong to someone who signed out meanwhile.
   const run = ++loads, latest = () => run === loads;
   let who;
   try { who = await api("/capabilities"); }
   catch (error) {
     if (!latest()) return;
-    signedOut();
-    if (error.status === 401) { $("you").textContent = ""; view("signin"); $("signin-key").focus(); }
-    else explain("Couldn’t reach the brain. Reload to try again.", "Back to notes", appUrl("/"));
+    forget();
+    if (companion && (error.status === 401 || error.code === "credential_unavailable")) explain("This Mac’s access no longer works.", "Open Settings", "/settings");
+    else if (error.status === 401) { view("signin"); $("signin-key").focus(); }
+    else explain("Couldn’t reach the brain. Reload to try again.");
     return;
   }
   if (!latest()) return;
   const principal = who && who.principal, capabilities = (who && who.capabilities) || [];
-  if (!principal) { signedOut(); view("signin"); return; }
+  if (companion) {
+    if (!who?.mcp) { explain("Update jumpyBrain on this server to connect Claude.", "Open Settings", "/settings?section=mcp"); return; }
+    if (!principal) { explain("This Mac’s access no longer works.", "Open Settings", "/settings"); return; }
+    if (!showAddress(who.mcp.publicBaseUrl ?? profile.url)) { explain("Check the public address on this server."); return; }
+  }
+  if (!principal) { forget(); view("signin"); return; }
   $("you").textContent = principal.name + " · " + (ROLE[principal.role] || principal.role);
   ready(principal, capabilities, latest);
 }
-$("signin-form").addEventListener("submit", async (event) => {
+if (!companion) $("signin-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const key = $("signin-key").value.trim(), status = $("signin-status");
   if (!key) return;
@@ -183,17 +197,27 @@ $("signin-form").addEventListener("submit", async (event) => {
   } catch { status.textContent = "That key didn’t work."; status.dataset.error = "true"; status.hidden = false; }
 });
 // Signing in or out in another tab of this brain re-checks who this page is for.
-if (identity) identity.onmessage = () => { signedOut(); void load(); };
+if (identity) identity.onmessage = () => { forget(); void load(); };
+`;
+
+const startScript = String.raw`
+if (companion) {
+  void companion.ready.then((profile) => {
+    if (profile?.kind === "remote") { void load(profile); return; }
+    $("brain").textContent = profile?.name || "";
+    explain(profile ? "Claude connects to a hosted brain. This brain is a folder on this Mac." : "Choose a brain first.", "Open Settings", "/settings");
+  });
+  void companion.start();
+} else if (showAddress(PAGE.address || location.origin + appBasePath)) void load();
+else explain("Check the public address on this server.");
 `;
 
 const adminScript = String.raw`
-function signedOut() { $("other-page").hidden = true; }
 function ready(principal, capabilities) {
   $("other-page").href = appUrl("/claude"); $("other-page").hidden = false;
   if (!capabilities.includes("manage_access")) { $("other-page").hidden = true; explain("Admins only.", "Your Claude setup", appUrl("/claude")); return; }
   view("setup");
 }
-void load();
 `;
 
 const personScript = String.raw`
@@ -205,7 +229,6 @@ function ago(value) {
   const days = Math.floor((Date.now() - time) / day);
   return days <= 0 ? "today" : days === 1 ? "yesterday" : days < 7 ? days + " days ago" : shortDate(value);
 }
-function signedOut() { $("other-page").hidden = true; $("grants").replaceChildren(); $("grants-status").hidden = true; }
 function ready(principal, capabilities, latest) {
   $("can").textContent = capabilities.includes("write") ? CAN.writer : CAN.reader;
   $("other-page").href = appUrl("/admin/claude"); $("other-page").hidden = !capabilities.includes("manage_access");
@@ -258,33 +281,42 @@ function confirmDisconnect(label) {
   });
 }
 async function disconnect(grant, label, button) {
-  if (!(await confirmDisconnect(label))) return;
-  button.disabled = true;
-  try { await api("/oauth/grants/" + encodeURIComponent(grant.id), { method: "DELETE" }); await loadGrants(); grantsSay(label + " disconnected"); }
+  const run = loads, latest = () => run === loads;
+  if (busy || !(await confirmDisconnect(label)) || !latest() || document.querySelector("main").inert) return;
+  busy = true; button.disabled = true;
+  try {
+    await api("/oauth/grants/" + encodeURIComponent(grant.id), { method: "DELETE" });
+    if (!latest()) return;
+    await loadGrants(latest);
+    if (latest()) grantsSay(label + " disconnected");
+  }
   catch (error) {
+    if (!latest()) return;
     // Already gone counts as done.
-    if (error.status === 404) { await loadGrants(); return; }
+    if (error.status === 404) { await loadGrants(latest); return; }
     button.disabled = false;
     grantsSay(error.status === 401 ? "Signed out. Reload to sign in." : "That didn’t work. Check the connection and try again.", true);
-  }
+  } finally { busy = false; }
 }
-void load();
 `;
 
 function pageScript(kind: "admin" | "person", address: string | undefined): string {
   const config = { address: address ?? "", title: kind === "admin" ? "Claude setup" : "Claude", serverName: CLAUDE_CODE_SERVER_NAME };
   // JSON in a script element: `<` escaped so no value can close the element.
-  return "const PAGE = " + JSON.stringify(config).replace(/</g, "\\u003c") + ";\n" + commonScript + (kind === "admin" ? adminScript : personScript);
+  return "const PAGE = " + JSON.stringify(config).replace(/</g, "\\u003c") + ";\n" + commonScript + (kind === "admin" ? adminScript : personScript) + startScript;
 }
 
 /**
  * `address` is the configured public address (`--public-base-url`), when there is one; otherwise
- * the page uses its own origin and path prefix, like `/admin`.
+ * the page uses its own origin and path prefix, like `/admin`. The app uses the selected
+ * brain's advertised public address or the saved remote URL.
  */
-export function adminClaudePageHtml(nonce: string, options: { basePath?: string; address?: string } = {}): string {
-  return standalonePageShell(nonce, options.basePath ?? "", "Claude setup", styles, body("admin"), pageScript("admin", options.address));
+type ClaudePageOptions = { basePath?: string; address?: string; companion?: boolean };
+
+export function adminClaudePageHtml(nonce: string, options: ClaudePageOptions = {}): string {
+  return accountPageShell(nonce, options, "mcp", "Claude setup", styles, body("admin"), pageScript("admin", options.address));
 }
 
-export function claudePageHtml(nonce: string, options: { basePath?: string; address?: string } = {}): string {
-  return standalonePageShell(nonce, options.basePath ?? "", "Claude", styles, body("person"), pageScript("person", options.address));
+export function claudePageHtml(nonce: string, options: ClaudePageOptions = {}): string {
+  return accountPageShell(nonce, options, "mcp", "Claude", styles, body("person"), pageScript("person", options.address));
 }

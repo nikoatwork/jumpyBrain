@@ -186,8 +186,10 @@ async function scenario(browser, { prefix, capture }) {
     // 5. The app's connection settings carry one entry to /claude.
     await guestPage.goto(base + "/");
     await guestPage.locator("#open-connection").click();
+    assert.equal(await guestPage.locator("#note-editor").evaluate(element => element.spellcheck), true, "browser spellcheck remains available");
     const appEntry = guestPage.locator("#open-claude");
     await appEntry.waitFor({ state: "visible" });
+    assert.equal(await guestPage.locator("#mcp-settings strong").textContent(), "MCP");
     assert.equal(await appEntry.getAttribute("href"), (prefix || "") + "/claude");
     if (capture) await guestPage.locator("#connection").screenshot({ path: path.join(shots, "04-app-connect-claude-entry.png") });
     step(label + ": connection settings link to /claude");

@@ -20,6 +20,7 @@ export function createEditorWindow({ origin, key }, { confirmClose, openFeedback
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hidden', trafficLightPosition: { x: 16, y: 18 } } : {}),
     webPreferences: {
       partition: 'persist:jumpybrain-electron-prototype',
+      spellcheck: false,
       nodeIntegration: false, contextIsolation: true, sandbox: true,
       webSecurity: true, webviewTag: false, navigateOnDragDrop: false,
     },
@@ -59,8 +60,8 @@ export function createEditorWindow({ origin, key }, { confirmClose, openFeedback
     finally { updatePolling = false; }
   }
   contents.on('did-finish-load', () => {
-    // The small admin page carries no editor bundle, so it has no build to compare.
-    if (!contents.getURL().startsWith(origin + '/admin')) void diagnostics?.checkRenderer(contents);
+    // The standalone admin and Claude pages carry no editor bundle to compare.
+    if (!['/admin', '/admin/claude', '/claude'].includes(new URL(contents.getURL(), origin).pathname)) void diagnostics?.checkRenderer(contents);
     void publishUpdate();
   });
   const updateTimer = updater ? setInterval(publishUpdate, 1000) : null;

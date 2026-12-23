@@ -1,5 +1,10 @@
 # Task Changelog
 
+## 2026-12-23 — Shared MCP setup and Mac feedback
+
+- Added **MCP → Connect Claude** to Mac Settings and web Connection settings for hosted brains. Both use the same setup pages. The Mac app uses the saved connection and explains when a server update is needed.
+- Task checkboxes keep the viewport in place through saves on both hosts. The Mac editor disables spelling underlines. [Feedback and verification](done/2026-12-23_tasks-mcp-settings-mac-feedback.md)
+
 ## 2026-12-21 — Claude connects to hosted brains over MCP
 
 - Hosted brains now serve a remote MCP endpoint, `POST <address>/mcp` (stateless Streamable HTTP, hand-rolled, no new dependency), so claude.ai, Claude Desktop and Claude Code can use a shared brain without the CLI. Tools are `recall`, `search` and `show`, plus `remember` for Can edit and Admin, over the server-memory operations. Sign-in is a person's key or app session, or built-in OAuth 2.1 (dynamic registration, consent, PKCE S256, rotating refresh tokens); grants follow the person's key, so revoking or replacing it, a role change and Sign out devices take effect at once. New setup pages `/admin/claude` and `/claude`. `AGENTS.md` and the product vision now keep the CLI as the general agent interface and allow Claude through `/mcp`. The package budget was raised once with owner approval. Verified with focused tests, Chromium smokes, an independent review loop and a real Claude Code client; claude.ai and Claude Desktop are untested. [Outcome, verification and limits](done/2026-12-21_tasks-org-mcp-access.md)

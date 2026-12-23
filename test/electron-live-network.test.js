@@ -42,6 +42,7 @@ test('live exception retains gateway HTTP assets, navigation denial, sandbox and
   for(const url of ['http://127.0.0.1:3787/','http://127.0.0.1:3787/graph','http://127.0.0.1:3787/memories/all/recent?limit=8','blob:http://127.0.0.1:3787/example-feedback'])assert.equal(editor.request(url,'xhr'),true,url);
   for(const url of ['https://127.0.0.1:3787/','http://127.0.0.1:3788/','http://outside.example/'])assert.equal(editor.request(url,'xhr'),false,url);
   assert.equal(editor.options.webPreferences.sandbox,true);assert.equal(editor.options.webPreferences.contextIsolation,true);assert.equal(editor.options.webPreferences.nodeIntegration,false);assert.equal(editor.options.webPreferences.webSecurity,true);assert.equal(editor.options.webPreferences.preload,undefined);
+  assert.equal(editor.options.webPreferences.spellcheck,false);
   assert.equal(editor.windowOpen().action,'deny');
   for(const url of ['ws://127.0.0.1:3787/ws','wss://outside.example/ws','http://outside.example/']){let blocked=false;editor.contents.emit('will-navigate',{preventDefault(){blocked=true;}},url);assert.equal(blocked,true,url);}
   let blocked=false;editor.contents.emit('will-navigate',{preventDefault(){blocked=true;}},'http://127.0.0.1:3787/graph');assert.equal(blocked,false);

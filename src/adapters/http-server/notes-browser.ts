@@ -1,3 +1,4 @@
+import { mcpSettingsMarkup } from "./browser-settings.js";
 import { drawingsNavigationControl, drawingsSidebarMarkup } from "./drawings-view.js";
 import { folderExplorerToggle } from "./folder-explorer-view.js";
 import { browserChevronIcon, browserEditorIcons, browserIcons, browserPinIcon } from "./browser-icons.js";
@@ -247,6 +248,9 @@ ${referencePresentationStyles}
     .search-footer { border-top: 1px solid var(--line); background: var(--control-fill); padding: var(--space-3) var(--space-4); font-size: var(--text-caption); color: var(--ink-soft); }
     .search-footer:not(:has(p:not([hidden]):not(:empty), button:not([hidden]))) { display: none; }
     .search-footer p { margin: 0; }
+    #connection #mcp-settings { margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+    #mcp-settings:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+    #mcp-settings .field-help { margin: var(--space-1) 0 0; }
     #open-connection { position: relative; }
     #open-connection .connection-dot { position: absolute; top: var(--space-1); right: var(--space-1); }
     @media ${media.narrow} {
@@ -282,7 +286,7 @@ const fileIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 const copyIcon = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" stroke="currentColor" stroke-width="1.6"/></svg>';
 
 // basePath is the validated public path prefix (see browser-app-url.ts).
-export const notesMarkup = (basePath = "") => String.raw`
+export const notesMarkup = (basePath = "", companion = false) => String.raw`
 <aside id="note-attribution" class="popover popover--caption" aria-label="Saved note attribution" aria-live="polite" hidden>
   <strong>Saved note · last editor</strong><span id="note-attribution-facts"></span><span id="note-attribution-scope"></span>
 </aside>
@@ -307,6 +311,7 @@ export const notesMarkup = (basePath = "") => String.raw`
 <nav id="app-sidebar" class="app-nav" aria-label="Main navigation">
   <div id="sidebar-resize" role="separator" tabindex="0" aria-label="Sidebar width" aria-orientation="vertical" aria-valuemin="224" aria-valuemax="480" aria-valuenow="320"></div>
   <div class="nav-brand"><button id="toggle-sidebar" class="icon-button" type="button" aria-controls="app-sidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" stroke="currentColor" stroke-width="1.6"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.6"/></svg></button><a id="home-link" class="quiet-button quiet-button--plain home-link" href="${basePath}/" aria-label="Home" title="Home"><span class="brand-jumpy">jumpy</span><strong>Brain</strong></a></div>
+  ${companion ? '<div class="extension-slot" data-extension-slot="sidebar.actions" aria-label="Extension sidebar actions"></div>' : ""}
   <div class="nav-tools" role="group" aria-label="Note actions">
     <a id="notes-link" class="icon-button sidebar-icon" href="${basePath}/" aria-label="Home" title="Home">${browserIcons.home}</a>
     <button id="new-note" type="button" class="icon-button sidebar-icon" aria-label="New note" title="New note"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M14 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-9M10 14l1-4 8-8 3 3-8 8-4 1Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -380,8 +385,8 @@ ${noteAttentionMarkup}
     <label class="field"><span class="field-label">Access key</span><input id="api-key" class="input--entry" data-testid="api-key" type="password" autocomplete="off" /></label>
     <button id="toggle-api-key" class="quiet-button" type="button" aria-controls="api-key">Show key</button>
     <p id="connection-message" class="status-text" role="status" aria-live="polite"></p>
+    ${companion ? "" : mcpSettingsMarkup}
     <div class="dialog-actions">
-      <a id="open-claude" class="quiet-button" hidden>Connect Claude</a>
       <a id="open-admin" class="quiet-button" hidden>Manage access</a>
       <button id="open-access-keys" class="quiet-button" type="button" aria-haspopup="dialog" hidden>Access keys</button>
       <button id="disconnect" class="quiet-button" type="button" hidden>Sign out</button>
@@ -424,7 +429,7 @@ export const documentActionsMarkup = String.raw`
 </dialog>
 `;
 
-export const notesViews = String.raw`
+export const notesViews = (companion: boolean) => String.raw`
   <section id="home" class="home" aria-label="Your jumpyBrain">
     <div class="home-actions">
       <h1>What's on your mind?</h1>
@@ -452,6 +457,7 @@ export const notesViews = String.raw`
       <h1 id="note-title" data-testid="graph-note-title" tabindex="-1"></h1>
       <textarea id="note-name" aria-label="Page name" aria-describedby="note-save-error" aria-multiline="false" rows="1" autocomplete="off" hidden></textarea>
       <p id="note-save-error" class="status-text" role="status" aria-live="polite" hidden></p>
+      ${companion ? '<div class="extension-slot" data-extension-slot="note.actions" aria-label="Extension note actions"></div>' : ""}
       <div class="note-actions"></div>
       <div id="note-find" class="card card--compact" role="search" aria-label="Find in note" hidden>
         <input id="note-find-input" type="search" aria-label="Find in note" placeholder="Find in note…" autocomplete="off" />
@@ -489,7 +495,7 @@ export const notesViews = String.raw`
       </div>
       <div class="note-writing">
       <p id="note-editor-hint" aria-hidden="true" hidden>Start writing, or type / for options…</p>
-      <div id="note-editor" data-testid="graph-note-editor" role="textbox" aria-multiline="true" aria-label="Markdown note body" spellcheck="true" hidden></div>
+      <div id="note-editor" data-testid="graph-note-editor" role="textbox" aria-multiline="true" aria-label="Markdown note body" spellcheck="${!companion}" hidden></div>
       </div>
       <nav id="page-backlinks" aria-labelledby="page-backlinks-heading" hidden>
         <h2 id="page-backlinks-heading" class="list-section-label list-section-label--flush">Linked from (<span id="page-backlinks-count">0</span>)</h2>
@@ -1199,7 +1205,7 @@ function renderConnection() {
   $("open-admin").hidden = !admin;
   $("open-admin").href = appUrl("/admin");
   // Everyone signed in to a hosted brain has a Claude setup page (connector URL, steps, connected apps).
-  $("open-claude").hidden = !connected;
+  $("mcp-settings").hidden = !connected;
   $("open-claude").href = appUrl("/claude");
   $("open-access-keys").hidden = !connected;
   const who = hostedPrincipal && typeof hostedPrincipal.name === "string" ? hostedPrincipal : null;

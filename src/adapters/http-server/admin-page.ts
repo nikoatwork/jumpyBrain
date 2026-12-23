@@ -187,7 +187,7 @@ const companionStyles = String.raw`
   :root[data-native-mac="true"] .top a { -webkit-app-region: no-drag; }
 `;
 // The native Settings… menu item clicks #open-connection on whichever app page is showing.
-const companionHeader = '<a id="open-connection" class="quiet-button" href="/settings?section=access">Settings</a>';
+const companionHeader = (section: "access" | "mcp") => `<a id="open-connection" class="quiet-button" href="/settings?section=${section}">Settings</a>`;
 const companionScript = String.raw`
 // The app's Back gesture, mouse button and shortcut call navigation.back() on every page.
 const navigation = { back() { document.getElementById("open-connection").click(); } };
@@ -205,7 +205,7 @@ const companion = (() => {
   // Another brain was selected: show it. Otherwise (new key, restarted service) this page starts over.
   function leave(next) {
     stopped = true; forget(null);
-    location.replace(next.activeId === current.activeId ? "/admin" : "/?brain=" + encodeURIComponent(next.activeId || ""));
+    location.replace(next.activeId === current.activeId ? location.pathname : "/?brain=" + encodeURIComponent(next.activeId || ""));
   }
   async function confirmSwitch(switchId) {
     // A change already sent settles first, so its answer is not lost.
@@ -247,6 +247,27 @@ const companion = (() => {
 })();
 `;
 
+// Hosted pages use the browser session. In the app the gateway adds the saved credentials.
+// Pages provide busy, forget() and explain() for the companion's switch and session lifecycle.
+const accountTransport = String.raw`
+const identity = !companion && typeof BroadcastChannel === "function" ? new BroadcastChannel("jumpybrain.browser.identity.v2" + appBasePath) : null;
+
+async function api(path, init) {
+  const options = Object.assign({ credentials: "same-origin", cache: "no-store" }, init || {});
+  if (companion) options.headers = Object.assign({}, options.headers, companion.headers());
+  const response = await fetch(appUrl(path), options);
+  let body = null; try { body = await response.json(); } catch {}
+  if (!response.ok) { const error = new Error(body && body.error && body.error.message || "Request failed."); error.status = response.status; error.code = body && body.error && body.error.code; throw error; }
+  return body;
+}
+`;
+
+export function accountPageShell(nonce: string, options: { basePath?: string; companion?: boolean }, section: "access" | "mcp", title: string, styles: string, body: string, script: string): string {
+  return options.companion
+    ? standalonePageShell(nonce, "", title, styles + companionStyles, body, companionScript + accountTransport + script, companionHeader(section))
+    : standalonePageShell(nonce, options.basePath ?? "", title, styles, body, "const companion = null;" + accountTransport + script);
+}
+
 // Plain script, no template literals: it is embedded in a String.raw template.
 // `companion` is the Mac app transport above, or null on a hosted brain's own page.
 const adminScript = String.raw`
@@ -264,16 +285,6 @@ const links = new Map(), keys = new Map();
 let packet = null, busy = false, pendingInvite = null, shownInvite = null, shownPrincipal = undefined, epoch = 0; // undefined: not checked yet; null: signed out.
 // A reply that arrives after the signed-in admin changed is dropped, secrets included.
 const still = () => { const at = epoch; return () => at === epoch; };
-const identity = !companion && typeof BroadcastChannel === "function" ? new BroadcastChannel("jumpybrain.browser.identity.v2" + appBasePath) : null;
-
-async function api(path, init) {
-  const options = Object.assign({ credentials: "same-origin", cache: "no-store" }, init || {});
-  if (companion) options.headers = Object.assign({}, options.headers, companion.headers());
-  const response = await fetch(appUrl(path), options);
-  let body = null; try { body = await response.json(); } catch {}
-  if (!response.ok) { const error = new Error(body && body.error && body.error.message || "Request failed."); error.status = response.status; error.code = body && body.error && body.error.code; throw error; }
-  return body;
-}
 const json = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 function say(text, error) { const status = $("status"); status.textContent = text || ""; status.dataset.error = String(Boolean(error)); status.hidden = !text; }
 function problem(error) {
@@ -483,9 +494,8 @@ document.addEventListener("keydown", (event) => { if (event.key === "Escape") fo
 
 function view(name) {
   for (const id of ["signin", "denied", "manage"]) $(id).hidden = id !== name;
-  // One quiet way to the Claude setup page; the Mac app's gateway does not serve it.
-  $("claude-setup").hidden = Boolean(companion) || name !== "manage";
-  if (!companion) $("claude-setup").href = appUrl("/admin/claude");
+  $("claude-setup").hidden = name !== "manage";
+  $("claude-setup").href = appUrl("/admin/claude");
 }
 // Links and keys shown this visit belong to the admin who made them: drop them when the identity changes.
 function forget(principalId) {
@@ -550,9 +560,7 @@ if (companion) {
 
 /** `companion` renders the page for the Mac app's local gateway, which manages the selected remote brain. */
 export function adminPageHtml(nonce: string, options: { basePath?: string; companion?: boolean } = {}): string {
-  return options.companion
-    ? standalonePageShell(nonce, "", "Admin", adminStyles + companionStyles, adminBody, companionScript + adminScript, companionHeader)
-    : standalonePageShell(nonce, options.basePath ?? "", "Admin", adminStyles, adminBody, "const companion = null;" + adminScript);
+  return accountPageShell(nonce, options, "access", "Admin", adminStyles, adminBody, adminScript);
 }
 
 const inviteStyles = String.raw`

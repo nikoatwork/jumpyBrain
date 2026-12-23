@@ -8,9 +8,11 @@ import { createServer, request as httpRequest } from 'node:http';
 import { PassThrough } from 'node:stream';
 import { createServer as createHttpsServer } from 'node:https';
 import { gzipSync } from 'node:zlib';
+import { createHash, randomBytes } from 'node:crypto';
 import { startCompanionGateway, nativeCredentials, appCredentials } from '../integrations/macos-companion/gateway.mjs';
 import { SwitchCoordinator } from '../integrations/macos-companion/switch-coordinator.mjs';
 import { createServerMemoryRuntime, startJumpyBrainHttpServer } from '../dist/server/index.js';
+import { AccessStore, OAuthStore } from '../dist/adapters/access-control/index.js';
 import { startPrefixProxy } from './prefix-proxy-helpers.js';
 
 const runtimeRoot = path.resolve('.');
@@ -158,6 +160,13 @@ test('gateway serves secret-free settings, rejects unauthenticated/control CSRF 
   const admin = await fetch(f.gateway.url + '/admin'); const adminHtml = await admin.text();
   assert.equal(admin.status, 200); assert.match(adminHtml, /id="people"/); assert.ok(!adminHtml.includes(controlKey));
   assert.match(admin.headers.get('content-security-policy'), /connect-src 'self'/);
+  for (const [route, field] of [['/claude', 'grants'], ['/admin/claude', 'personal-url']]) {
+    const page = await fetch(f.gateway.url + route), shell = await page.text();
+    assert.equal(page.status, 200); assert.ok(shell.includes('id="' + field + '"'));
+    assert.match(page.headers.get('content-security-policy'), /connect-src 'self'/);
+    assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+    assert.ok(!shell.includes(controlKey) && !shell.includes(f.roots[0]));
+  }
   assert.equal((await fetch(f.gateway.url + '/companion/state')).status, 401);
   assert.equal((await fetch(f.gateway.url + '/companion/session', { method: 'POST', headers: { Origin: 'https://evil.invalid', 'Content-Type': 'application/json' }, body: JSON.stringify({ token: controlKey }) })).status, 403);
   const hostStatus = await new Promise((resolve, reject) => {
@@ -267,6 +276,47 @@ test('remote profile keys stay out of state/file/browser; the server role alone 
   assert.equal(f.gateway.store.snapshot().activeId, remote.id);
   await f.browser('/companion/register', { tabId: 'tab-a', generation: newGen });
   assert.equal((await f.memory('notes', { type: 'note', body: '', dailyDate: '2026-01-02' }, 'tab-a', newGen)).status, 503, 'an unreachable server accepts nothing');
+});
+
+test('only the active remote brain receives scoped Claude grant calls, including a reader disconnect', async t => {
+  const f = await fixture(t);
+  const tabId = 'claude';
+  const register = async () => {
+    const generation = f.gateway.coordinator.generation;
+    assert.equal((await f.browser('/companion/register', { tabId, generation })).status, 200);
+    return { 'X-Companion-Tab': tabId, 'X-Companion-Generation': String(generation) };
+  };
+  const local = await register();
+  assert.equal((await f.browser('/oauth/grants', undefined, local)).status, 404);
+  f.gateway.coordinator.unregister(tabId, f.gateway.coordinator.generation);
+
+  const reader = await f.issue('reader'), access = new AccessStore(f.roots[2]);
+  t.after(() => access.close());
+  const oauth = new OAuthStore(f.roots[2], id => access.authenticateIdBinding(id));
+  const redirectUri = 'https://claude.ai/api/mcp/auth_callback';
+  const client = await oauth.registerClient({ name: 'Claude', redirectUris: [redirectUri] });
+  const verifier = randomBytes(32).toString('base64url');
+  const code = await oauth.createCode({ clientId: client.id, keyId: reader.id, redirectUri,
+    challenge: createHash('sha256').update(verifier).digest('base64url'), approver: () => access.authenticateId(reader.id) });
+  await oauth.exchangeCode({ code, clientId: client.id, redirectUri, verifier });
+  const proxy = await startPrefixProxy(t, f.remote.url, '/team');
+  const saved = await f.save({ name: 'Remote', kind: 'remote', url: proxy.url, key: reader.token });
+  const remote = saved.profiles.find(profile => profile.kind === 'remote');
+  assert.equal((await f.native('/companion/switch', { id: remote.id })).status, 200);
+  const headers = await register();
+  const list = async () => (await (await f.browser('/oauth/grants', undefined, headers)).json()).grants;
+  const grants = await list();
+  assert.deepEqual(grants.map(grant => grant.clientName), ['Claude']);
+  const route = '/oauth/grants/' + grants[0].id;
+  assert.equal((await f.browser(route, undefined, local, 'DELETE')).status, 409);
+  assert.equal((await f.browser(route, undefined, { ...headers, Origin: 'https://evil.invalid' }, 'DELETE')).status, 403);
+  for (const [method, path] of [['POST', '/mcp'], ['POST', '/oauth/token'], ['GET', route], ['DELETE', '/oauth/grants/bad'], ['POST', '/oauth/grants']]) {
+    assert.equal((await f.browser(path, undefined, headers, method)).status, 404, path);
+  }
+  assert.equal((await f.browser(route, undefined, headers, 'DELETE')).status, 204);
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(proxy.seen.filter(path => path.includes('/oauth/') || path.endsWith('/mcp')), ['/team/oauth/grants', '/team' + route, '/team/oauth/grants']);
+  assert.deepEqual(proxy.outside, []);
 });
 
 test('access keys for the active remote brain need an admin role; readers and writers are refused before the server is asked', async t => {

@@ -23,7 +23,7 @@ import { diagnosticId } from "../diagnostics/events.js";
 import { diagnosticRequestContext, diagnosticServerLogger, logLiveFailure } from "../diagnostics/server-logging.js";
 import { readDiagnosticBuildInfo } from "../diagnostics/build-info.js";
 import { createFeedbackForwarder, createFeedbackHandler, type FeedbackSender } from "./feedback-delivery.js";
-import { MCP_PATH, handleMcpHttp, type BearerResolver } from "../mcp/index.js";
+import { MCP_PATH, brainAddress, handleMcpHttp, type BearerResolver } from "../mcp/index.js";
 import { OAuthStore } from "../access-control/index.js";
 import { handleOAuthGrants, handleOAuthHttp, isOAuthPath } from "./oauth.js";
 
@@ -297,7 +297,9 @@ export function createJumpyBrainHttpServer(options: JumpyBrainHttpServerOptions)
       if (url.pathname === "/capabilities" && request.method === "GET") {
         // `capabilities` describes this credential; `roles` names every fixed set. Both are
         // advisory for presentation: the checks above remain the only authorization.
-        writeJson(response, 200, {protocol: 2, brainId: createHash("sha256").update(cookieRoot).digest("hex"), live: true, principal, capabilities: roleCapabilities(principal?.role), roles: ROLE_CAPABILITIES, maxDocumentBytes: collaboration.maxDocumentBytes}); return;
+        // Without an explicit public address, clients use their own connection URL (including any proxy prefix).
+        const mcp = options.publicBaseUrl ? { publicBaseUrl: brainAddress(request, { basePath, publicBaseUrl: options.publicBaseUrl }) } : {};
+        writeJson(response, 200, {protocol: 2, brainId: createHash("sha256").update(cookieRoot).digest("hex"), live: true, mcp, principal, capabilities: roleCapabilities(principal?.role), roles: ROLE_CAPABILITIES, maxDocumentBytes: collaboration.maxDocumentBytes}); return;
       }
       if (url.pathname === "/_backend/activate" && request.method === "POST") {options.onBackendActivate?.(); writeJson(response,200,{activated:true}); return;}
       if (url.pathname === "/_backend/diagnostics" && request.method === "GET") {writeJson(response, 200, await diagnostics.snapshot()); return;}

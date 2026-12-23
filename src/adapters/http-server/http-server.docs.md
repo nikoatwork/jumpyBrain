@@ -75,6 +75,7 @@ Authenticated `/memories/all/boards` and per-ID/status routes delegate to `app/s
 | Live history/recovery read | Live open/watch remain observational | Authenticated subscription/document scope | Allowed for reader keys; late old-generation reply is fenced |
 | Live `resync` | Mutation command path | App/principal rules | Writer-only: sent upstream only when the role in this connection's upstream hello can write |
 | Access-key list/issue/revoke | Configured read-only target denies issue/revoke | `manage_access` capability (admin) | Refused early unless the confirmed role is admin; the server authorizes again |
+| List or disconnect Claude apps | No CLI command | Each person can manage their own grants, including readers | Remote profiles only. Uses the selected brain’s `/capabilities` response for MCP support and configured public address. |
 | Unknown live method | No supported command | Rejected | Rejected, never treated as a permissive read |
 | `/_backend/call` | Private root-owner transport only | Private local-owner token only; every issued or configured key, admin included, gets 403 | Not in browser route allowlist |
 

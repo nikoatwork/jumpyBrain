@@ -242,6 +242,9 @@ test("path-prefixed brain: the route works below the prefix and the challenge na
   assert.equal((await rpc(url, reader, "ping", undefined, { headers: { Origin: url } })).status, 200);
 
   const configured = await fixture(t, { basePath: "/team", publicBaseUrl: "https://brain.example.com/team/" });
+  const mcpCapability = async (server, key) => (await (await fetch(server + "/capabilities", { headers: { Authorization: "Bearer " + key } })).json()).mcp;
+  assert.deepEqual(await mcpCapability(url, reader), {}, "the client keeps its own address when no public address is configured");
+  assert.deepEqual(await mcpCapability(configured.url, configured.reader), { publicBaseUrl: "https://brain.example.com/team" });
   const named = await rpc(configured.url, undefined, "ping");
   assert.equal(named.headers.get("www-authenticate"), `Bearer resource_metadata="https://brain.example.com/team/.well-known/oauth-protected-resource"`);
   assert.equal((await rpc(configured.url, configured.reader, "ping", undefined, { headers: { Origin: "https://brain.example.com" } })).status, 200);

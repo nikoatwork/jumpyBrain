@@ -804,6 +804,7 @@ Describes the authenticated key. Any valid key may call it.
   "protocol": 2,
   "brainId": "<sha256 of the server's memory root>",
   "live": true,
+  "mcp": {},
   "principal": { "id": "<credential id>", "name": "Alice", "role": "writer" },
   "capabilities": ["read", "write"],
   "roles": { "reader": ["read"], "writer": ["read", "write"], "admin": ["read", "write", "manage_access"] },
@@ -811,10 +812,11 @@ Describes the authenticated key. Any valid key may call it.
 }
 ```
 
+- The `mcp` object advertises [Claude setup](../src/adapters/http-server/admin.docs.md#claude-setup-pages). Older servers omit it. When configured, `mcp.publicBaseUrl` gives the public brain address including any path prefix, without a trailing slash. Otherwise clients append `/mcp` to the address they used to connect.
 - `principal.role` is `reader`, `writer` or `admin`. `capabilities` is that role's named set; `roles` lists every set. The three sets are fixed: there are no custom roles.
 - `read` permits every observational route, including the read requests sent as POST (search, recall, expand, title lookup). `write` permits every mutation of notes, boards, drawings, files, attention and the index. `manage_access` permits the `/access` routes below.
 - `capabilities` and `roles` were added after `principal`; a server without them still reports `principal.role`, from which a client derives the same set. A client that sees no role, or a role it does not know, must treat the key as having no capabilities.
-- The response is descriptive. The server authorizes each request from the key itself, so nothing a client remembers from this packet can grant a write: a reader key receives **403 `read_only`** for any mutation and a non-admin key **403 `admin_required`** for `/access`, whatever was advertised earlier. A revoked key receives **401**.
+- The server authorizes each request from the key itself. A reader key receives **403 `read_only`** for memory changes but may disconnect its own Claude apps. Access management requires an admin key. A revoked key receives **401**.
 
 ### `GET /access`, `POST /access`, `DELETE /access/:id`
 
