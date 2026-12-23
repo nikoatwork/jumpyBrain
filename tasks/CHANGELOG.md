@@ -1,5 +1,9 @@
 # Task Changelog
 
+## 2026-12-23 — v0.3.38 released
+
+- Published v0.3.38 beta with hosted MCP, shared Claude setup for Mac and web, stable task scrolling and Mac spellcheck disabled. [Notes](done/releases/v0.3.38.md) · [Verification](done/releases/v0.3.38.qa.md)
+
 ## 2026-12-23 — Shared MCP setup and Mac feedback
 
 - Added **MCP → Connect Claude** to Mac Settings and web Connection settings for hosted brains. Both use the same setup pages. The Mac app uses the saved connection and explains when a server update is needed.

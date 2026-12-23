@@ -2,7 +2,7 @@
 
 One row per reviewed email. Work and verification stay in the linked task; this index prevents repeat triage. [Check routine](../docs/check-feedback.md) · [Residual follow-ups (closed 2026-12-10)](done/2026-12-10_tasks-feedback-follow-ups.md).
 
-Last full live check **2026-12-23T08:31:07.210Z**. Received and non-spam, no date bounds, pagination complete across two pages. Scanned 92 messages from October 20–December 23, 2026. Excluded two synthetic tests. Of 90 feedback IDs, 88 were known and both new Mac reports are covered below. Spam, trash and blocked mail are outside scope.
+Last full live check **2026-12-23T08:40:35.735Z**. Received and non-spam, no date bounds, pagination complete across two pages. Scanned 92 messages from October 20–December 23, 2026. Excluded two synthetic tests. All 90 genuine IDs matched the index. Both December 23 Mac reports shipped in [v0.3.38](done/releases/v0.3.38.qa.md). Spam, trash and blocked mail are outside scope.
 
 - **open**: reviewed; investigation or reproduction remains.
 - **covered**: linked implementation/verification covers the report scope. This does **not** claim release, installation or proof of every historical event.
