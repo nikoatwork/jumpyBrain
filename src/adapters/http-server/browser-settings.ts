@@ -4,13 +4,13 @@ import { media } from "./browser-design-system.js";
 
 // Shared by the hosted Connection dialog and the Mac Settings panel. The setup
 // page owns the connector address, role checks and device management on both.
-export const mcpSettingsMarkup = `
+export const mcpSettingsMarkup = (basePath: string) => `
 <div id="mcp-settings" hidden>
   <div>
     <strong>MCP</strong>
     <p class="field-help">Get the connector URL, set up Claude or disconnect apps.</p>
   </div>
-  <a id="open-claude" class="quiet-button" href="/claude">Connect Claude</a>
+  <a id="open-claude" class="quiet-button" href="${basePath}/claude">Connect Claude</a>
 </div>`;
 const settingsNavItem = (section: string, href: string, icon: string, label: string) =>
   `<a class="list-row settings-nav-item" href="${href}" data-settings-section="${section}"><span class="list-row-lead">${icon}</span><span class="list-row-label">${label}</span></a>`;

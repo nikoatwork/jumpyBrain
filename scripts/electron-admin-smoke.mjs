@@ -47,7 +47,20 @@ async function inElectron() {
   }
   const text = (id) => js(`document.getElementById(${JSON.stringify(id)}).textContent`);
   const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
-  const shot = async (name) => { await new Promise((done) => setTimeout(done, 250)); await writeFile(path.join(shots, name + '.png'), (await window.webContents.capturePage()).toPNG()); };
+  const shot = async (name) => {
+    // macOS can briefly lose the capture surface during a page transition.
+    // Retry only the screenshot, never the interaction or its assertions.
+    for (let attempt = 1; ; attempt++) {
+      await new Promise((done) => setTimeout(done, 250 * attempt));
+      try {
+        const image = await window.webContents.capturePage();
+        await writeFile(path.join(shots, name + '.png'), image.toPNG());
+        return;
+      } catch (error) {
+        if (attempt === 3 || error.message !== 'UnknownVizError') throw error;
+      }
+    }
+  };
   try {
     await app.whenReady();
     for (const name of ['local', 'shared', 'support']) await mkdir(path.join(temporary, name), { mode: 0o700 });

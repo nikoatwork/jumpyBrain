@@ -385,7 +385,7 @@ ${noteAttentionMarkup}
     <label class="field"><span class="field-label">Access key</span><input id="api-key" class="input--entry" data-testid="api-key" type="password" autocomplete="off" /></label>
     <button id="toggle-api-key" class="quiet-button" type="button" aria-controls="api-key">Show key</button>
     <p id="connection-message" class="status-text" role="status" aria-live="polite"></p>
-    ${companion ? "" : mcpSettingsMarkup}
+    ${companion ? "" : mcpSettingsMarkup(basePath)}
     <div class="dialog-actions">
       <a id="open-admin" class="quiet-button" hidden>Manage access</a>
       <button id="open-access-keys" class="quiet-button" type="button" aria-haspopup="dialog" hidden>Access keys</button>
@@ -1206,7 +1206,6 @@ function renderConnection() {
   $("open-admin").href = appUrl("/admin");
   // Everyone signed in to a hosted brain has a Claude setup page (connector URL, steps, connected apps).
   $("mcp-settings").hidden = !connected;
-  $("open-claude").href = appUrl("/claude");
   $("open-access-keys").hidden = !connected;
   const who = hostedPrincipal && typeof hostedPrincipal.name === "string" ? hostedPrincipal : null;
   $("connection-message").textContent = connected ? (who ? "Signed in as “" + who.name + "” · " + ({reader: "Reader, view only", writer: "Writer", admin: "Admin"}[who.role] || who.role) + "." : "Connected to this server.")

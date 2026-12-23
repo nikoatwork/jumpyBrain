@@ -91,7 +91,7 @@ ${boardsMarkup}
     </details>
     </section>
     <section class="settings-panel card card--roomy" data-settings-panel="mcp" data-settings-keywords="Claude connector model context protocol apps OAuth" aria-label="MCP" hidden>
-      ${mcpSettingsMarkup}
+      ${mcpSettingsMarkup("")}
       <p id="mcp-local" class="field-help" hidden>Claude connects to a hosted brain. Choose a server in Settings → Brains to use MCP.</p>
     </section>
     <section id="settings-panel-access" class="settings-panel card card--roomy" data-settings-panel="access" data-settings-keywords="api keys tokens credentials team share invite users people agents admin reader writer roles revoke permissions server" aria-label="Access keys" hidden>${accessKeysMarkup}</section>

@@ -19,6 +19,7 @@ test("the hosted shell carries its base path once and renders its own links unde
 
   const nested = graphPageHtml("nonce", "graph", { basePath: "/team/sherpa" });
   assert.match(nested, /id="graph-link"[^>]*href="\/team\/sherpa\/graph"/);
+  assert.match(nested, /id="open-claude"[^>]*href="\/team\/sherpa\/claude"/);
 });
 
 test("without a base path the shell is unchanged, and invalid base paths are refused", () => {

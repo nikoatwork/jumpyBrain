@@ -147,7 +147,8 @@ test("/capabilities names each key's set; readers change nothing, writers edit b
   for (const role of ["reader", "writer", "admin"]) {
     const { status, body } = await call(keys[role], "GET", "/capabilities");
     assert.equal(status, 200);
-    assert.deepEqual(Object.keys(body).sort(), ["brainId", "capabilities", "live", "maxDocumentBytes", "principal", "protocol", "roles"]);
+    assert.deepEqual(Object.keys(body).sort(), ["brainId", "capabilities", "live", "maxDocumentBytes", "mcp", "principal", "protocol", "roles"]);
+    assert.deepEqual(body.mcp, {}, "without a public URL override, use the connected server address");
     assert.equal(body.principal.role, role); assert.deepEqual(body.capabilities, expected[role]); assert.deepEqual(body.roles, expected);
   }
   const note = (key, date) => fetch(server.url + "/memories/all/notes", { method: "POST", headers: { Authorization: "Bearer " + key, "content-type": "application/json", "Idempotency-Key": "capability-test-" + date }, body: JSON.stringify({ type: "note", body: "", dailyDate: date }) });
